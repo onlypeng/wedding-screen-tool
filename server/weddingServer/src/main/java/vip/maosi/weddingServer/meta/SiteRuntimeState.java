@@ -1,0 +1,269 @@
+package vip.maosi.weddingServer.meta;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import lombok.extern.slf4j.Slf4j;
+import lombok.val;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import vip.maosi.weddingServer.domain.SiteSetting;
+import vip.maosi.weddingServer.service.SiteSettingService;
+import vip.maosi.weddingServer.util.JsonUtils;
+
+import java.util.Date;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 站点的「运行时」状态（移植自主仓库，按 worktree 无历史数据直接 v2 落地）。
+ *
+ * <p>内部按<b>是否持久化</b>拆成两族：
+ * <ul>
+ *     <li>{@link Intent 意图}：现场操作完就该被记住（弹幕开关、公告、中奖名单），
+ *         每次变更写库（{@code site_setting} 表 key=runtime，v2 格式）；</li>
+ *     <li>{@link Live 实时}：大屏播放进度等瞬态数据，只存内存、绝不写库。</li>
+ * </ul>
+ *
+ * <p>和 {@link SiteConfigProp} 的区别在语义：{@code site.*} 是<b>配置</b>（启动初始值），
+ * 这里是<b>状态</b>（现场随时点一下就变）。最典型的场景是「弹幕开关」：
+ * {@code /manage/setting} 与 {@code /bullet/sendBullet} 均优先读它，
+ * 小程序端无需发版即可感知。
+ *
+ * <p>对外 getter/setter 保持扁平，拆分是内部的「写不写库」边界。
+ *
+ * @author Alex（工程师，移植）
+ */
+@Slf4j
+@Component
+public class SiteRuntimeState {
+
+    /** site_setting 表里运行时状态的 key */
+    public static final String RUNTIME_KEY = "runtime";
+
+    /** 落库那半边：现场操作的意图（static 嵌套类，圈出「这几个字段一起写库」） */
+    private static final class Intent {
+        /** 观众是否还能发弹幕。初始值来自 site.features.send-bullet */
+        final AtomicBoolean bulletEnabled = new AtomicBoolean(true);
+        /** 大屏上正在展示的主持人公告；空串表示没有 */
+        final AtomicReference<String> announce = new AtomicReference<>("");
+        /** 大屏上正在展示的中奖名单（JSON 字符串 [{userName,prizeName,avatarUrl}]）；空串表示不展示 */
+        final AtomicReference<String> winners = new AtomicReference<>("");
+        /** 当前激活环节 id（含 "ceremony"）；空串 = 空闲态。一期先预留，二期环节台写入。 */
+        final AtomicReference<String> cueActive = new AtomicReference<>("");
+        /** 切入环节前的空闲态快照 JSON；空串 = 没有快照。一期先预留，二期环节台写入。 */
+        final AtomicReference<String> cueRestore = new AtomicReference<>("");
+    }
+
+    /** 纯内存那半边：大屏实时上报（volatile 整串替换，无 CAS 需求） */
+    private static final class Live {
+        volatile String screenProgress = "";
+        volatile String screenMusicState = "";
+        volatile String screenVideoState = "";
+        volatile String cacheState = "";
+    }
+
+    private final Intent intent = new Intent();
+    private final Live live = new Live();
+
+    private SiteSettingService siteSettingService;
+
+    @Autowired
+    public void setSiteSettingService(SiteSettingService siteSettingService) {
+        this.siteSettingService = siteSettingService;
+    }
+
+    /** 初始值来自配置（site.features.send-bullet，兼容回退 send-bullet-able） */
+    @Autowired
+    public void initFromConfig(SiteConfigProp siteConfigProp) {
+        intent.bulletEnabled.set(siteConfigProp.getFeatures().isSendBullet());
+    }
+
+    // ==================================================================
+    // 启动恢复
+    // ==================================================================
+
+    /**
+     * 启动完成后从数据库恢复<b>意图</b>。
+     *
+     * <p>挂 {@code ApplicationReadyEvent} 而非 {@code @PostConstruct}：后者跑在
+     * spring.sql.init 建表脚本之前，本地 H2 首次启动时 site_setting 还不存在。
+     * 库里没有记录就保持 yaml 初始值。实时字段不恢复（那是别人机器的状态）。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void loadFromDb() {
+        try {
+            if (siteSettingService == null) return;
+            SiteSetting row = siteSettingService.getById(RUNTIME_KEY);
+            if (row == null) return;
+            val node = JsonUtils.readTree(row.getSettingValue());
+            if (node == null || !node.isObject()) return;
+            // 同时认两种形状：v2 新格式（intent 子对象）与 v1 老格式（扁平）
+            val src = node.has("intent") && node.get("intent").isObject()
+                    ? node.get("intent")
+                    : node;
+            applyIntent(src);
+            log.info("[运行态] 已从数据库恢复：弹幕={}，公告={}字，中奖名单={}",
+                    intent.bulletEnabled.get() ? "开放" : "静默",
+                    intent.announce.get().length(),
+                    intent.winners.get().isEmpty() ? "无" : "展示中");
+        } catch (Exception e) {
+            log.warn("[运行态] 恢复失败（{}），按配置文件初始值运行", e.getMessage());
+        }
+    }
+
+    /** 从配置节点读意图字段；缺字段一律保留当前值（不冲掉 yaml 初始值） */
+    private void applyIntent(JsonNode src) {
+        intent.bulletEnabled.set(src.path("bulletEnabled").asBoolean(intent.bulletEnabled.get()));
+        intent.announce.set(src.path("announce").asText(""));
+        intent.winners.set(src.path("winners").asText(""));
+        // 一期旧库只有前三个字段；缺 cueActive/cueRestore 时保留当前值（向后兼容）
+        intent.cueActive.set(src.path("cueActive").asText(""));
+        intent.cueRestore.set(src.path("cueRestore").asText(""));
+    }
+
+    // ==================================================================
+    // 意图（落库）
+    // ==================================================================
+
+    public boolean isBulletEnabled() {
+        return intent.bulletEnabled.get();
+    }
+
+    /** @return 变更后的状态 */
+    public boolean setBulletEnabled(boolean enabled) {
+        intent.bulletEnabled.set(enabled);
+        persist();
+        return enabled;
+    }
+
+    /** 恢复到配置文件里的初始值 */
+    public boolean resetBullet(SiteConfigProp siteConfigProp) {
+        val initial = siteConfigProp.getFeatures().isSendBullet();
+        intent.bulletEnabled.set(initial);
+        persist();
+        return initial;
+    }
+
+    public String getAnnounce() {
+        return intent.announce.get();
+    }
+
+    /** @param text 传空串表示关闭公告 */
+    public void setAnnounce(String text) {
+        intent.announce.set(text == null ? "" : text);
+        persist();
+    }
+
+    public String getWinners() {
+        return intent.winners.get();
+    }
+
+    /** @param json 传空串表示关闭中奖名单 */
+    public void setWinners(String json) {
+        intent.winners.set(json == null ? "" : json);
+        persist();
+    }
+
+    /** 大屏是否正在展示中奖名单 */
+    public boolean isWinnersShowing() {
+        return !intent.winners.get().isEmpty();
+    }
+
+    // ------------------------------------------------------------------
+    //  环节激活态（一期预留字段，二期环节台写入；此处仅提供读写与持久化通道）
+    // ------------------------------------------------------------------
+
+    /** 当前激活环节 id（含 "ceremony"）；空串表示空闲态 */
+    public String getCueActive() {
+        return intent.cueActive.get();
+    }
+
+    /** @param cueId 传空串表示无进行中环节 */
+    public void setCueActive(String cueId) {
+        intent.cueActive.set(cueId == null ? "" : cueId);
+        persist();
+    }
+
+    /** 切入环节前的空闲态快照 JSON；空串表示没有快照 */
+    public String getCueRestore() {
+        return intent.cueRestore.get();
+    }
+
+    /** @param json 传空串表示清除快照 */
+    public void setCueRestore(String json) {
+        intent.cueRestore.set(json == null ? "" : json);
+        persist();
+    }
+
+    /**
+     * 把当前<b>意图</b>快照写进 site_setting（v2 格式 {@code {"version":2,"intent":{...}}}）；
+     * 失败只记日志，不影响内存状态。实时字段永远不进这里。
+     */
+    void persist() {
+        if (siteSettingService == null) {
+            // 单测（standalone MockMvc）等未装配持久层的场景：内存状态照常生效
+            return;
+        }
+        try {
+            ObjectNode intentNode = JsonUtils.newObject();
+            intentNode.put("bulletEnabled", intent.bulletEnabled.get());
+            intentNode.put("announce", intent.announce.get());
+            intentNode.put("winners", intent.winners.get());
+            // v2 格式扩为 5 个意图字段（+ cueActive/cueRestore）。旧库只有前三个，
+            // applyIntent 缺字段保留当前值 → 向后兼容照常加载。
+            intentNode.put("cueActive", intent.cueActive.get());
+            intentNode.put("cueRestore", intent.cueRestore.get());
+
+            ObjectNode root = JsonUtils.newObject();
+            root.put("version", 2);
+            root.set("intent", intentNode);
+
+            siteSettingService.saveOrUpdate(
+                    new SiteSetting(RUNTIME_KEY, JsonUtils.toJson(root), new Date()));
+        } catch (Exception e) {
+            log.warn("[运行态] 状态写库失败（{}），内存状态不受影响，重启后可能回退", e.getMessage());
+        }
+    }
+
+    // ==================================================================
+    // 实时（纯内存，绝不写库）
+    // ==================================================================
+
+    /** 大屏照片墙的最新进度（JSON）；空串表示暂无上报。瞬态，不持久化。 */
+    public String getScreenProgress() {
+        return live.screenProgress;
+    }
+
+    public void setScreenProgress(String json) {
+        live.screenProgress = json == null ? "" : json;
+    }
+
+    /** 大屏背景音乐播放状态（JSON）；瞬态，不持久化。 */
+    public String getScreenMusicState() {
+        return live.screenMusicState;
+    }
+
+    public void setScreenMusicState(String json) {
+        live.screenMusicState = json == null ? "" : json;
+    }
+
+    /** 大屏视频播放状态（JSON）；瞬态，不持久化。 */
+    public String getScreenVideoState() {
+        return live.screenVideoState;
+    }
+
+    public void setScreenVideoState(String json) {
+        live.screenVideoState = json == null ? "" : json;
+    }
+
+    /** 大屏资源缓存进度（JSON）；瞬态，不持久化。 */
+    public String getCacheState() {
+        return live.cacheState;
+    }
+
+    public void setCacheState(String json) {
+        live.cacheState = json == null ? "" : json;
+    }
+}

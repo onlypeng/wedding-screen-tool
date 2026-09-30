@@ -166,4 +166,78 @@ public class ActivityService extends ServiceImpl<ActivityMapper, Activity> {
     private Activity getActivity(String code) {
         return getOne(Wrappers.<Activity>lambdaQuery().eq(Activity::getCode, code));
     }
+
+    // ==================================================================
+    //  管理台：手动开奖 / 重置（移植自主仓库语义，docs/06 §4.1 #5/#6）
+    // ==================================================================
+
+    /**
+     * 手动开奖：按奖品数量从参与用户中随机抽出中奖者。
+     *
+     * <p>语义照主仓库：同一活动的中奖记录已存在时拒绝（提示先重置或强制重开）；
+     * {@code force=true} 时先清空旧结果再开。抽取采用「中奖名额池」算法——
+     * 把所有奖品按数量摊开成名额，逐个从未中奖的参与者里随机抽走一人，
+     * 同一用户一场活动最多中一次（与小程序端自动开奖 {@link #getActivityStatus} 一致）。
+     *
+     * @param activityId 活动 id
+     * @param force      true = 先清空该活动的旧中奖记录再重开
+     * @return left = 0 表示成功（旧记录已在 force 下清空），否则为业务负码
+     */
+    public Pair<Integer, String> drawActivity(Integer activityId, boolean force) {
+        val activity = getById(activityId);
+        if (activity == null) return Pair.of(-1, "活动不存在");
+        synchronized (obj) {
+            val existingWins = activityWinService.list(Wrappers.<ActivityWin>lambdaQuery()
+                    .eq(ActivityWin::getActivityId, activityId));
+            if (!existingWins.isEmpty()) {
+                if (!force) return Pair.of(-1, "该活动已开奖，如需重新开奖请先重置或选择强制重开");
+                activityWinService.remove(Wrappers.<ActivityWin>lambdaQuery()
+                        .eq(ActivityWin::getActivityId, activityId));
+            }
+            val activityJoins = activityJoinService.list(Wrappers.<ActivityJoin>lambdaQuery()
+                    .eq(ActivityJoin::getActivityId, activityId));
+            if (activityJoins.isEmpty()) return Pair.of(-1, "还没有用户参与，无法开奖");
+            val activityPrizes = activityPrizeService.list(Wrappers.<ActivityPrize>lambdaQuery()
+                    .eq(ActivityPrize::getActivityId, activityId));
+            if (activityPrizes.isEmpty()) return Pair.of(-1, "该活动还没有设置奖品");
+            val candidates = new ArrayList<>(activityJoins);
+            val now = new Date();
+            for (val activityPrize : activityPrizes) {
+                int count = activityPrize.getCount() == null ? 0 : activityPrize.getCount();
+                for (int i = 0; i < count; i++) {
+                    ActivityJoin join = getRandomValue(candidates);
+                    if (join == null) break; // 人抽完了，剩余名额作废
+                    val activityWin = new ActivityWin();
+                    activityWin.setActivityId(activityId)
+                            .setUid(join.getUid())
+                            .setActivityPrizeId(activityPrize.getId())
+                            .setDate(now);
+                    activityWinService.save(activityWin);
+                }
+            }
+            return Pair.of(0, "开奖成功");
+        }
+    }
+
+    /**
+     * 重置开奖结果：删除该活动的全部中奖记录；{@code clearJoin=true} 时连带清空参与记录
+     * （让用户回到「未参与」状态，重新报名）。与 {@link #drawActivity} 共用锁对象。
+     *
+     * @param activityId 活动 id
+     * @param clearJoin  是否同时清空参与记录
+     * @return left = 0 表示成功，否则为业务负码
+     */
+    public Pair<Integer, String> resetActivity(Integer activityId, boolean clearJoin) {
+        val activity = getById(activityId);
+        if (activity == null) return Pair.of(-1, "活动不存在");
+        synchronized (obj) {
+            activityWinService.remove(Wrappers.<ActivityWin>lambdaQuery()
+                    .eq(ActivityWin::getActivityId, activityId));
+            if (clearJoin) {
+                activityJoinService.remove(Wrappers.<ActivityJoin>lambdaQuery()
+                        .eq(ActivityJoin::getActivityId, activityId));
+            }
+            return Pair.of(0, "重置成功");
+        }
+    }
 }

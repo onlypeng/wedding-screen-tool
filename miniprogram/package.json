@@ -1,0 +1,14 @@
+{
+  "name": "wedding-miniprogram",
+  "version": "1.0.0",
+  "description": "婚礼活动小程序（抽奖 + 弹幕 + 管理端）",
+  "scripts": {},
+  "keywords": [],
+  "author": "",
+  "license": "",
+  "dependencies": {
+    "tdesign-miniprogram": "^1.1.7",
+    "dayjs": "^1.11.10"
+  },
+  "devDependencies": {}
+}

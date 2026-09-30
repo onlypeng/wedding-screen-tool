@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>婚礼邀请函</title>
+  <!--
+    /invite/ 入口壳：统一交给 Next 的 /invitation 分流。
+    classic → /invitation 由 Next 承接；其余布局 → /invitation 客户端跳到
+    /invite/<layout>/。查询串（__edit 等）原样透传，避免管理台预览丢参。
+  -->
+  <script>
+    (function () {
+      location.replace('/invitation' + (location.search || ''));
+    })();
+  </script>
+</head>
+
+<body></body>
+
+</html>

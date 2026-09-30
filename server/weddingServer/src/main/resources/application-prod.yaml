@@ -1,0 +1,62 @@
+# ============================================================
+# 生产环境配置模板（application-prod.yaml）
+# ------------------------------------------------------------
+# 说明：
+#   1. 本文件为占位模板，真实密钥由部署方通过环境变量 / 私有配置注入。
+#   2. 所有 `xxxxxx` 均为占位符，上线前必须替换。
+#   3. JWT secret 必须替换为强随机串（≥32 字节，256 bit）。
+# ============================================================
+spring:
+  datasource:
+    # 生产数据库连接串（占位）
+    url: jdbc:mysql://127.0.0.1:3306/wedding_show?serverTimezone=GMT%2B8&characterEncoding=utf-8
+    username: xxxxxx
+    password: xxxxxx
+    hikari:
+      max-lifetime: 30000
+
+# JWT 鉴权配置（生产必须替换 secret）
+jwt:
+  secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+  user-expire: 604800
+  admin-expire: 7200
+  white-list:
+    - /wx/silentLogin
+    - /wxconfig/getH5Config
+    - /activity/getActivityPrizes
+    - /activity/getActivityWinList
+    - /bullet/getBulletList
+    - /image/list
+    - /manage/login
+    - /manage/setting
+    - /config/**
+    - /media/list
+    - /media/raw/**
+    - /media/meta
+    - /image/raw/**
+    - /ws/weddingShow
+    - /error
+    - /favicon.ico
+
+token:
+  wechat:
+    # 小程序配置（占位）
+    mini-program:
+      app-id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      app-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    # 公众号配置（占位）
+    public-program:
+      app-id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      app-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+share:
+  link: https://example.com/invitation
+  title: xxxxxxxxxx
+  desc: xxxxxxxxxxx
+  image-url: xxxxxxxx
+
+# 管理端登录密码（占位）
+admin-password: xxxxx
+
+# 是否允许发送弹幕
+send-bullet-able: true

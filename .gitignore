@@ -1,0 +1,17 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 仓库根级忽略规则
+#
+# 本仓库是「多端单体」结构，各端已有自己的 .gitignore：
+#   web/.gitignore                  → node_modules / .next / .env*.local / *.tsbuildinfo
+#   server/weddingServer/.gitignore → target/ / IDE 文件 / mvn wrapper 例外
+# 这里只放「仓库根级别、任何一端都不该提交」的产物。
+# ─────────────────────────────────────────────────────────────────────────────
+
+# WorkBuddy 会话数据：记忆文件、调试截图等，属工程过程产物，不进版本库
+.workbuddy/
+
+# 根目录构建/测试残留（例如无头浏览器 profile 会落在 target/edge-profile/）
+/target/
+
+# 运行期日志
+*.log

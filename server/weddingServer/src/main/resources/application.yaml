@@ -22,3 +22,106 @@ spring:
 mybatis-plus:
   configuration:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# ============================================================
+# 站点业务配置（唯一来源，docs/06 §7.2；Q10：旧顶层键 admin-password /
+# send-bullet-able / share.* 保留一个版本期，经占位符链兼容读取）
+# 敏感项一律 ${SITE_*:} 无默认值，由部署注入；仓库里绝不留值。
+# ============================================================
+site:
+  # 默认活动 code：小程序抽奖与大屏共用
+  activity-code: timePrize
+  # 品牌文案（换一场婚礼就改的东西；也可全部改由管理台覆盖值下发）
+  brand:
+    groom: ""
+    bride: ""
+    wedding-date: ""
+    date-short: ""
+    place: ""
+    address: ""
+    contact: ""
+    title: ""
+  # 邀请函地图（百度 BD-09 坐标；0 = 未配置，前端隐藏地图）
+  map:
+    ak: ${SITE_MAP_BAIDU_AK:}
+    longitude: 0
+    latitude: 0
+    zoom: 15
+    place-name: ""
+  # 微信分享卡片（占位符链回退旧顶层键 share.*，Q10）
+  share:
+    link: ${SITE_SHARE_LINK:${share.link:}}
+    title: ${SITE_SHARE_TITLE:${share.title:}}
+    desc: ${SITE_SHARE_DESC:${share.desc:}}
+    image-url: ${SITE_SHARE_IMAGE_URL:${share.image-url:}}
+  # 管理后台（密码敏感项无默认值：未配置时 /manage/login 明确拒绝登录）
+  admin:
+    password: ${SITE_ADMIN_PASSWORD:${admin-password:}}
+    token-ttl-seconds: 7200
+  # 功能开关
+  features:
+    send-bullet: true
+  # 大屏展示配置（password 为大屏专属访问密码，绝不进公开配置）
+  screen:
+    template: full
+    effect: fade
+    interval-seconds: 5
+    transition-ms: 1000            # 切换动画时长（大屏端夹取 200–5000）
+    fit: auto
+    background: stars              # none/stars/hearts/petals/bokeh/snow
+    background-color: "#000000"    # 纯色底 / background=none 时的底色
+    music-url: ""
+    music-name: ""
+    music-enabled: false
+    music-volume: 60
+    music-mode: sequence           # single/sequence/random/once（旧 loop/order 读取时归一为 sequence）
+    master-mute: false             # 大屏音乐/视频总开关
+    music-playlist: []             # Track 列表（yaml 默认空，管理台覆盖值填充）
+    video-volume: 80
+    video-mode: full               # full 整屏 / window 窗口
+    video-loop-mode: one           # one/loop/order/random/once
+    video-auto-pause: true         # 音乐让位
+    video-photo-yield: true        # 图片让位
+    video-pause-restore: true      # 暂停恢复
+    video-photo-pause-restore: true # 图片暂停恢复
+    video-pause-effect: true       # 全屏静效
+    password: ${SITE_SCREEN_PASSWORD:}
+    announce-position: bottom
+  # 环节编排（一期先定形状；默认空 list，配置由管理台「编辑环节」写入 setting/public.cue）
+  cue:
+    list: []
+    ceremony:
+      announce: ""
+      silence-bullet: true
+      music-action: ""
+      background: ""
+  # 曲库媒体（音频落盘目录）
+  media:
+    storage-path: ${SITE_MEDIA_PATH:./data/media}
+
+# JWT 鉴权配置（各环境可用 application-{profile}.yaml 覆盖 secret）
+jwt:
+  # 生产必须替换为强随机串（≥32 字节）。此值仅为占位，请勿用于线上。
+  secret: change-me-please-32bytes-min-secret
+  # 小程序用户 Token 有效期（秒）：7 天
+  user-expire: 604800
+  # 管理端 Token 有效期（秒）：2 小时
+  admin-expire: 7200
+  # 白名单（无需 Token 的路径，Ant 风格；另有一条数字 id 正则 ^/image/\d+$ 在过滤器内硬编码）
+  white-list:
+    - /wx/silentLogin
+    - /wxconfig/getH5Config
+    - /activity/getActivityPrizes
+    - /activity/getActivityWinList
+    - /bullet/getBulletList
+    - /image/list
+    - /manage/login
+    - /manage/setting
+    - /config/**
+    - /media/list
+    - /media/raw/**
+    - /media/meta
+    - /image/raw/**
+    - /ws/weddingShow
+    - /error
+    - /favicon.ico

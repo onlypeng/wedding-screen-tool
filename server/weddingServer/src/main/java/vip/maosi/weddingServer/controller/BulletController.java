@@ -2,7 +2,6 @@ package vip.maosi.weddingServer.controller;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import lombok.val;
@@ -17,11 +16,13 @@ import org.springframework.web.bind.annotation.RestController;
 import vip.maosi.weddingServer.domain.Bullet;
 import vip.maosi.weddingServer.dto.BulletDto;
 import vip.maosi.weddingServer.dto.BulletManageDto;
-import vip.maosi.weddingServer.dto.WeContentScene;
 import vip.maosi.weddingServer.meta.SessionKeys;
+import vip.maosi.weddingServer.meta.SiteRuntimeState;
 import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.response.ResEntity;
+import vip.maosi.weddingServer.security.AuthContext;
+import vip.maosi.weddingServer.service.BulletSendGuard;
 import vip.maosi.weddingServer.service.BulletService;
 import vip.maosi.weddingServer.service.UserService;
 import vip.maosi.weddingServer.service.wx.WXService;
@@ -52,18 +53,28 @@ public class BulletController {
     @Autowired
     WeMsgCheck weMsgCheck;
 
+    /** 弹幕运行时开关：现场静默时拒收新弹幕（docs/06 §4.7，Q12） */
+    @Autowired
+    SiteRuntimeState siteRuntimeState;
+
     /**
-     * 分页获取自己发送的弹幕列表
+     * 发送预校验（docs/01 P2-1：长度 / 频率）。客户端可被绕过，服务端必须兜底强制。
+     * 字段带默认实例：standalone 单测（不装配 Spring）直接用默认实例，生产由 Spring 注入单例。
+     */
+    @Autowired(required = false)
+    BulletSendGuard sendGuard = new BulletSendGuard();
+
+    /**
+     * 分页获取自己发送的弹幕列表（身份取自 JWT）
      *
      * @param pageNum  页码
      * @param pageSize 分页大小
      * @return
      */
     @GetMapping("/getBulletsByOpenid")
-    public ResEntity<Page<Bullet>> getBulletsByOpenid(HttpServletRequest request,
-                                                      @RequestParam @Min(message = "不能小于1", value = 1) Integer pageNum,
+    public ResEntity<Page<Bullet>> getBulletsByOpenid(@RequestParam @Min(message = "不能小于1", value = 1) Integer pageNum,
                                                       @RequestParam @Min(message = "不能小于1", value = 1) Integer pageSize) {
-        val openid = request.getHeader("openid");
+        val openid = AuthContext.getOpenid();
         val user = wxService.getUser(openid);
         if (user == null) return RGenerator.resCustom(-1, "用户不存在");
         val page = bulletService.page(new Page<>(pageNum, pageSize),
@@ -129,18 +140,23 @@ public class BulletController {
     }
 
     /**
-     * 发送弹幕
+     * 发送弹幕（身份取自 JWT）
      *
      * @param text 发送文本
      * @return
      */
     @GetMapping("/sendBullet")
-    public ResEntity<String> sendBullet(HttpServletRequest request,
-                                        @RequestParam @NotBlank(message = "发送内容不能为空") String text) {
-        val openid = request.getHeader("openid");
+    public ResEntity<String> sendBullet(@RequestParam @NotBlank(message = "发送内容不能为空") String text) {
+        val openid = AuthContext.getOpenid();
         val user = wxService.getUser(openid);
         if (user == null) return RGenerator.resCustom(-1, "用户不存在");
         if (user.getBan() != null && user.getBan()) return RGenerator.resCustom(-3, "用户已禁用");
+        // 运行态弹幕开关关闭时拒收（新增的唯一行为变化；成功路径行为不变）
+        if (!siteRuntimeState.isBulletEnabled()) return RGenerator.resCustom(-5, "弹幕已关闭");
+        // 服务端强制预校验（P2-1）：长度上限 + 按用户 2 秒发送节流。
+        // 限制不许只在客户端做——客户端不理会就能绕过，这里兜底。
+        val reject = sendGuard.check(openid, text);
+        if (reject != null) return RGenerator.resCustom(reject.code(), reject.message());
         // 检测是否违规
         //  Pair<Integer, String> pair = weMsgCheck.checkMessage(openid, WeContentScene.COMMENT, text);
         //  if (pair.getLeft() != 0) return RGenerator.resCustom(-4, pair.getRight());
@@ -150,6 +166,8 @@ public class BulletController {
                 .setText(text);
         val save = bulletService.save(bullet);
         if (save) {
+            // 落库成功才记节流时刻：失败不占用额度，用户可立即重试
+            sendGuard.markSent(openid);
             val bulletDto = new BulletDto();
             bulletDto.setUrl(user.getAvatarUrl())
                     .setNickName(user.getNickName())

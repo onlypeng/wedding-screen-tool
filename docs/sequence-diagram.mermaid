@@ -1,0 +1,105 @@
+%% WeddingShow 重构 · 关键时序图
+%% 共 4 张：小程序登录 / 抽奖 / 弹幕 / 图片刷新
+
+%% ================= ① 小程序静默登录 → 签发 Token → 携带 Token 拉取用户信息 =================
+sequenceDiagram
+    autonumber
+    participant MP as 小程序 app.ts
+    participant API as WeddingServer
+    participant WX as 微信 jscode2session
+    participant DB as MySQL
+
+    MP->>MP: wx.login() 获取 code
+    MP->>API: GET /wx/silentLogin?code
+    API->>WX: jscode2session(appid,secret,code)
+    WX-->>API: openid
+    API->>DB: 查询/创建 user，更新 last_login_date
+    DB-->>API: user
+    API->>API: JwtTokenService.signUser(openid, uid)
+    API-->>MP: {code:200,msg,data:{token,openid,role:USER,expiresIn}}
+    MP->>MP: wx.setStorageSync('token'); globalData.token = token
+    MP->>API: GET /wx/getUserInfo (Authorization: Bearer token)
+    API->>API: JwtAuthFilter 校验 → AuthContext(openid)
+    API->>DB: 按 openid 查 user
+    DB-->>API: user
+    API-->>MP: {code:200,data:User}
+
+%% ================= ② 宾客参与抽奖（含开奖同步块与加权随机） =================
+sequenceDiagram
+    autonumber
+    participant MP as 小程序 activity 页
+    participant API as ActivityController
+    participant SVC as ActivityService
+    participant DB as MySQL
+
+    MP->>API: GET /activity/joinActivity?code (Bearer USER)
+    API->>SVC: joinActivity(openid, code)
+    SVC->>DB: 查 activity / user / 是否已加入
+    alt 未加入且未截止
+        SVC->>DB: INSERT activity_join
+        SVC-->>API: (0,"加入成功")
+        API->>API: sendBullet(openid,"新婚快乐~") 并 WS 广播
+        API-->>MP: {code:200,data:"加入成功"}
+    else 已加入 / 已截止 / 用户不存在
+        SVC-->>API: (-1, 原因)
+        API-->>MP: {code:-1,msg:原因}
+    end
+
+    MP->>API: GET /activity/getActivityStatus?code (Bearer USER)
+    API->>SVC: getActivityStatus(openid, code)
+    SVC->>DB: 查 join 存在性 + 活动是否截止
+    alt 已加入且已截止且 win 表为空
+        SVC->>SVC: synchronized(obj) 加权随机分配
+        loop 每个奖品 × count 次
+            SVC->>SVC: getRandomValue(joins) 随机取一条并移除
+            SVC->>DB: INSERT activity_win
+        end
+    end
+    SVC->>DB: 查本人是否在 activity_win
+    SVC-->>API: (code∈{0,1,2,3}, prize, msg)
+    API-->>MP: {code:0/1/2/3, msg, data}
+    MP->>MP: 依据 body.code 渲染 未参与/待开奖/中奖/未中奖
+
+%% ================= ③ 发送弹幕 → 落库 → WS 广播 → 大屏滚动 =================
+sequenceDiagram
+    autonumber
+    participant MP as 小程序 bullet 页
+    participant API as BulletController
+    participant DB as MySQL
+    participant SM as SessionManagerUtils
+    participant WS as WS 会话集合
+    participant SCR as 大屏 /screen
+
+    MP->>API: GET /bullet/sendBullet?text (Bearer USER)
+    API->>API: AuthContext 取 openid → 查 user → 校验是否禁用
+    alt 未被禁用
+        API->>DB: INSERT bullet
+        API->>SM: sendMessageToAll(WEDDING_SHOW,"发送弹幕",BulletDtoJson, code=1)
+        SM->>WS: 遍历 session 发送 {code:1,msg,data}
+        WS-->>SCR: WS onmessage(code=1)
+        SCR->>SCR: JSON.parse(data) → 随机 7 轨道 → 向左滚动
+        API-->>MP: {code:200,data:"发送成功"}
+    else 已禁用
+        API-->>MP: {code:-3,msg:"用户已禁用"}
+    end
+
+%% ================= ④ 管理员上传图片 → 推送刷新 → 大屏重拉列表 =================
+sequenceDiagram
+    autonumber
+    participant MP as 小程序 imageManage 页
+    participant API as ImageController
+    participant DB as MySQL
+    participant SM as SessionManagerUtils
+    participant SCR as 大屏 /screen
+
+    MP->>API: POST /image/upload (Bearer ADMIN, multipart file)
+    API->>API: JwtAuthFilter 校验 role=ADMIN
+    API->>DB: INSERT image(longblob)
+    API-->>MP: {code:200,data:"上传成功"}
+    MP->>API: GET /image/sendImgsToDisplay (Bearer ADMIN)
+    API->>SM: sendMessageToAll(WEDDING_SHOW,"更新图片",null, code=2)
+    SM-->>SCR: WS {code:2}
+    SCR->>API: GET /image/list
+    API->>DB: SELECT image
+    API-->>SCR: {code:200,data:Image[]}
+    SCR->>SCR: 重建 Base64 列表 → fade 5s 轮播

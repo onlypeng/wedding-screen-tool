@@ -35,4 +35,24 @@ public class RGenerator {
     public static <T> ResEntity<T> resCustom(int code, String msg, T data) {
         return new ResEntity<T>().setCode(code).setMsg(msg).setData(data);
     }
+
+    /**
+     * 未授权统一响应体（配合 HTTP 401）。
+     *
+     * @return {@code {code:401, msg:"未登录或登录已过期，请重新登录", data:null}}
+     */
+    public static <T> ResEntity<T> resUnauthorized() {
+        return new ResEntity<T>().setCode(DefinedCode.UNAUTHORIZED.getCode())
+                .setMsg(DefinedCode.UNAUTHORIZED.getMsg());
+    }
+
+    /**
+     * 越权统一响应体（配合 HTTP 403）。
+     *
+     * @return {@code {code:403, msg:"无权访问", data:null}}
+     */
+    public static <T> ResEntity<T> resForbidden() {
+        return new ResEntity<T>().setCode(DefinedCode.FORBIDDEN.getCode())
+                .setMsg(DefinedCode.FORBIDDEN.getMsg());
+    }
 }

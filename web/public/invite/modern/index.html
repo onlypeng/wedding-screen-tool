@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <!-- 设备适配：桌面打开时跳手机壳展示（最早执行，赶在路由与渲染之前） -->
+  <script src="/invite/public/js/device-frame.js"></script>
+  <!-- 解析期同步加载公开配置：window.__SITE__（document.write 注入百度地图主脚本的前提） -->
+  <script src="/config/public.js"></script>
+  <title>婚礼邀请函</title>
+  <link rel="icon" type="image/svg+xml" href="/invite/favicon.svg">
+  <!-- 滚动版布局的公共样式（板块标题 / 入场 / 灯箱 / 地图降级 / 页脚 / 音乐开关） -->
+  <link rel="stylesheet" href="/invite/public/css/scroll-common.css">
+  <!-- 配色模板变量（--accent 等）与 classic 共用，后台换配色这里也跟着换 -->
+  <style>:root{--accent:#d70024;--accent-soft:#ffe6ea;--page-bg:#e2ecf5;--card-bg:#f6f6f6;--card-text:#333333;--deco-filter:none}</style>
+  <script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+  <script src="/invite/public/js/wx.js" type="module"></script>
+  <!--
+    注意：布局路由与百度地图的解析期注入都放在页面底部（与 classic 同一套时序），
+    由 /public/js/invite-common.js 统一完成。解析期头部写 public.js 并不同步生效
+    （实测 __SITE__ 仍为 null），头部做不了路由。
+  -->
+  <style>
+    :root {
+      --ink: #2c2a26;
+      --ink-soft: #6b675f;
+      --paper: #f7f4ee;
+      --gold: #b08d4f;
+      --serif: "Noto Serif SC", "Source Han Serif SC", STSong, SimSun, Georgia, serif;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      font-family: var(--serif);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.7;
+    }
+    img { display: block; }
+
+    /* ---------- 封面 ---------- */
+    .hero {
+      position: relative;
+      height: 100vh;
+      min-height: 480px;
+      overflow: hidden;
+    }
+    .hero .bg {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      /* 缓慢放大：静态封面也有呼吸感 */
+      animation: heroZoom 18s ease-out both;
+    }
+    @keyframes heroZoom { from { transform: scale(1.12); } to { transform: scale(1); } }
+    .hero .veil {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to bottom, rgba(20, 16, 10, 0.28), rgba(20, 16, 10, 0.62));
+    }
+    .hero-inner {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      text-align: center;
+      padding: 0 24px;
+    }
+    .hero-eyebrow {
+      font-size: 12px;
+      letter-spacing: 0.5em;
+      text-indent: 0.5em;
+      opacity: 0.85;
+      margin-bottom: 18px;
+    }
+    .hero-names {
+      font-size: 34px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+    }
+    .hero-names .amp {
+      color: var(--accent, #d70024);
+      margin: 0 10px;
+      font-size: 26px;
+    }
+    .hero-date {
+      margin-top: 16px;
+      font-size: 15px;
+      letter-spacing: 0.2em;
+      opacity: 0.92;
+    }
+    .hero-scroll {
+      position: absolute;
+      bottom: 26px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 1px;
+      height: 44px;
+      background: rgba(255, 255, 255, 0.5);
+      overflow: hidden;
+    }
+    .hero-scroll::after {
+      content: "";
+      position: absolute;
+      left: 0; top: -100%;
+      width: 100%; height: 100%;
+      background: #fff;
+      animation: scrollHint 2s ease-in-out infinite;
+    }
+    @keyframes scrollHint {
+      0% { top: -100%; } 60%, 100% { top: 100%; }
+    }
+
+    /* ---------- 通用板块 ---------- */
+    section { padding: 64px 24px; }
+    /* 本页配色：板块标题的金色英文小字与分隔线 */
+    .sec-head .en { color: var(--gold); }
+    .sec-head .rule { background: var(--gold); }
+
+    /* ---------- 日期卡 ---------- */
+    .date-card { text-align: center; }
+    .date-card .big { font-size: 40px; font-weight: 600; letter-spacing: 0.08em; }
+    .date-card .lunar { margin-top: 8px; color: var(--ink-soft); font-size: 15px; letter-spacing: 0.14em; }
+    .date-card .divider {
+      display: flex; align-items: center; gap: 14px;
+      justify-content: center;
+      margin: 22px auto 0;
+      color: var(--gold);
+    }
+    .date-card .divider::before,
+    .date-card .divider::after {
+      content: ""; width: 56px; height: 1px; background: currentColor; opacity: 0.55;
+    }
+
+    /* ---------- 邀请词 ---------- */
+    .invite-word {
+      max-width: 420px;
+      margin: 0 auto;
+      text-align: center;
+      font-size: 16px;
+      color: var(--ink-soft);
+    }
+    .invite-word .sign { margin-top: 22px; color: var(--ink); letter-spacing: 0.2em; }
+    .invite-word .contact { margin-top: 6px; font-size: 14px; opacity: 0.75; }
+
+    /* ---------- 相册网格 ---------- */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      max-width: 520px;
+      margin: 0 auto;
+    }
+    .gallery .cell {
+      position: relative;
+      overflow: hidden;
+      aspect-ratio: 3 / 4;
+      background: #e8e2d6;
+    }
+    .gallery .cell img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      transition: transform .6s ease;
+    }
+    .gallery .cell:hover img { transform: scale(1.06); }
+    /* 本页灯箱是深色遮罩 */
+    #lightbox { background: rgba(12, 10, 8, 0.92); }
+    #lightbox img { box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+
+    /* ---------- 地点 ---------- */
+    .venue-card {
+      max-width: 520px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid rgba(176, 141, 79, 0.35);
+      box-shadow: 0 18px 50px rgba(44, 42, 38, 0.1);
+    }
+    #map { width: 100%; height: 240px; background: #ece7dc; }
+    .venue-meta { padding: 18px 20px 20px; text-align: center; }
+    .venue-meta .name { font-size: 17px; font-weight: 600; letter-spacing: 0.08em; }
+    .venue-meta .addr { margin-top: 4px; font-size: 14px; color: var(--ink-soft); }
+    .venue-meta .nav {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 7px 22px;
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      text-indent: 0.2em;
+      text-decoration: none;
+    }
+    .map-failed { color: var(--ink-soft); }
+
+    /* ---------- 页脚 ---------- */
+    footer { color: var(--ink-soft); font-size: 14px; letter-spacing: 0.3em; }
+    footer .heart { color: var(--accent, #d70024); }
+
+    /* ---------- 诗意引言 ---------- */
+    .quote {
+      max-width: 460px;
+      margin: 0 auto;
+      text-align: center;
+      padding: 10px 24px;
+    }
+    .quote .mark {
+      font-size: 40px;
+      color: var(--gold);
+      opacity: 0.55;
+      line-height: 1;
+      font-family: Georgia, serif;
+    }
+    .quote p {
+      margin-top: 6px;
+      font-size: 17px;
+      line-height: 2.2;
+      color: var(--ink);
+      letter-spacing: 0.12em;
+    }
+    .quote p + p { margin-top: 4px; }
+    .quote .dim { color: var(--ink-soft); font-size: 14px; letter-spacing: 0.2em; }
+
+    /* ---------- 婚礼流程时间轴 ---------- */
+    .flow {
+      max-width: 420px;
+      margin: 0 auto;
+      position: relative;
+      padding-left: 34px;
+    }
+    .flow::before {
+      content: "";
+      position: absolute;
+      left: 9px; top: 8px; bottom: 8px;
+      width: 1px;
+      background: linear-gradient(to bottom, var(--gold), rgba(176, 141, 79, 0.15));
+    }
+    .flow .node { position: relative; padding: 0 0 30px; }
+    .flow .node:last-child { padding-bottom: 0; }
+    .flow .node::before {
+      content: "";
+      position: absolute;
+      left: -31px; top: 7px;
+      width: 11px; height: 11px;
+      border-radius: 50%;
+      background: var(--paper);
+      border: 2px solid var(--gold);
+    }
+    .flow .node h4 {
+      font-size: 16.5px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      color: var(--ink);
+    }
+    .flow .node h4 .en {
+      font-size: 10px;
+      letter-spacing: 0.28em;
+      color: var(--gold);
+      margin-left: 8px;
+      text-transform: uppercase;
+      font-weight: 400;
+    }
+    .flow .node p {
+      margin-top: 4px;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      line-height: 1.8;
+    }
+
+    /* ---------- 相册：9 张错落网格 ---------- */
+    /* 每列错落半格，打破呆板的九宫格 */
+    .gallery .cell:nth-child(3n+2) { transform: translateY(14px); }
+    .gallery .cell:nth-child(3n) { transform: translateY(28px); }
+    .gallery-wrap { padding-bottom: calc(64px + 28px); }
+
+    /* ---------- 音乐开关（配色） ---------- */
+    #play-btn {
+      border: 1px solid rgba(176, 141, 79, 0.6);
+      background: rgba(255, 255, 255, 0.85);
+      color: var(--gold);
+    }
+  </style>
+</head>
+
+<body>
+  <!-- 封面：第 1 个照片槽位做全屏底图 -->
+  <header class="hero">
+    <div class="bg" style="background-image: url(../public/photo/1.jpg)"></div>
+    <div class="veil"></div>
+    <div class="hero-inner">
+      <p class="hero-eyebrow">THE WEDDING INVITATION</p>
+      <h1 class="hero-names">
+        <span data-site="groom">新郎</span><span class="amp">&amp;</span><span data-site="bride">新娘</span>
+      </h1>
+      <p class="hero-date"><span data-site="date-text">10月3日</span> · <span data-site="venue">婚礼地点</span></p>
+    </div>
+    <div class="hero-scroll"></div>
+  </header>
+
+  <!-- 诗意引言 -->
+  <section>
+    <div class="quote reveal">
+      <div class="mark">“</div>
+      <p>山水一程，三生有幸</p>
+      <p>从此以后，一屋两人</p>
+      <p>三餐四季，白首偕老</p>
+      <p class="dim">—— 写在婚礼之前</p>
+    </div>
+  </section>
+
+  <!-- 日期 -->
+  <section>
+    <div class="sec-head reveal">
+      <p class="en">Save The Date</p>
+      <h2>婚礼日期</h2>
+      <div class="rule"></div>
+    </div>
+    <div class="date-card reveal">
+      <p class="big" data-site="date-text">10月3日</p>
+      <p class="lunar" data-site="date-detail">农历 · 详情</p>
+      <p class="divider">✦</p>
+    </div>
+  </section>
+
+  <!-- 邀请词 -->
+  <section>
+    <div class="sec-head reveal">
+      <p class="en">Invitation</p>
+      <h2>诚挚邀请</h2>
+      <div class="rule"></div>
+    </div>
+    <div class="invite-word reveal">
+      <p data-copy="modern_letter">
+        见字如面。<br>
+        我们将于 <span data-site="date-text">10月3日</span> 在 <span data-site="venue">婚礼地点</span><br>
+        举办婚礼，诚挚邀请您携家人光临，<br>
+        见证我们的幸福时刻。
+      </p>
+      <p class="sign"><span data-site="groom">新郎</span> &amp; <span data-site="bride">新娘</span> 敬上</p>
+      <p class="contact" data-site="contact">联系电话</p>
+    </div>
+  </section>
+
+  <!-- 婚礼流程 -->
+  <section>
+    <div class="sec-head reveal">
+      <p class="en">Wedding Day</p>
+      <h2>婚礼流程</h2>
+      <div class="rule"></div>
+    </div>
+    <div class="flow reveal">
+      <div class="node">
+        <h4>迎宾签到<span class="en">Welcome</span></h4>
+        <p>签到落座，领取喜糖伴手礼，与新人合影留念</p>
+      </div>
+      <div class="node">
+        <h4>仪式典礼<span class="en">Ceremony</span></h4>
+        <p>新郎新娘入场，交换戒指，许下一生的承诺</p>
+      </div>
+      <div class="node">
+        <h4>证言祝福<span class="en">Blessing</span></h4>
+        <p>亲友致证婚词，全场共同举杯祝福</p>
+      </div>
+      <div class="node">
+        <h4>喜宴开席<span class="en">Feast</span></h4>
+        <p>敬酒答谢，共享喜悦，把幸福分给每一位来宾</p>
+      </div>
+      <div class="node">
+        <h4>礼成送客<span class="en">Farewell</span></h4>
+        <p>合影道别，愿您带着我们的甜蜜与感谢归家</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 相册网格：照片槽位 2–10，运行时按后台配置替换 -->
+  <section class="gallery-wrap">
+    <div class="sec-head reveal">
+      <p class="en" data-copy="modern_moments_en">Our Moments</p>
+      <h2 data-copy="modern_moments_title">幸福瞬间</h2>
+      <div class="rule"></div>
+    </div>
+    <div class="gallery reveal" id="gallery">
+      <div class="cell"><img src="../public/photo/2.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/3.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/4.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/5.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/6.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/7.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/8.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/9.jpg" alt=""></div>
+      <div class="cell"><img src="../public/photo/10.jpg" alt=""></div>
+    </div>
+  </section>
+
+  <!-- 视频邀约（后台配置「视频地址」后显示；classic 全屏逐页版暂不支持） -->
+  <section class="invite-video" id="inviteVideoSection" hidden>
+    <video src="" controls playsinline preload="metadata"></video>
+  </section>
+
+  <!-- 婚礼地点 -->
+  <section>
+    <div class="sec-head reveal">
+      <p class="en">Location</p>
+      <h2>婚礼地点</h2>
+      <div class="rule"></div>
+    </div>
+    <div class="venue-card reveal">
+      <div id="map"></div>
+      <div class="venue-meta">
+        <p class="name" data-site="venue">婚礼地点</p>
+        <p class="addr" data-site="venue-detail">详细地址</p>
+        <a class="nav" id="navLink" target="_blank" rel="noreferrer">打开导航</a>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>期待您的光临 <span class="heart">❤</span></p>
+  </footer>
+
+  <!-- 点击放大 -->
+  <div id="lightbox"><img alt=""></div>
+
+  <!-- 背景音乐：地址由配置换成曲库里的那首，musicEnabled=false 时整颗按钮隐藏 -->
+  <audio id="bgm" loop preload="auto" src="../public/music/music.mp3"></audio>
+  <button id="play-btn" type="button" aria-label="播放 / 静音背景音乐">♪</button>
+
+  <!--
+    配置与地图的解析阶段注入 + 布局路由 + 公共交互：统一在 invite-common.js 里。
+    这两步的先后顺序不能换 —— inject() 用 document.write，必须在解析阶段执行。
+  -->
+  <script src="/invite/public/js/invite-common.js"></script>
+  <script>
+    InviteCommon.inject();
+    InviteCommon.boot('modern');
+  </script>
+</body>
+
+</html>

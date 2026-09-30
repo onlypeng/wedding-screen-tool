@@ -1,0 +1,10 @@
+{
+    "usingComponents": {
+        "t-notice-bar": "tdesign-miniprogram/notice-bar/notice-bar",
+        "t-button": "tdesign-miniprogram/button/button",
+        "t-avatar": "tdesign-miniprogram/avatar/avatar",
+        "t-popup": "tdesign-miniprogram/popup/popup",
+        "t-icon": "tdesign-miniprogram/icon/icon",
+        "t-input": "tdesign-miniprogram/input/input"
+    }
+}

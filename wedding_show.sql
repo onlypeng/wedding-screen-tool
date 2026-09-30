@@ -67,6 +67,7 @@ CREATE TABLE `activity_win`  (
   `activity_prize_id` int(0) NULL DEFAULT NULL COMMENT '奖品id',
   `date` datetime(0) NULL DEFAULT NULL COMMENT '中奖时间',
   `memo` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '额外说明',
+  `is_get` tinyint(1) NULL DEFAULT NULL COMMENT '是否已领取',
   PRIMARY KEY (`id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
 
@@ -92,6 +93,9 @@ CREATE TABLE `image`  (
   `file_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL,
   `file_size` bigint(0) NOT NULL,
   `file_data` longblob NOT NULL,
+  `screen_enabled` tinyint(1) NULL DEFAULT 0 COMMENT '是否进大屏照片墙轮播',
+  `group_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '分组（空串=未分组）',
+  `tags` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '标签（逗号分隔）',
   PRIMARY KEY (`id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 25 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
 
@@ -114,5 +118,72 @@ CREATE TABLE `user`  (
   `ban_date` datetime(0) NULL DEFAULT NULL COMMENT '禁用时间',
   PRIMARY KEY (`id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 11 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ----------------------------
+-- Table structure for site_setting（P1 新增；CREATE IF NOT EXISTS 幂等）
+-- 存两组 key：public=管理台配置覆盖值（JSON patch），runtime=大屏运行态（v2 格式）
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `site_setting`  (
+  `setting_key` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '设置项标识：public / runtime',
+  `setting_value` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT 'JSON 字符串',
+  `update_date` datetime(0) NULL DEFAULT NULL COMMENT '更新时间',
+  PRIMARY KEY (`setting_key`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for media（P1 新增；CREATE IF NOT EXISTS 幂等）
+-- 曲库元数据；音频一律落盘（site.media.storage-path），file_data 保留同构列但存空值（Q11）
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `media`  (
+  `id` int(0) NOT NULL AUTO_INCREMENT COMMENT '媒体id',
+  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '展示名',
+  `filename` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '原始文件名',
+  `file_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT 'MIME 类型',
+  `file_size` bigint(0) NULL DEFAULT NULL COMMENT '字节数',
+  `media_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT 'audio / video',
+  `file_data` longblob NULL COMMENT '保留列（音频一律落盘，恒空值，Q11）',
+  `group_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '分组（空串=未分组）',
+  `tags` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '' COMMENT '标签（逗号分隔）',
+  `screen_enabled` tinyint(1) NULL DEFAULT 0 COMMENT '是否加入大屏专用库',
+  `duration_ms` bigint(0) NULL DEFAULT NULL COMMENT '时长（毫秒），null=未探测',
+  `create_date` datetime(0) NULL DEFAULT NULL COMMENT '上传时间',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- 老库幂等迁移：image.screen_enabled（docs/08 §5.1，SC1-BE-1）
+-- 新库由上面的 image 建表语句直接带出该列；老库用 info_schema 保护的动态 SQL 追加。
+-- 注意：MySQL 8 **不支持** ALTER TABLE ... ADD COLUMN IF NOT EXISTS（那是 MariaDB 语法），
+-- 故先查 information_schema.COLUMNS，列不存在才执行 ALTER，避免重复执行报错。
+-- ----------------------------
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'image' AND COLUMN_NAME = 'screen_enabled'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE `image` ADD COLUMN `screen_enabled` tinyint(1) NULL DEFAULT 0 COMMENT ''是否进大屏照片墙轮播''',
+  'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ----------------------------
+-- 老库幂等迁移：image.group_name / image.tags（统一媒体库，docs/11 §1.4）
+-- 与 media 表同名同义（分组/标签），为将来合表留平滑路径。
+-- 同样受 MySQL 8 不支持 ADD COLUMN IF NOT EXISTS 限制，用 information_schema 守护
+-- 动态 SQL：检查 group_name 是否存在，不存在才一次追加两列；存在则走 SELECT 1 空操作。
+-- ----------------------------
+SET @col_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'image' AND COLUMN_NAME = 'group_name'
+);
+SET @ddl := IF(@col_exists = 0,
+  'ALTER TABLE `image` ADD COLUMN `group_name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '''' COMMENT ''分组（空串=未分组）'', ADD COLUMN `tags` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT '''' COMMENT ''标签（逗号分隔）''',
+  'SELECT 1');
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 SET FOREIGN_KEY_CHECKS = 1;

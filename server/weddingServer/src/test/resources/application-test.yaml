@@ -1,0 +1,61 @@
+# ============================================================
+# 测试环境配置（H2 内存库 + JWT 测试值）
+# 仅 test scope 使用，无需真实 MySQL。
+# ============================================================
+spring:
+  datasource:
+    url: jdbc:h2:mem:wedding_show;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  sql:
+    init:
+      mode: never
+      # 显式 UTF-8：否则 Windows 默认 GBK 读取 UTF-8 的 schema/data 脚本会导致中文乱码
+      encoding: UTF-8
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+# JWT 测试配置（secret 与 TestSecurityHelper.TEST_SECRET 保持一致）
+jwt:
+  secret: test-secret-key-0123456789-abcdefghijklmnop
+  user-expire: 604800
+  admin-expire: 7200
+  white-list:
+    - /wx/silentLogin
+    - /wxconfig/getH5Config
+    - /activity/getActivityPrizes
+    - /activity/getActivityWinList
+    - /bullet/getBulletList
+    - /image/list
+    - /manage/login
+    - /manage/setting
+    - /config/**
+    - /media/list
+    - /media/raw/**
+    - /media/meta
+    - /image/raw/**
+    - /ws/weddingShow
+    - /error
+    - /favicon.ico
+
+token:
+  wechat:
+    mini-program:
+      app-id: test-mini-appid
+      app-secret: test-mini-secret
+    public-program:
+      app-id: test-public-appid
+      app-secret: test-public-secret
+
+share:
+  link: https://example.com/invitation
+  title: 测试婚礼邀请函
+  desc: 诚挚邀请您参加
+  image-url: https://example.com/share.png
+
+admin-password: test-admin-pwd
+
+send-bullet-able: true

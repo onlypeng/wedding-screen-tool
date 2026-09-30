@@ -1,0 +1,266 @@
+%% WeddingShow 重构 · 类图
+%% 说明：Domain 与 DB 表一一对应（表结构不变）；DTO/VO 为对外契约；
+%%       security 包为新增 JWT 组件；Service 保持原签名。
+
+classDiagram
+    direction LR
+
+    %% ---------- JWT 安全组件（新增） ----------
+    class JwtProp {
+        +String secret
+        +long userExpire
+        +long adminExpire
+        +List~String~ whiteList
+    }
+    class JwtTokenService {
+        +String signUser(String openid, Integer uid)
+        +String signAdmin()
+        +AuthInfo parse(String token)
+        +boolean validate(String token)
+    }
+    class AuthInfo {
+        +String subject
+        +String role
+        +Integer uid
+    }
+    class AuthContext {
+        -ThreadLocal~AuthInfo~ TL
+        +set(AuthInfo)
+        +getOpenid() String
+        +getRole() String
+        +getUid() Integer
+        +clear()
+    }
+    class JwtAuthFilter {
+        +doFilterInternal(req, resp, chain)
+        -isWhiteList(String path) boolean
+        -writeUnauthorized(resp)
+    }
+    class FilterConfig {
+        +FilterRegistrationBean~JwtAuthFilter~ jwtFilter()
+    }
+    class CorsConfig {
+        +CorsFilter corsFilter()
+    }
+
+    JwtTokenService --> JwtProp : uses
+    JwtTokenService --> AuthInfo : creates
+    JwtAuthFilter --> JwtTokenService : uses
+    JwtAuthFilter --> AuthContext : writes
+    JwtAuthFilter --> JwtProp : reads whiteList
+    FilterConfig --> JwtAuthFilter : registers
+    AuthInfo --> AuthContext : held by
+
+    %% ---------- 统一响应 ----------
+    class ResEntity~T~ {
+        +int code
+        +String msg
+        +T data
+    }
+    class RGenerator {
+        <<utility>>
+        +resSuccess() ResEntity
+        +resSuccess(T) ResEntity
+        +resCustom(int, String, T) ResEntity
+        +resUnauthorized() ResEntity
+        +resForbidden() ResEntity
+    }
+    class DefinedCode {
+        <<enum>>
+        SUCCESS=200
+        NOUSER=401
+        AUTHERROR=403
+        SERVERERROR=500
+        BULLET=1
+        UPDATE_IMG=2
+    }
+    RGenerator --> ResEntity : builds
+    RGenerator --> DefinedCode : uses
+
+    %% ---------- Domain（表映射，保持不变） ----------
+    class User {
+        +Integer id
+        +String openid
+        +Date signDate
+        +String avatarUrl
+        +String nickName
+        +Date lastLoginDate
+        +String gender
+        +String province
+        +String country
+        +String city
+        +Boolean ban
+        +Date banDate
+    }
+    class Activity {
+        +Integer id
+        +String activityName
+        +Date activityEndDate
+        +Integer winNum
+        +String code
+        +String activityDesc
+    }
+    class ActivityPrize {
+        +Integer id
+        +String prizeName
+        +Integer count
+        +Integer activityId
+        +String order
+    }
+    class ActivityJoin {
+        +Integer id
+        +Integer uid
+        +Integer activityId
+        +Date date
+    }
+    class ActivityWin {
+        +Integer id
+        +Integer uid
+        +Integer activityId
+        +Integer activityPrizeId
+        +Date date
+        +String memo
+        +Boolean isGet
+    }
+    class Bullet {
+        +Integer id
+        +Date date
+        +String text
+        +Integer uid
+    }
+    class Image {
+        +Integer id
+        +String filename
+        +String fileType
+        +Long fileSize
+        +byte[] fileData
+    }
+
+    %% ---------- DTO / VO ----------
+    class ActivityInfoDto {
+        +List~ActivityPrize~ prizeList
+    }
+    class ActivityWinUser {
+        +String userName
+        +String avatarUrl
+        +String openid
+        +String prizeName
+        +Integer prizeNum
+        +Boolean isGet
+    }
+    class BulletDto {
+        +String nickName
+        +String url
+        +String text
+    }
+    class BulletManageDto {
+        +Boolean isUserBan
+        +String nickName
+        +String avatarUrl
+    }
+    class WXUserInfoDto {
+        +String avatarUrl
+        +String nickName
+        +String gender
+        +String province
+        +String country
+        +String city
+    }
+    class LoginVo {
+        +String token
+        +String openid
+        +String role
+        +long expiresIn
+    }
+
+    ActivityInfoDto --|> Activity
+    BulletManageDto --|> Bullet
+
+    %% ---------- Service ----------
+    class ActivityService {
+        +ActivityInfoDto getActivityInfo(String code)
+        +List~ActivityWinUser~ getActivityWinList(String code)
+        +Pair joinActivity(String openid, String code)
+        +Triple getActivityStatus(String openid, String code)
+        +getRandomValue(List) T
+    }
+    class BulletService {
+        +Pair banUserByBulletId(Integer)
+        +Pair runUserByBulletId(Integer)
+    }
+    class ImageService {
+        +boolean saveImage(MultipartFile)
+        +Image getImage(Integer)
+        +List~Image~ getImages()
+    }
+    class ActivityWinService {
+        +boolean isGetByOpenid(String openid, Boolean state)
+    }
+    class UserService
+    class ActivityJoinService
+    class ActivityPrizeService
+    class WXService {
+        +String silentLogin(String code)
+        +User getUser(String openid)
+        +boolean login(String openid, WXUserInfoDto)
+    }
+    class SessionManagerUtils {
+        +Pair addSession(String, WebSocketSession)
+        +Pair sendMessageToAll(String, String, String, DefinedCode)
+    }
+
+    ActivityService --> ActivityPrizeService
+    ActivityService --> ActivityJoinService
+    ActivityService --> ActivityWinService
+    ActivityService --> UserService
+    ActivityService --> WXService
+    ActivityWinService ..> ActivityWin : reads
+
+    %% ---------- Controller ----------
+    class ActivityController {
+        +getActivityPrizes(String code) ResEntity
+        +joinActivity(String code) ResEntity
+        +getActivityStatus(String code) ResEntity
+        +getActivityWinList(String code) ResEntity
+    }
+    class BulletController {
+        +getBulletsByOpenid(pageNum, pageSize) ResEntity
+        +getBulletList(pageNum, pageSize, flag) ResEntity
+        +banUserByBulletId(bulletId, isBan) ResEntity
+        +sendBullet(text) ResEntity
+    }
+    class ImageController {
+        +uploadImage(MultipartFile) ResEntity
+        +getImage(Integer id) ResEntity
+        +deleteImage(Integer id) ResEntity
+        +list() ResEntity
+        +sendImgsToDisplay() ResEntity
+    }
+    class ManageController {
+        +login(pwd) ResEntity~LoginVo~
+        +setting() ResEntity
+        +isGetByOpenid(openid, state) ResEntity
+    }
+    class WXLoginController {
+        +silentLogin(code) ResEntity~LoginVo~
+        +login(WXUserInfoDto) ResEntity
+        +getUserInfo() ResEntity~User~
+    }
+    class WXH5ConfigController {
+        +getH5Config(url) ResEntity~Map~
+    }
+
+    ActivityController --> ActivityService
+    ActivityController --> AuthContext : reads openid
+    BulletController --> BulletService
+    BulletController --> WXService
+    BulletController --> SessionManagerUtils
+    BulletController --> AuthContext : reads openid
+    ImageController --> ImageService
+    ImageController --> SessionManagerUtils
+    ManageController --> JwtTokenService : signAdmin
+    ManageController --> ActivityWinService
+    WXLoginController --> WXService
+    WXLoginController --> JwtTokenService : signUser
+    WXLoginController --> AuthContext : reads openid
+```

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <!-- 设备适配：桌面打开时跳手机壳展示（最早执行，赶在路由与渲染之前） -->
+  <script src="/invite/public/js/device-frame.js"></script>
+  <!-- 解析期同步加载公开配置：window.__SITE__（document.write 注入百度地图主脚本的前提） -->
+  <script src="/config/public.js"></script>
+  <title>婚礼邀请函</title>
+  <link rel="icon" type="image/svg+xml" href="/invite/favicon.svg">
+  <!-- 滚动布局公共样式（板块标题 / 入场 / 灯箱 / 音乐开关 / 地图降级） -->
+  <link rel="stylesheet" href="/invite/public/css/scroll-common.css">
+  <!-- 模板引擎结构样式（主题 token / 板块 / 表单 / 抽屉），配色由模板声明注入 -->
+  <link rel="stylesheet" href="/invite/public/css/tpl-common.css">
+  <script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+  <script src="/invite/public/js/wx.js" type="module"></script>
+</head>
+
+<body>
+  <!-- 模板引擎的渲染宿主：板块由 invite-tpl.js 按声明生成（数据驱动，壳里没有写死的排版） -->
+  <div id="tpl-root"></div>
+
+  <!-- 点击放大（invite-common 的 mountLightbox 绑定，InvitePhoto 补缩放拖拽） -->
+  <div id="lightbox"><img alt=""></div>
+
+  <!-- 背景音乐：地址由配置换成曲库里的那首，musicEnabled=false 时整颗按钮隐藏 -->
+  <audio id="bgm" loop preload="auto" src="../public/music/music.mp3"></audio>
+  <button id="play-btn" type="button" aria-label="播放 / 静音背景音乐">♪</button>
+
+  <!--
+    时序与滚动布局完全一致：
+      1. inject() 在解析阶段 document.write 配置 / 地图 / 运行时（document.write 的硬限制）
+      2. 模板声明脚本先注册进 InviteTpl
+      3. boot() 接手路由 / 音乐；配置就绪后按后台所选布局渲染（不是本模板就跳走）
+  -->
+  <script src="/invite/public/js/invite-common.js"></script>
+  <script>
+    InviteCommon.inject();
+  </script>
+  <script src="/invite/public/js/invite-vars.js"></script>
+  <script src="/invite/public/js/invite-photo.js"></script>
+  <script src="/invite/public/js/invite-forms.js"></script>
+  <script src="/invite/public/js/invite-tpl.js"></script>
+  <script src="/invite/public/js/templates/garden.js"></script>
+  <script>
+    InviteCommon.boot('garden');
+    window.__INVITE_RUNTIME__.onConfigReady(function (config) {
+      var layout = (config.invite && config.invite.layout) || 'classic';
+      // 编辑预览不走路由（installRoute 已拦），直接渲染本页模板；
+      // 宾客端走到这里时路由已保证 layout 就是本模板 id
+      InviteTpl.render(window.__INVITE_EDIT__ ? 'garden' : layout);
+    });
+  </script>
+</body>
+
+</html>

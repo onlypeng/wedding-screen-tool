@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地图选点</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+
+    #map { width: 100%; height: 100%; }
+
+    .hint {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      margin: 0;
+      padding: 0 22px;
+      box-sizing: border-box;
+      text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px;
+      line-height: 1.9;
+      color: #857f8d;
+      background: #fdf8f9;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <script>
+    /*
+      第一步：在「解析阶段」把百度地图写进文档。
+
+      为什么管理台不能直接加载地图、非得套一层 iframe：
+      百度地图的主脚本（api?v=2.0&ak=…）内部是用 document.write 去加载真正的实现
+      脚本的，而浏览器会拦截「页面解析结束后由异步脚本触发的跨域 document.write」。
+      管理台是个单页应用，AK 要等配置请求回来才知道，那时早已过了它自己的解析阶段，
+      于是脚本被拦、window.BMap 永远不出现，地图空白。
+
+      iframe 有自己的解析过程，而 AK 通过 URL 参数就带进来了 —— 正好赶在解析阶段，
+      和邀请函页面（配置用同步 script 标签取回）是同一个思路。
+    */
+    (function () {
+      /*
+        先拦一层 alert。百度地图在 AK 被禁用、或没授权本域名时会用 alert 报错
+        （「APP被您禁用啦。详情查看：…」）—— 那会打断操作，还会把脚本卡住。
+        这里把这类消息记下来，交给下面的脚本推给管理台显示在状态行里。
+        必须在百度地图脚本之前挂钩，所以放在最前面。
+      */
+      var nativeAlert = window.alert;
+      window.__mapRefusedReason = '';
+      window.alert = function (msg) {
+        var text = String(msg || '');
+        if (/禁用|未授权|白名单|referer|ak/i.test(text)) {
+          window.__mapRefusedReason = text.replace(/https?:\/\/\S+/, '').trim();
+          if (typeof window.__onMapRefused === 'function') window.__onMapRefused(window.__mapRefusedReason);
+          return;
+        }
+        return nativeAlert.apply(window, arguments);
+      };
+
+      var ak = '';
+      try { ak = new URLSearchParams(location.search).get('ak') || ''; } catch (e) { ak = ''; }
+      if (!ak) return;   // 没 AK 就不加载，下面的脚本会给出说明
+      document.write('<script src="https://api.map.baidu.com/api?v=2.0&ak='
+        + encodeURIComponent(ak) + '"><\/script>');
+    })();
+  </script>
+
+  <script>
+    /*
+      第二步：地图就绪后初始化，并把「选点」能力交给父页面。
+
+      父子同源，所以直接调函数最省事：父页面在 window.__mapPickerBus 上挂回调，
+      这边有变化就 push 过去。不用 postMessage 是因为没有跨域需求，
+      而同源直调连消息格式都不用定义两遍。
+    */
+    (function () {
+      'use strict';
+
+      // 打开地图时的默认视角（后台还没配坐标时用）。
+      // 刻意用一个与真实婚礼地点无关的中性位置。
+      var DEFAULT_CENTER = { lng: 116.404, lat: 39.915 };
+
+      /** 父页面回调名：默认邀请函设置里的 __mapPickerBus，可用 ?bus= 换成别处 */
+      var BUS_NAME = '';
+      try { BUS_NAME = new URLSearchParams(location.search).get('bus') || ''; } catch (e) { BUS_NAME = ''; }
+
+      var map = null;
+      var marker = null;
+      var geocoder = null;
+      var search = null;
+      var error = '';
+
+      /**
+       * 父页面上的回调入口。
+       *
+       * 默认是 __mapPickerBus（邀请函设置里的选点卡），但邀请函实例表单也要选点，
+       * 而它可能同时开着另一个选点器 —— 两个地图共用一个全局回调会互相覆盖。
+       * 所以允许用 ?bus=名字 指定，各自挂各自的总线。
+       */
+      function bus() {
+        try {
+          var name = BUS_NAME || '__mapPickerBus';
+          return window.parent && window.parent[name];
+        } catch (e) { return null; }
+      }
+
+      function push(kind, payload) {
+        var b = bus();
+        if (b && typeof b[kind] === 'function') {
+          try { b[kind](payload); } catch (e) { /* 父页面不在时忽略 */ }
+        }
+      }
+
+      function showHint(text) {
+        var host = document.getElementById('map');
+        if (host) host.innerHTML = '<p class="hint">' + text + '</p>';
+      }
+
+      function currentPoint() {
+        if (marker) {
+          var p = marker.getPosition();
+          return { lng: p.lng, lat: p.lat };
+        }
+        return null;
+      }
+
+      function pushPick() {
+        var p = currentPoint();
+        if (!p) return;
+        push('onPick', { lng: p.lng, lat: p.lat, zoom: map ? map.getZoom() : null });
+      }
+
+      /** 百度地图拒绝服务：把原因显示出来并告诉父页面，别显示成「已载入」却一片空白 */
+      function refuseService(reason) {
+        error = '百度地图拒绝了这个 AK：' + reason
+          + '（去百度地图控制台确认 AK 类型是「浏览器端」，并把本站域名加进 Referer 白名单）';
+        showHint(error);
+        push('onError', error);
+      }
+
+      // 上面那层 alert 拦截会把原因回调到这里（地图渲染中途被拒也能接住）
+      window.__onMapRefused = refuseService;
+
+      function init() {
+        // AK 被禁用 / 未授权本域名：脚本能加载，但百度会拒绝服务。
+        // 这种情况直接给出原因，别让管理台显示「地图已载入」却一片空白。
+        if (window.__mapRefusedReason) {
+          refuseService(window.__mapRefusedReason);
+          return;
+        }
+        if (!window.BMap) {
+          error = '百度地图没能加载：检查 AK 是否填对、是否把本站域名加进了该 AK 的白名单';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+
+        var center = new BMap.Point(DEFAULT_CENTER.lng, DEFAULT_CENTER.lat);
+        map = new BMap.Map('map', { minZoom: 5, maxZoom: 19 });
+        map.centerAndZoom(center, 15);
+        map.enableScrollWheelZoom(true);
+        map.enableContinuousZoom();
+        map.enableInertialDragging();
+        map.addControl(new BMap.NavigationControl({ anchor: BMAP_ANCHOR_TOP_LEFT }));
+
+        marker = new BMap.Marker(center, { enableDragging: true });
+        map.addOverlay(marker);
+
+        // 拖动标记 / 点击地图 = 选点
+        marker.addEventListener('dragend', pushPick);
+        map.addEventListener('click', function (e) {
+          if (!e || !e.point) return;
+          marker.setPosition(e.point);
+          pushPick();
+        });
+        map.addEventListener('zoomend', function () { pushPick(); });
+
+        geocoder = new BMap.Geocoder();
+        // renderOptions.map = null：搜索结果不自动往地图上撒标记，
+        // 免得和选点标记混在一起
+        search = new BMap.LocalSearch(map, {
+          pageCapacity: 8,
+          renderOptions: { map: null, autoViewport: false },
+          onSearchComplete: function (results) {
+            var pois = [];
+            var count = (results && typeof results.getCurrentNumPois === 'function')
+              ? results.getCurrentNumPois() : 0;
+            for (var i = 0; i < count; i++) {
+              var poi = results.getPoi(i);
+              if (!poi) continue;
+              pois.push({
+                title: poi.title || '',
+                address: poi.address || '',
+                lng: poi.point ? poi.point.lng : null,
+                lat: poi.point ? poi.point.lat : null
+              });
+            }
+            push('onSearchResults', pois);
+          }
+        });
+
+        push('onReady', {});
+      }
+
+      /** 父页面用的接口 */
+      window.__pickerApi = {
+        /** 把地图挪到某个点（不改变缩放） */
+        setPoint: function (lng, lat) {
+          if (!map || !isFinite(lng) || !isFinite(lat)) return false;
+          var p = new BMap.Point(lng, lat);
+          map.panTo(p);
+          if (marker) marker.setPosition(p);
+          return true;
+        },
+        /** 定位并设置缩放级别 */
+        locate: function (lng, lat, zoom) {
+          if (!map || !isFinite(lng) || !isFinite(lat)) return false;
+          var p = new BMap.Point(lng, lat);
+          map.centerAndZoom(p, zoom || map.getZoom());
+          if (marker) marker.setPosition(p);
+          return true;
+        },
+        search: function (keyword) {
+          if (!search || !keyword) return false;
+          search.search(keyword);
+          return true;
+        },
+        /** 当前标记处的坐标 → 地点名与地址，结果通过 onReverse 推回父页面 */
+        reverse: function () {
+          if (!geocoder) return false;
+          var p = currentPoint() || (map && map.getCenter());
+          if (!p) return false;
+          geocoder.getLocation(p, function (rs) {
+            if (!rs) { push('onReverse', { name: '', address: '' }); return; }
+            var name = (rs.surroundingPois && rs.surroundingPois.length)
+              ? rs.surroundingPois[0].title : '';
+            push('onReverse', { name: name, address: rs.address || '' });
+          });
+          return true;
+        },
+        getState: function () {
+          return {
+            inited: !!map,
+            error: error,
+            point: currentPoint(),
+            zoom: map ? map.getZoom() : null
+          };
+        }
+      };
+
+      // 脚本是解析阶段同步执行的，BMap 若已就绪这里能直接初始化；
+      // 若实现脚本还在路上（异步子脚本），轮询等一小会儿。
+      var tries = 0;
+      (function boot() {
+        if (window.BMap) { init(); return; }
+        if (++tries > 60) {
+          error = '百度地图超过 12 秒仍未就绪：多为网络原因，或这个 AK 未授权本站域名';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+        setTimeout(boot, 200);
+      })();
+    })();
+  </script>
+</body>
+
+</html>

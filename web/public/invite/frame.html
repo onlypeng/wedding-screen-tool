@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  桌面展示壳：非手机设备打开邀请函时的承载页。
+  不仿真手机外观，只保留一个竖版敞口画幅（高随窗口、宽按比例），
+  壳内 iframe 以该画幅为视口加载真实邀请函 —— 100vh、翻页库、
+  固定定位都以画幅为准，与真机观感一致。
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>婚礼邀请函</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #141419;
+      font-family: system-ui, sans-serif;
+      overflow: hidden;
+    }
+    /*
+      竖版敞口画幅：高度撑满窗口，宽度按真机比例走。
+      比例取现代手机的 390×844（≈9:19.5），而不是 16:9 时代的 9:16 ——
+      邀请函的排版是按 100vh 分屏的，画幅比例与实际手机不一致时，
+      同一段文字在画幅里的相对高度就会和手机上不一样（管理台预览里尤其明显，
+      编辑时看着对、真机上偏上或偏下）。这里与编辑器预览用同一个比例，
+      「所见即所得」才成立。
+    */
+    .stage {
+      position: relative;
+      /* 高度同时受「窗口高度」与「可用宽度换算出的高度」约束：
+         只写 aspect-ratio + max-width 的话，宽度被压缩时高度不会跟着回落，
+         画幅会被压成又窄又高的一条，页面就在错误的比例里渲染。
+         把它写成一个 min() 表达式，比例永远成立。 */
+      height: min(94vh, 1000px, calc(96vw * 844 / 390));
+      aspect-ratio: 390 / 844;
+      background: #fff;
+      overflow: hidden;
+      border-radius: 10px;
+      border: 1px solid #2c2c34;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+    }
+    /* max-width 生效时高度按比例收缩（aspect-ratio 自动接管） */
+    .stage iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #fff;
+    }
+    .tip {
+      position: fixed;
+      bottom: 12px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      color: #63636e;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage"><iframe id="inviteFrame" title="婚礼邀请函"></iframe></div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var src = params.get('src') || '/';
+      // 只允许站内相对路径，防开放跳转
+      if (!/^\/[^/]/.test(src) && src !== '/') src = '/';
+      document.getElementById('inviteFrame').src =
+        src + (src.indexOf('?') >= 0 ? '&' : '?') + '__noframe=1';
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,225 @@
+package vip.maosi.weddingServer.meta;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.context.annotation.Configuration;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 站点业务配置的唯一来源（前缀 {@code site}，移植自主仓库 {@code SiteConfigProp}，
+ * 字段命名按 docs/06 §7.2 的 worktree 契约）。
+ *
+ * <p>设计原则：<b>凡是「换一场婚礼就要改」的东西，都放在这里</b>。
+ * 配置写在 {@code application.yaml} 的 {@code site:} 下，支持环境变量覆盖；
+ * 管理台保存的覆盖值（{@code site_setting} key=public）会在下发前深合并到本默认值之上。
+ *
+ * <p>注意：{@link Admin#getPassword()} 与 {@link Screen#getPassword()} 属敏感信息，
+ * <b>不会</b>通过 {@code /config/public} 下发。
+ *
+ * <p>兼容读取（Q10）：旧顶层键 {@code admin-password} / {@code send-bullet-able} / {@code share.*}
+ * 保留一个版本期；{@code site.admin.password} 等经 yaml 占位符链回退到旧键
+ * （{@code ${SITE_ADMIN_PASSWORD:${admin-password:}}}），环境变量优先。
+ *
+ * @author Alex（工程师，移植）
+ */
+@Data
+@Configuration
+@ConfigurationProperties(prefix = "site")
+public class SiteConfigProp {
+
+    /** 默认活动 code：小程序抽奖与大屏共用，避免前端各写一份 */
+    private String activityCode = "timePrize";
+
+    private Brand brand = new Brand();
+    private MapConfig map = new MapConfig();
+    private Share share = new Share();
+    private Admin admin = new Admin();
+    private Features features = new Features();
+    private Screen screen = new Screen();
+    private Cue cue = new Cue();
+    private Media media = new Media();
+
+    /** 品牌文案：邀请函与大屏上出现的固定文字（无默认值，占位由前端兜底） */
+    @Data
+    public static class Brand {
+        /** 新郎称呼 */
+        private String groom;
+        /** 新娘称呼 */
+        private String bride;
+        /** 阳历婚期（YYYY-MM-DD），页面据此自动换算农历 */
+        private String weddingDate;
+        /** 短日期，如「10月3日」 */
+        private String dateShort;
+        /** 地点简称，如「城市名 · 某酒店」 */
+        private String place;
+        /** 地点详址（含路口等补充信息） */
+        private String address;
+        /** 联系说明 */
+        private String contact;
+        /** 页面标题，如「张先生&李女士 的婚礼邀请函」 */
+        private String title;
+    }
+
+    /**
+     * 邀请函地图页配置（百度地图，BD-09 坐标系）。
+     * 坐标默认 {@code 0} 表示「还没配」：前端据此隐藏地图并给出说明。
+     */
+    @Data
+    public static class MapConfig {
+        /** 百度地图浏览器端 AK；只从环境变量取，仓库里不留值 */
+        private String ak;
+        private double longitude;
+        private double latitude;
+        private int zoom = 15;
+        /** 地图标注文字 */
+        private String placeName;
+    }
+
+    /** 微信分享卡片 */
+    @Data
+    public static class Share {
+        private String link;
+        private String title;
+        private String desc;
+        private String imageUrl;
+    }
+
+    /** 管理后台 */
+    @Data
+    public static class Admin {
+        /**
+         * 管理密码：敏感项无默认值（{@code SITE_ADMIN_PASSWORD} 由部署注入），
+         * 未配置时管理台明确拒绝登录而不是放行任何人。
+         */
+        private String password;
+        /** 管理端 token 有效期（秒） */
+        private long tokenTtlSeconds = 7200;
+    }
+
+    /** 功能开关 */
+    @Data
+    public static class Features {
+        /** 是否允许现场观众发送弹幕（初始值；运行时可经大屏控制临时切换） */
+        private boolean sendBullet = true;
+    }
+
+    /**
+     * 大屏展示配置。{@code password} 为大屏专属访问密码（留空 = 不启用），
+     * 绝不进 {@code PublicConfigDto}，公开配置里只有派生的 passwordRequired 布尔值。
+     */
+    @Data
+    public static class Screen {
+        /** 布局模板：full（全屏）/ frame（相框）/ polaroid（拍立得）/ kenburns（推近） */
+        private String template = "full";
+        /** 切换动画：fade / slide / cube / flip / coverflow / random */
+        private String effect = "fade";
+        /** 每张图停留秒数 */
+        private int intervalSeconds = 5;
+        /** 两张图之间「切换动画」的时长（毫秒）；大屏端夹取 200–5000 */
+        private int transitionMs = 1000;
+        /** 照片填充方式：auto / cover / contain / blur */
+        private String fit = "auto";
+        /** 背景样式：none / stars / hearts / petals / bokeh / snow */
+        private String background = "stars";
+        /** 纯色底 / background=none 时的底色 */
+        private String backgroundColor = "#000000";
+        /** 背景音乐地址（通常是 /media/raw/{id}，也支持外链） */
+        private String musicUrl;
+        /** 曲目名，仅用于管理台显示与现场核对 */
+        private String musicName;
+        /** 大屏是否播放背景音乐 */
+        private boolean musicEnabled;
+        /** 音量 0–100，现场司仪讲话时可调小 */
+        private int musicVolume = 60;
+        /** 播放模式：single / sequence / random / once（旧值 loop / order 读取时归一为 sequence） */
+        private String musicMode = "sequence";
+        /** 大屏音乐 / 视频总开关（true = 全场静默，只改 muted，不打断播放） */
+        private boolean masterMute;
+        /** 背景音乐播放列表；为空时回落到单曲 musicUrl */
+        private List<Track> musicPlaylist = new ArrayList<>();
+        /** 推送视频的音量 0–100 */
+        private int videoVolume = 80;
+        /** 视频默认播放方式：full 整屏 / window 窗口 */
+        private String videoMode = "full";
+        /** 视频循环档：one / loop / order / random / once */
+        private String videoLoopMode = "one";
+        /** 视频起播时是否让背景音乐自动暂停让位 */
+        private boolean videoAutoPause = true;
+        /** 视频占屏期间是否让照片墙轮播让位 */
+        private boolean videoPhotoYield = true;
+        /** 视频暂停定格时是否让背景音乐填回 */
+        private boolean videoPauseRestore = true;
+        /** 视频暂停定格时是否让照片墙轮播填回 */
+        private boolean videoPhotoPauseRestore = true;
+        /** 全屏视频期间是否暂停背景粒子 */
+        private boolean videoPauseEffect = true;
+        /** 大屏访问密码；留空表示不启用 */
+        private String password;
+        /** 公告位置：top / bottom / center */
+        private String announcePosition = "bottom";
+
+        /** 播放列表里的一首曲目 */
+        @Data
+        public static class Track {
+            /** media 表 id，可为空（外链曲目） */
+            private Integer id;
+            /** 播放地址（/media/raw/{id} 或外链） */
+            private String url;
+            /** 曲目名 */
+            private String name;
+        }
+    }
+
+    /**
+     * 环节台配置（一期先定形状，二期由 CueController 落地读写）。
+     * 默认空 list，配置由管理台「编辑环节」写入 {@code setting/public.cue} 覆盖值。
+     */
+    @Data
+    public static class Cue {
+        /** 环节清单 */
+        private List<Item> list = new ArrayList<>();
+        /** 仪式模式设置 */
+        private Ceremony ceremony = new Ceremony();
+
+        /** 仪式模式设置（四字段） */
+        @Data
+        public static class Ceremony {
+            private String announce = "";
+            private boolean silenceBullet = true;
+            private String musicAction = "";
+            private String background = "";
+        }
+
+        /** 单个环节（四通道绑定） */
+        @Data
+        public static class Item {
+            private String id;
+            private String name;
+            private Integer musicId;
+            private String musicAction = "";
+            private String announce;
+            private boolean keepBullet = true;
+            private String mediaType = "none";
+            private List<String> imageUrls = new ArrayList<>();
+            private String videoUrl;
+            private String videoName;
+            private String display = "loop";
+            private int loopSeconds = 6;
+            private String imageAction = "";
+            private String imageDisplay = "";
+            private int imageLoopSeconds = 0;
+            private String videoAction = "";
+            private String videoDisplay = "";
+            private String background = "";
+        }
+    }
+
+    /** 曲库媒体配置 */
+    @Data
+    public static class Media {
+        /** 音频落盘目录（{@code SITE_MEDIA_PATH}），默认 ./data/media */
+        private String storagePath = "./data/media";
+    }
+}

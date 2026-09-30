@@ -1,6 +1,5 @@
 package vip.maosi.weddingServer.controller;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
 import lombok.val;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +13,7 @@ import vip.maosi.weddingServer.dto.ActivityInfoDto;
 import vip.maosi.weddingServer.dto.ActivityWinUser;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.response.ResEntity;
+import vip.maosi.weddingServer.security.AuthContext;
 import vip.maosi.weddingServer.service.ActivityJoinService;
 import vip.maosi.weddingServer.service.ActivityPrizeService;
 import vip.maosi.weddingServer.service.ActivityService;
@@ -50,34 +50,34 @@ public class ActivityController {
     }
 
     /**
-     * 加入活动
+     * 加入活动（身份取自 JWT）。
      *
      * @param code
      * @return
      */
     @GetMapping("/joinActivity")
-    public ResEntity<String> joinActivity(HttpServletRequest request,
-                                          @RequestParam @NotBlank(message = "code不能为空") String code) {
-        val openid = request.getHeader("openid");
+    public ResEntity<String> joinActivity(@RequestParam @NotBlank(message = "code不能为空") String code) {
+        val openid = AuthContext.getOpenid();
         val pair = activityService.joinActivity(openid, code);
         if (pair.getLeft() == 0) {
-            bulletController.sendBullet(request,"新婚快乐~");
+            // 加入成功自动发送默认弹幕（使用当前请求的 AuthContext 身份）
+            bulletController.sendBullet("新婚快乐~");
             return RGenerator.resSuccess(pair.getRight());
         }
         return RGenerator.resCustom(pair.getLeft(), pair.getRight());
     }
 
     /**
-     * 获取活动状态
+     * 获取活动状态（身份取自 JWT）。
      *
-     * @param request
-     * @param code    活动code
+     * <p>注意：HTTP 200 下 body.code 为业务语义码 0/1/2/3，不是 HTTP 码。
+     *
+     * @param code 活动code
      * @return
      */
     @GetMapping("/getActivityStatus")
-    public ResEntity<ActivityPrize> getActivityStatus(HttpServletRequest request,
-                                                      @RequestParam @NotBlank(message = "code不能为空") String code) {
-        val openid = request.getHeader("openid");
+    public ResEntity<ActivityPrize> getActivityStatus(@RequestParam @NotBlank(message = "code不能为空") String code) {
+        val openid = AuthContext.getOpenid();
         val triple = activityService.getActivityStatus(openid, code);
         return RGenerator.resCustom(triple.getLeft(), triple.getRight(), triple.getMiddle());
     }

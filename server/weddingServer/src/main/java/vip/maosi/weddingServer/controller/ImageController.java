@@ -3,6 +3,7 @@ package vip.maosi.weddingServer.controller;
 import jakarta.validation.constraints.NotNull;
 import lombok.val;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -39,6 +40,30 @@ public class ImageController {
     public ResEntity<Image> getImage(@PathVariable Integer id) {
         Image image = imageService.getImage(id);
         return RGenerator.resSuccess(image);
+    }
+
+    /**
+     * 图片原始字节直链（docs/06 §4.6 #44，公开读，白名单 {@code ^/image/raw/\d+$}）。
+     *
+     * <p>供大屏 / 管理台 {@code <img>} 直连，替代 Base64 整包；图片不可变，
+     * 可以激进缓存。{@code Content-Type} 按入库时的 {@code file_type}。
+     */
+    @GetMapping("/raw/{id}")
+    public ResponseEntity<byte[]> raw(@PathVariable Integer id) {
+        Image image = imageService.getImage(id);
+        if (image == null || image.getFileData() == null) return ResponseEntity.notFound().build();
+        val headers = new org.springframework.http.HttpHeaders();
+        try {
+            headers.setContentType(org.springframework.http.MediaType.parseMediaType(
+                    org.apache.commons.lang3.StringUtils.defaultIfBlank(image.getFileType(),
+                            "application/octet-stream")));
+        } catch (Exception ignored) {
+            // 浏览器上传时给了个解析不了的 MIME，兜底二进制流
+            headers.setContentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM);
+        }
+        headers.setCacheControl(org.springframework.http.CacheControl.maxAge(
+                java.time.Duration.ofDays(1)).cachePublic().getHeaderValue());
+        return new ResponseEntity<>(image.getFileData(), headers, org.springframework.http.HttpStatus.OK);
     }
 
     @GetMapping("/deleteImage")

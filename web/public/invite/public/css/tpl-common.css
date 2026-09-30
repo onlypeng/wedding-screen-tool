@@ -1,0 +1,551 @@
+/**
+ * 模板公共样式（tpl-* / ivf-*）：主题 token + 板块布局 + 表单浮层。
+ *
+ * 与 scroll-common.css 的分工：那边收「滚动布局确实一致」的通用件
+ * （板块标题 .sec-head、入场 .reveal、灯箱 #lightbox、音乐开关、地图降级），
+ * 这边收模板引擎（invite-tpl.js）产出的结构样式与宾客表单（invite-forms.js）。
+ *
+ * 配色一律走 CSS 变量：模板声明里给一套 --tpl-*（注册进 :root），
+ * 这里只提供缺省值 —— 新模板改观感 = 换变量，不动这些规则。
+ */
+
+/* ---------- 主题 token（缺省值，模板各自覆盖） ---------- */
+:root {
+  --tpl-bg: #f7f5f1;            /* 页面底色 */
+  --tpl-ink: #33302b;           /* 正文 */
+  --tpl-ink-soft: #8a857c;      /* 次要文字 */
+  --tpl-accent: #b08d4f;        /* 强调色（线条、按钮、姓名连接符） */
+  --tpl-accent-soft: #f1e8d8;   /* 强调色的浅底 */
+  --tpl-card: #ffffff;          /* 卡片 / 表单底 */
+  --tpl-line: rgba(51, 48, 43, 0.14);
+  --tpl-radius: 14px;
+  --tpl-serif: "Noto Serif SC", "Source Han Serif SC", STSong, SimSun, Georgia, serif;
+}
+
+/* ---------- 页面基调 ---------- */
+body {
+  background: var(--tpl-bg);
+  color: var(--tpl-ink);
+  font-family: var(--tpl-serif);
+  line-height: 1.75;
+}
+img { display: block; }
+
+/* ---------- 照片槽：比例裁剪 + 焦点（invite-photo.js 接管 object-position） ---------- */
+.ip-frame {
+  position: relative;
+  overflow: hidden;
+  margin: 0 auto;
+  background: var(--tpl-accent-soft);
+}
+.ip-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;          /* 配合 data-ratio 的 aspect-ratio 自动居中裁剪，不变形 */
+  transition: opacity 0.5s ease;
+}
+.ip-frame[data-loading] img { opacity: 0; }
+/* 没照片（或加载失败）时的占位块：占住版面，不塌 */
+.ip-frame[data-empty] { min-height: 160px; }
+.ip-frame[data-empty]::after {
+  content: "♡";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  color: var(--tpl-accent);
+  opacity: 0.4;
+  border: 1px dashed var(--tpl-line);
+  border-radius: var(--tpl-radius);
+}
+
+/* ---------- 封面 ---------- */
+.tpl-cover {
+  position: relative;
+  height: 100vh;
+  min-height: 480px;
+  overflow: hidden;
+}
+.tpl-cover .tpl-cover-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  animation: tplCoverZoom 16s ease-out both;
+}
+@keyframes tplCoverZoom { from { transform: scale(1.1); } to { transform: scale(1); } }
+.tpl-cover-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgba(18, 16, 12, 0.3), rgba(18, 16, 12, 0.6));
+}
+.tpl-cover-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #fff;
+  padding: 0 24px;
+}
+.tpl-cover-kicker {
+  font-size: 12px;
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  opacity: 0.85;
+  margin-bottom: 18px;
+}
+.tpl-cover-names {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tpl-cover-names .amp {
+  font-style: normal;
+  font-size: 24px;
+  color: var(--tpl-accent);
+}
+.tpl-cover-date {
+  margin-top: 16px;
+  font-size: 15px;
+  letter-spacing: 0.18em;
+  opacity: 0.94;
+}
+.tpl-cover-lunar {
+  margin-top: 6px;
+  font-size: 12.5px;
+  letter-spacing: 0.12em;
+  opacity: 0.78;
+}
+.tpl-cover-hint {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  height: 42px;
+  background: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+}
+.tpl-cover-hint::after {
+  content: "";
+  position: absolute;
+  left: 0; top: -100%;
+  width: 100%; height: 100%;
+  background: #fff;
+  animation: tplHint 2s ease-in-out infinite;
+}
+@keyframes tplHint { 0% { top: -100%; } 60%, 100% { top: 100%; } }
+
+/* ---------- 通用板块 ---------- */
+.tpl-sec { padding: 56px 24px; }
+.tpl-body {
+  max-width: 520px;
+  margin: 0 auto;
+  text-align: center;
+  font-size: 15px;
+  color: var(--tpl-ink);
+  white-space: pre-line;      /* 模板声明里的换行直接生效 */
+}
+
+/* ---------- 单张照片 / 照片墙 ---------- */
+.tpl-sec-photo { text-align: center; }
+.tpl-photo-frame {
+  width: 100%;
+  max-width: 420px;
+  border-radius: var(--tpl-radius);
+  box-shadow: 0 14px 34px rgba(40, 34, 24, 0.16);
+}
+.tpl-grid {
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.tpl-grid[data-cols="1"] { grid-template-columns: 1fr; }
+.tpl-grid[data-cols="2"] { grid-template-columns: repeat(2, 1fr); }
+.tpl-grid[data-cols="3"] { grid-template-columns: repeat(3, 1fr); }
+.tpl-grid[data-cols="4"] { grid-template-columns: repeat(4, 1fr); }
+.tpl-grid .tpl-grid-frame { border-radius: 10px; }
+.tpl-caption {
+  max-width: 520px;
+  margin: 14px auto 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.08em;
+}
+
+/* ---------- 倒计时 ---------- */
+.tpl-sec-count .sec-head h2 { letter-spacing: 0.18em; text-indent: 0.18em; }
+.tpl-count {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+.tpl-count-cell {
+  min-width: 62px;
+  padding: 12px 6px 10px;
+  background: var(--tpl-card);
+  border-radius: 12px;
+  box-shadow: 0 8px 22px rgba(40, 34, 24, 0.1);
+  text-align: center;
+}
+.tpl-count-num {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--tpl-accent);
+  font-variant-numeric: tabular-nums;   /* 跳动时不抖宽 */
+}
+.tpl-count-label {
+  font-size: 11px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.2em;
+}
+
+/* ---------- 婚礼地点 ---------- */
+.tpl-venue {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+.tpl-addr {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--tpl-ink-soft);
+}
+.tpl-mapbox {
+  height: 230px;
+  margin-top: 18px;
+  border-radius: var(--tpl-radius);
+  overflow: hidden;
+  box-shadow: 0 10px 26px rgba(40, 34, 24, 0.12);
+  background: var(--tpl-accent-soft);
+}
+.tpl-mapbox #map { width: 100%; height: 100%; }
+.tpl-nav {
+  display: block;
+  width: fit-content;
+  margin: 16px auto 0;
+  padding: 9px 26px;
+  border-radius: 999px;
+  border: 1px solid var(--tpl-accent);
+  color: var(--tpl-accent);
+  font-size: 13.5px;
+  letter-spacing: 0.14em;
+  text-decoration: none;
+}
+
+/* ---------- 宾客表单（invite-forms.js） ---------- */
+.tpl-sec-form { padding-top: 40px; padding-bottom: 64px; }
+.ivf-form {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 22px 20px;
+  background: var(--tpl-card);
+  border-radius: var(--tpl-radius);
+  box-shadow: 0 10px 26px rgba(40, 34, 24, 0.1);
+}
+.ivf-field { display: block; margin-bottom: 16px; }
+.ivf-label {
+  display: block;
+  font-size: 12px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.12em;
+  margin-bottom: 6px;
+}
+.ivf-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--tpl-line);
+  border-radius: 10px;
+  background: var(--tpl-bg);
+  color: var(--tpl-ink);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  resize: vertical;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.ivf-input:focus {
+  border-color: var(--tpl-accent);
+  box-shadow: 0 0 0 3px var(--tpl-accent-soft);
+}
+.ivf-note { min-height: 56px; }
+
+/* 是否出席：三段选择 */
+.ivf-seg {
+  display: flex;
+  gap: 6px;
+}
+.ivf-seg-btn {
+  flex: 1;
+  padding: 9px 0;
+  border: 1px solid var(--tpl-line);
+  border-radius: 10px;
+  background: var(--tpl-bg);
+  color: var(--tpl-ink-soft);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.ivf-seg-btn.on {
+  background: var(--tpl-accent);
+  border-color: var(--tpl-accent);
+  color: #fff;
+}
+
+/* 出席人数步进器 */
+.ivf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.ivf-row-label {
+  font-size: 12px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.12em;
+}
+.ivf-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.ivf-step {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--tpl-line);
+  border-radius: 50%;
+  background: var(--tpl-bg);
+  color: var(--tpl-ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ivf-step:active { background: var(--tpl-accent-soft); }
+.ivf-count {
+  min-width: 20px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ivf-submit {
+  display: block;
+  width: 100%;
+  padding: 12px 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--tpl-accent);
+  color: #fff;
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  font-family: inherit;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+.ivf-submit:disabled { opacity: 0.55; cursor: default; }
+
+.ivf-msg {
+  max-width: 420px;
+  margin: 10px auto 0;
+  min-height: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--tpl-ink-soft);
+}
+.ivf-msg-ok { color: #3d7d4f; }
+.ivf-msg-err { color: #b3432f; }
+.ivf-summary {
+  max-width: 420px;
+  margin: 0 auto 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.06em;
+}
+.ivf-done { text-align: center; padding: 6px 0 2px; }
+.ivf-done-title { font-size: 16px; font-weight: 600; }
+.ivf-done-line { margin-top: 4px; font-size: 13px; color: var(--tpl-ink-soft); }
+.ivf-link {
+  margin-top: 12px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--tpl-accent);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* 留言墙 */
+.ivf-wall { max-width: 420px; margin: 0 auto; }
+.ivf-item {
+  padding: 12px 14px;
+  background: var(--tpl-card);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  box-shadow: 0 6px 16px rgba(40, 34, 24, 0.07);
+}
+.ivf-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.ivf-item-name { font-size: 13px; font-weight: 600; color: var(--tpl-accent); }
+.ivf-item-time { font-size: 11px; color: var(--tpl-ink-soft); }
+.ivf-item-text { margin-top: 4px; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.ivf-empty {
+  max-width: 420px;
+  margin: 0 auto 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--tpl-ink-soft);
+}
+.ivf-more {
+  display: block;
+  margin: 4px auto 14px;
+  padding: 7px 22px;
+  border: 1px solid var(--tpl-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--tpl-ink-soft);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.ivf-more:disabled { opacity: 0.5; }
+
+/* ---------- 底部动作栏 + 抽屉（浮层模式） ---------- */
+.ivf-actions {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+  z-index: 85;                       /* 低于灯箱 90：看大图时动作栏让位 */
+  display: flex;
+  gap: 10px;
+  max-width: calc(100vw - 132px);    /* 右下角留出音乐按钮 */
+}
+.ivf-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(30, 27, 22, 0.78);
+  color: #fff;
+  font-size: 13.5px;
+  letter-spacing: 0.08em;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+}
+.ivf-action-icon { font-size: 14px; font-style: normal; }
+
+.ivf-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: none;
+}
+.ivf-sheet.show { display: block; }
+.ivf-sheet-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 13, 10, 0.45);
+}
+.ivf-sheet-panel {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--tpl-bg);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.24);
+  animation: tplSheetUp 0.32s cubic-bezier(0.22, 0.9, 0.36, 1) both;
+}
+@keyframes tplSheetUp { from { transform: translateY(40%); opacity: 0.4; } to { transform: none; opacity: 1; } }
+.ivf-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px 8px;
+}
+.ivf-sheet-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+.ivf-sheet-close {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--tpl-accent-soft);
+  color: var(--tpl-ink-soft);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ivf-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------- 结尾 ---------- */
+.tpl-closing { text-align: center; padding-bottom: 96px; }
+.tpl-closing-text {
+  font-size: 14px;
+  color: var(--tpl-ink-soft);
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+}
+.tpl-closing-names {
+  margin-top: 10px;
+  font-size: 17px;
+  letter-spacing: 0.16em;
+  color: var(--tpl-accent);
+}
+
+/* ---------- 动效降级 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .tpl-cover .tpl-cover-frame { animation: none; }
+  .tpl-cover-hint::after { animation: none; }
+  .ivf-sheet-panel { animation: none; }
+  .reveal { transition: none; }
+}
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 380px) {
+  .tpl-cover-names { font-size: 28px; }
+  .tpl-count { gap: 8px; }
+  .tpl-count-cell { min-width: 54px; }
+  .ivf-actions { max-width: calc(100vw - 118px); }
+}
