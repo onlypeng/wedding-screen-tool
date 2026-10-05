@@ -375,6 +375,19 @@ public class AdminController {
         return RGenerator.resSuccess(adminQueryService.imagePage(page, size));
     }
 
+    /**
+     * 控制台专用：**与大屏拿到同一份照片墙清单**（{@link ImageService#screenWallMeta()}）。
+     *
+     * <p>为什么不复用 {@code /admin/api/image/list}：那是「图片库分页」（id 倒序、含未标记的照片），
+     * 而大屏按 <b>照片墙集合</b> 的下标翻页。两者集合不同、顺序不同，控制台按分页下标高亮
+     * 「当前张」就会与大屏正在放的那张对不上（正是「控制台当前图片与大屏不一致」的根因）。
+     * 这里直接给照片墙清单，控制台无需再 filter，下标即大屏下标。
+     */
+    @GetMapping("/image/screen-list")
+    public ResEntity<List<ImageMetaDto>> imageScreenList() {
+        return RGenerator.resSuccess(imageService.screenWallMeta());
+    }
+
     /** 复用既有 ImageService 存储链路（BLOB 入库；响应形状与既有 /image/upload 一致） */
     @PostMapping("/image/upload")
     public ResEntity<String> imageUpload(@RequestParam("file") MultipartFile file) throws IOException {

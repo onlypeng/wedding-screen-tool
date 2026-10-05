@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>婚礼秀 · 管理后台 Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/proto.css" />
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <a class="back-link" href="index.html">← 总览</a>
+    <div class="brand"><div class="logo">❤</div><div><b>管理后台 Admin</b><small>CONSOLE · 对齐真实 localhost:3000</small></div></div>
+    <div class="meta"><span class="dot-live"></span> 实时通道</div>
+  </div>
+  <div class="stage">
+    <div class="desktop">
+      <div class="dt-bar"><i class="r"></i><i class="y"></i><i class="g"></i><span>admin.weddingshow.cn — 婚礼秀控制台</span></div>
+      <div class="admin">
+        <!-- 登录（真实：浅粉底白卡） -->
+        <div class="login" id="login">
+          <div class="card">
+            <h2>婚礼管理后台</h2><div class="t">请输入管理密码登录</div>
+            <div class="field"><label>管理密码</label><input id="admPass" type="password" placeholder="请输入密码" value="test-admin-pwd" /></div>
+            <button id="admLogin">登 录</button>
+            <div class="hint">演示密码 test-admin-pwd（任意密码均可进入）</div>
+          </div>
+        </div>
+        <!-- 控制台 -->
+        <div class="ash" id="ash" style="display:none">
+          <div class="atop">
+            <div class="lg">❤</div>
+            <div class="anav">
+              <button class="on" data-p="overview">概览</button>
+              <button data-p="activity">抽奖活动</button>
+              <button data-p="bullets">弹幕管理</button>
+              <button data-p="media">媒体库</button>
+              <button data-p="users">用户</button>
+              <button data-p="invite">邀请函</button>
+              <button data-p="screen">大屏控制</button>
+              <button data-p="log">操作日志</button>
+            </div>
+            <button class="logout" id="admLogout">退出登录</button>
+          </div>
+          <div class="abody">
+            <!-- 概览 -->
+            <div class="panel on" id="p-overview">
+              <div class="ahead"><h1>概览</h1><span class="sub">婚礼现场实时数据一览</span><div class="actions"><button class="abtn ghost" onclick="Admin.refresh()">刷新</button></div></div>
+              <div class="astats">
+                <div class="astat red"><div class="k">🎯 活动数</div><div class="v" id="statAct">1</div></div>
+                <div class="astat blue"><div class="k">👥 参与人次</div><div class="v" id="statJoin">3</div></div>
+                <div class="astat red"><div class="k">🏆 中奖记录</div><div class="v" id="statWin">2</div></div>
+                <div class="astat green"><div class="k">✅ 已核销领奖</div><div class="v" id="statCheck">0</div></div>
+                <div class="astat yellow"><div class="k">💬 弹幕条数</div><div class="v" id="statBullet">4</div></div>
+                <div class="astat yellow"><div class="k">🖼️ 图片张数</div><div class="v" id="statImg">25</div></div>
+                <div class="astat blue"><div class="k">👤 用户数</div><div class="v" id="statUser">3</div></div>
+                <div class="astat yellow"><div class="k">🚫 已屏蔽用户</div><div class="v" id="statBan">0</div></div>
+              </div>
+              <div class="acard acur">
+                <h4>当前活动</h4>
+                <div style="font-size:14px;color:var(--txt)">婚礼现场抽奖<span class="tag">已开奖</span></div>
+                <div class="meta" id="curActMeta">code: timePrize · 开奖时间: 2026-09-28 12:00 · 奖品 3 项 · 参与 3 人 · 中奖 3 人</div>
+              </div>
+              <div class="acard"><h4>实时弹幕流 <span class="r"><span class="apill green">LIVE</span></span></h4><div id="ovDanmu"></div></div>
+            </div>
+
+            <!-- 抽奖活动 -->
+            <div class="panel" id="p-activity">
+              <div class="ahead"><h1>抽奖活动</h1><span class="sub">奖项设置与中奖记录，开奖实时上屏</span><div class="actions"><button class="abtn" onclick="Admin.draw()">🎉 开始抽奖</button></div></div>
+              <div class="agrid2">
+                <div class="acard">
+                  <h4>奖项设置</h4>
+                  <div class="a-row"><span class="lbl">一等奖</span><input class="a-input" value="1 名" style="max-width:120px"></div>
+                  <div class="a-row"><span class="lbl">二等奖</span><input class="a-input" value="2 名" style="max-width:120px"></div>
+                  <div class="a-row"><span class="lbl">三等奖</span><input class="a-input" value="3 名" style="max-width:120px"></div>
+                  <button class="abtn" onclick="Admin.draw()">开奖并推上大屏</button>
+                </div>
+                <div class="acard">
+                  <h4>活动信息</h4>
+                  <div class="a-row"><span class="lbl">活动</span><select class="a-select" style="flex:1"><option>婚礼现场抽奖（timePrize）</option><option>迎宾抽奖</option></select></div>
+                  <div class="a-row"><span class="lbl">状态</span><span class="apill red">已开奖</span></div>
+                  <div class="a-row"><span class="lbl">参与</span><b style="color:var(--txt)">3 人</b></div>
+                  <div class="a-empty" style="margin-top:8px;color:var(--mut);font-size:12.5px">中奖名单会实时广播到大屏（WS code 5）</div>
+                </div>
+              </div>
+              <div class="acard"><h4>中奖记录</h4>
+                <table><thead><tr><th>奖项</th><th>获奖人</th><th>手机号</th><th>状态</th><th>时间</th></tr></thead><tbody id="winnerRows"></tbody></table>
+              </div>
+            </div>
+
+            <!-- 弹幕管理 -->
+            <div class="panel" id="p-bullets">
+              <div class="ahead"><h1>弹幕管理</h1><span class="sub">审核、封禁与批量清理宾客消息</span></div>
+              <div class="acard">
+                <div class="mtool">
+                  <div class="msearch"><input class="a-input" placeholder="搜索内容 / 昵称" style="max-width:280px"><button class="abtn ghost">搜索</button></div>
+                  <label class="atoggle"><span class="tg"></span>只看未封禁</label>
+                  <select class="a-select"><option>20 / 页</option><option>50 / 页</option></select>
+                  <button class="abtn" style="margin-left:auto" onclick="Admin.sendDanmu()">💬 发送测试弹幕</button>
+                </div>
+                <div id="abulletList"></div>
+                <div class="apager"><button>上一页</button> 第 1 / 1 页 · 共 4 条 <button>下一页</button></div>
+              </div>
+              <div class="acard">
+                <h4>批量清理</h4>
+                <div style="color:var(--mut);font-size:12.5px;margin-bottom:10px">清理操作不可恢复；「仅被封禁用户的弹幕」会删除所有被封禁用户发过的内容</div>
+                <div class="a-row" style="margin:0"><select class="a-select"><option>仅被封禁用户的弹幕</option><option>全部弹幕</option></select><button class="abtn line" onclick="Admin.clearDanmu()">清理</button></div>
+              </div>
+            </div>
+
+            <!-- 媒体库 -->
+            <div class="panel" id="p-media">
+              <div class="ahead"><h1>媒体库</h1><span class="sub">音乐 / 图片 / 视频统一管理，可一键推送大屏</span></div>
+              <div class="acard">
+                <div class="msub" id="msub"><button class="on" data-m="music">音乐</button><button data-m="img">图片</button><button data-m="video">视频</button></div>
+                <div class="mtool">
+                  <button class="abtn">上传</button><button class="abtn ghost">新建分组</button><button class="abtn ghost">新建标签</button><button class="abtn ghost">批量管理</button>
+                  <div class="msearch" style="margin-left:auto"><input class="a-input" placeholder="搜索名称 / 文件名 / 分组 / 标签"><select class="a-select"><option>全部分组</option></select></div>
+                </div>
+                <div id="mediaBody"></div>
+              </div>
+            </div>
+
+            <!-- 用户 -->
+            <div class="panel" id="p-users">
+              <div class="ahead"><h1>用户</h1><span class="sub">宾客回执与出席情况</span></div>
+              <div class="astats" style="grid-template-columns:repeat(3,1fr)">
+                <div class="astat blue"><div class="k">总回执</div><div class="v" id="uTotal">5</div></div>
+                <div class="astat green"><div class="k">已确认出席</div><div class="v" id="uYes">3</div></div>
+                <div class="astat yellow"><div class="k">待确认</div><div class="v" id="uWait">1</div></div>
+              </div>
+              <div class="acard"><table><thead><tr><th>称呼</th><th>是否出席</th><th>人数</th><th>祝福</th><th>状态</th></tr></thead><tbody id="userRows"></tbody></table></div>
+            </div>
+
+            <!-- 邀请函 -->
+            <div class="panel" id="p-invite">
+              <div class="ahead"><h1>邀请函编辑器</h1><span class="sub">模板 / 槽位 / 文案，保存后宾客端即时生效</span>
+                <div class="actions"><button class="abtn ghost">刷新预览</button><button class="abtn ghost">恢复默认</button><button class="abtn" onclick="Admin.applyInvite()">保存并刷新预览</button></div>
+              </div>
+              <div class="acard">
+                <h4>模板选择 <span class="r" style="color:var(--mut);font-size:12px">共 9 套</span></h4>
+                <div class="tpl-grid" id="tplGrid"></div>
+              </div>
+              <div class="agrid2" style="grid-template-columns:1.1fr .9fr">
+                <div class="acard">
+                  <div class="msub" style="margin-bottom:12px"><button class="on">照片</button><button>文字</button><button>音乐</button><button>视频</button><button>地图</button></div>
+                  <div class="a-row"><span class="slot-count" id="slotCount">classic 布局 · 已填 0 / 17 个槽位</span><span style="margin-left:auto"><button class="abtn sm ghost" onclick="Admin.fillSlot(-2)">按图片库顺序填充</button> <button class="abtn sm line" onclick="Admin.fillSlot(-3)">清空全部</button></span></div>
+                  <div style="color:var(--mut);font-size:12px;margin-bottom:10px">鼠标悬停高亮对应照片框；点某一行把预览翻到那一屏，也可直接点预览里的照片换图。</div>
+                  <div class="slotgrid" id="slotList"></div>
+                </div>
+                <div class="acard">
+                  <h4>实时预览（宾客所见） <span class="r"><button class="abtn sm ghost">动画预览</button></span></h4>
+                  <div class="pv-phone-wrap">
+                    <div class="mini-inv">
+                      <div class="term">
+                        <span class="h">❤️ 正在链接 “幸福服务器”... ❤️</span><br>
+                        <span class="h">❤️ 链接建立成功 ❤️</span><br><br>
+                        [root ~]# 请输入密码<br>
+                        [root ~]# *****<br>
+                        [root ~]# 登录成功<br>
+                        <span class="g">// AI自动生成邀请函中~</span><br><br>
+                        <span class="p">public class UserApplication {</span><br>
+                        &nbsp;&nbsp;public static void main(String[] args) {<br>
+                        &nbsp;&nbsp;&nbsp;&nbsp;LoveUtils.Wedding..._
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="acard">
+                <h4>基础信息（保存后同步到邀请函页）</h4>
+                <div class="a-row"><span class="lbl">新郎</span><input class="a-input" id="edGroom" value="魏鹏" style="max-width:180px"><span class="lbl">新娘</span><input class="a-input" id="edBride" value="陈林" style="max-width:180px"></div>
+                <div class="a-row"><span class="lbl">婚期</span><input class="a-input" id="edDate" value="2026年10月1日" style="max-width:220px"><span class="lbl">农历</span><input class="a-input" id="edLunar" value="丙午马年 · 戊申月" style="max-width:220px"></div>
+                <div class="a-row"><span class="lbl">地点</span><input class="a-input" id="edPlace" value="上海·外滩华尔道夫酒店" style="max-width:420px">
+                  <button class="abtn" onclick="Admin.applyInvite()">保存并同步邀请函</button></div>
+              </div>
+            </div>
+
+            <!-- 大屏控制（对齐真实：现场快捷 / 环节 / 图片 / 音乐 / 视频 控制台） -->
+            <div class="panel" id="p-screen">
+              <div class="ahead">
+                <h1>大屏控制台</h1>
+                <span class="sub">按真实控制台分区：现场互动 → 环节 → 图片 / 音乐 / 视频 → 抽奖 → 维护</span>
+              </div>
+
+              <!-- 功能速查：第 1 行 搜索 / 展开收起 / 计数；第 2 行 分区导航 -->
+              <div class="findbar">
+                <div class="frow1">
+                  <div class="fsearch">
+                    <span class="ic">🔍</span>
+                    <input id="fnSearch" class="a-input" placeholder="搜索功能：弹幕 / 公告 / 背景 / 抽奖…" oninput="Admin.fnSearch(this.value)">
+                    <span class="kbd">Ctrl K</span>
+                    <button class="clr" title="清空（Esc）" onclick="Admin.fnSearch('');var s=document.getElementById('fnSearch');if(s)s.value=''">✕</button>
+                  </div>
+                  <button class="fbar-btn" onclick="Admin.toggleAll(true)">▾ 全部收起</button>
+                  <button class="fbar-btn" onclick="Admin.toggleAll(false)">▴ 全部展开</button>
+                  <span class="fncount" id="fnCount"></span>
+                </div>
+                <div class="secnav" id="secNav">
+                  <button class="on" data-m="m-live">🎤 现场互动</button>
+                  <button data-m="m-phase">🎬 流程环节</button>
+                  <button data-m="m-img">🖼️ 图片控制台</button>
+                  <button data-m="m-mus">🎵 音乐控制台</button>
+                  <button data-m="m-vid">🎬 视频控制台</button>
+                  <button data-m="m-lot">🏆 抽奖中奖</button>
+                  <button data-m="m-sys">⚙️ 系统维护</button>
+                </div>
+              </div>
+
+              <!-- 搜索无结果时的兜底引导 -->
+              <div class="noresult hide" id="fnNoResult">
+                <div class="big">没找到「<b class="key"></b>」对应的功能</div>
+                <div class="sub">试试下面这些高频说法，或「全部展开」后按分区浏览</div>
+                <div class="sugs">
+                  <button onclick="Admin.quickFind('弹幕')">弹幕</button>
+                  <button onclick="Admin.quickFind('公告')">公告</button>
+                  <button onclick="Admin.quickFind('背景')">背景</button>
+                  <button onclick="Admin.quickFind('照片')">照片</button>
+                  <button onclick="Admin.quickFind('音乐')">音乐</button>
+                  <button onclick="Admin.quickFind('视频')">视频</button>
+                  <button onclick="Admin.quickFind('抽奖')">抽奖</button>
+                  <button onclick="Admin.quickFind('环节')">环节</button>
+                  <button onclick="Admin.quickFind('缓存')">缓存</button>
+                  <button onclick="Admin.quickFind('密码')">密码</button>
+                </div>
+              </div>
+
+              <div class="sc2">
+                <!-- 左：实时预览 -->
+                <div class="sc2-left">
+                  <div class="acard pvcard">
+                    <h4>🖥️ 大屏实时预览 <span class="r"><button class="abtn sm ghost">浮动</button></span></h4>
+                    <div class="pv-box"><div class="mini-screen"><div class="scr" id="miniScreen"></div></div></div>
+                    <div class="pv-tools">
+                      <span class="aseg"><button class="sel">小</button><button>中</button><button>大</button></span>
+                      <button class="abtn sm ghost" id="mMute" onclick="Admin.toggleMute()" style="margin-left:auto">🔇 预览静音</button>
+                    </div>
+                    <div class="pv-now">
+                      <div class="ttl">当前大屏正在展示</div>
+                      <div class="row2"><span>背景</span><b id="stBg">飘雪</b></div>
+                      <div class="row2"><span>环节</span><b id="stPhase">仪式</b></div>
+                      <div class="row2"><span>轮播</span><b id="stTpl">全屏 · 淡入</b></div>
+                      <div class="row2"><span>弹幕</span><b id="stDm">开放中</b></div>
+                    </div>
+                    <div class="pv-status">
+                      <div class="it"><span class="d"></span>大屏连接 <b>1 台在线</b></div>
+                      <div class="it"><span class="d"></span>观众弹幕 <b id="stDm2">开放中</b></div>
+                      <div class="it"><span class="d"></span>控制器 <b>运行中</b></div>
+                      <div class="it"><span class="d"></span>活动 <b>timePrize</b></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 右：功能分区（对齐真实控制台卡片） -->
+                <div class="sc2-right">
+                  <!-- 现场互动 -->
+                  <div class="mod" id="m-live">
+                    <div class="mod-head"><span class="mi">🎤</span><div class="tx"><h4>现场互动<span class="n">弹幕 · 公告 · 背景</span></h4><p>婚礼过程中用得最多的一组：宾客消息、现场提示与大屏底图</p></div></div>
+                    <div class="mod-body">
+                      <div class="ctl" data-k="弹幕 开关 开放 关闭 清空 恢复 清屏">
+                        <div class="l">弹幕开关</div>
+                        <div class="c"><label class="atoggle on" id="dmSw" onclick="Admin.toggleDanmu()"><span class="tg"></span><span id="dmSwTx">开放中</span></label><span class="hint">关闭后宾客发的消息不再上屏</span></div>
+                        <div class="a"><button class="abtn sm line" onclick="Admin.clearDanmu()">清空弹幕</button><button class="abtn sm ghost">恢复默认</button></div>
+                      </div>
+                      <div class="ctl" data-k="发送弹幕 弹幕内容 测试弹幕 上屏">
+                        <div class="l">发送弹幕</div>
+                        <div class="c"><input id="dmInput" class="a-input" style="max-width:280px" placeholder="输入要上屏的弹幕，如：新婚快乐~">
+                          <select class="a-select"><option>快捷短语</option><option>新婚快乐~</option><option>百年好合</option><option>请各位入座</option></select></div>
+                        <div class="a"><button class="abtn sm" onclick="Admin.sendDanmu()">发送上屏</button></div>
+                      </div>
+                      <div class="ctl" data-k="公告 通知 横幅 推送 关闭 提示">
+                        <div class="l">公告内容</div>
+                        <div class="c"><input id="annInput" class="a-input" style="max-width:320px" placeholder="如：请各位亲友入座，仪式即将开始"></div>
+                        <div class="a"><button class="abtn sm" onclick="Admin.sendAnnounce()">推送公告</button><button class="abtn sm ghost" onclick="Admin.hideAnnounce()">关闭公告</button></div>
+                      </div>
+                      <div class="ctl" data-k="公告位置 顶部 底部 横幅 announce">
+                        <div class="l">公告位置</div>
+                        <div class="c"><div class="chips" id="annPosSeg"><button class="sel" data-v="top">顶部横幅</button><button data-v="bottom">底部横幅</button></div><span class="hint">真实配置 announcePosition = top</span></div>
+                      </div>
+                      <div class="ctl" data-k="背景 飘雪 星空 爱心 花瓣 光斑 纯色 background">
+                        <div class="l">大屏背景</div>
+                        <div class="c"><div class="chips" id="bgSeg"></div></div>
+                        <div class="a"><button class="abtn sm" onclick="Admin.applyBg()">应用背景</button><button class="abtn sm ghost" onclick="Admin.cycleBg()">循环切换</button></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 流程环节 -->
+                  <div class="mod" id="m-phase">
+                    <div class="mod-head"><span class="mi">🎬</span><div class="tx"><h4>流程环节<span class="n">迎宾 / 仪式 / 晚宴 / 派对</span></h4><p>按婚礼时间线推进，切换后大屏底部环节条同步高亮</p></div></div>
+                    <div class="mod-body">
+                      <div class="ctl" data-k="开始仪式 开场 启动 ceremony">
+                        <div class="l">仪式开场</div>
+                        <div class="c"><button class="bigact" onclick="Admin.startCeremony()">🎬 开始仪式</button></div>
+                      </div>
+                      <div class="ctl" data-k="环节 切换 迎宾 仪式 晚宴 派对 phase">
+                        <div class="l">当前环节</div>
+                        <div class="c"><div class="chips" id="phaseSeg"></div></div>
+                      </div>
+                      <div class="ctl" data-k="上一环节 下一环节 推进 顺序">
+                        <div class="l">快速推进</div>
+                        <div class="c"><span class="hint">不用逐个点，直接前后翻</span></div>
+                        <div class="a"><button class="abtn sm ghost" onclick="Admin.prevPhase()">◀ 上一环节</button><button class="abtn sm" onclick="Admin.nextPhase()">下一环节 ▶</button></div>
+                      </div>
+                      <div class="ctl" data-k="编排环节 仪式设置 新增环节">
+                        <div class="l">环节编排</div>
+                        <div class="c"><span class="hint">还没有自定义环节，点上「编排环节」新增</span></div>
+                        <div class="a"><button class="abtn sm ghost">仪式设置</button><button class="abtn sm ghost">编排环节</button></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 图片控制台（对齐真实 ImageConsoleCard：样式 / 导入照片 → 三联缩略走带 → 走带+计数 → 模板·动画·节奏） -->
+                  <div class="mod" id="m-img">
+                    <div class="mod-head"><span class="mi">🖼️</span><div class="tx"><h4>图片控制台<span class="n">模板 · 动画 · 照片</span></h4><p>三联走带点哪跳哪；模板与切换动画收在「样式」里</p></div>
+                      <div class="mh-acts">
+                        <button class="cc-btn" onclick="Admin.toggleImgCfg()">样式</button>
+                        <button class="cc-btn primary" onclick="Admin.pushPhoto()">导入照片</button>
+                      </div>
+                    </div>
+                    <div class="mod-body">
+                      <!-- 样式：真实是弹窗（模板 / 动画 / 节奏 / 填充 / 过渡），原型内联展开便于演示 -->
+                      <div class="cblk" id="imgCfgBlk" data-k="样式 轮播模板 全屏 边框 拍立得 运动 切换动画 淡入 滑动 立方体 翻转 封面 随机 节奏 间隔 填充 过渡 template effect">
+                        <div class="cc-panel" id="imgCfgPanel">
+                          <div class="pl"><span>轮播模板</span><div class="chips" id="tplSeg"></div></div>
+                          <div class="pl"><span>切换动画</span><div class="chips" id="fxSeg"></div></div>
+                          <div class="pl"><span>切换节奏</span>
+                            <select class="a-select" id="imgIntervalSel" style="max-width:110px" onchange="Admin.setImgInterval(this.value)">
+                              <option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="8">8 秒</option><option value="10">10 秒</option>
+                            </select>
+                            <span class="hint">填充 cover · 过渡 600ms</span>
+                          </div>
+                        </div>
+                      </div>
+                      <!-- 三联缩略走带：上 / 当前 / 下，点哪跳哪 -->
+                      <div class="cblk" data-k="三联 缩略图 上一张 当前 下一张 照片 跳转 photo">
+                        <div class="cc-strip" id="imgStrip"></div>
+                      </div>
+                      <!-- 走带 + 计数 -->
+                      <div class="cblk" data-k="上一张 下一张 暂停 自动轮播 恢复 走带 计数">
+                        <div class="cc-transport" style="justify-content:center">
+                          <button class="cc-tbtn" title="上一张" onclick="Admin.photoJump(Admin.getPhotoIdx()-1)">⏮</button>
+                          <button class="cc-tbtn" id="photoPause" title="暂停自动轮播" onclick="Admin.togglePhotoPause()">⏸</button>
+                          <button class="cc-tbtn" title="下一张" onclick="Admin.photoJump(Admin.getPhotoIdx()+1)">⏭</button>
+                          <span class="cc-counter" id="photoCounter">1 / 6</span>
+                        </div>
+                      </div>
+                      <!-- 底部：模板 · 动画 · 节奏 + 刷新列表 -->
+                      <div class="cblk" data-k="模板 动画 节奏 刷新列表 刷新照片">
+                        <div class="cc-meta">
+                          <span id="imgMeta">模板 全屏 · 动画 淡入 · 节奏 5s</span>
+                          <button class="cc-link" onclick="Admin.refreshPhotos()">刷新列表</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 音乐控制台（对齐真实 MusicConsoleCard：导入到歌单 → 正在播放 → 走带+四态+静音 → 音量 → 歌单） -->
+                  <div class="mod" id="m-mus">
+                    <div class="mod-head"><span class="mi">🎵</span><div class="tx"><h4>音乐控制台<span class="n">歌单 · 播放 · 音量</span></h4><p>进度以大屏上报为准；单击模式键轮换 单曲 / 顺序 / 随机 / 单次</p></div>
+                      <div class="mh-acts">
+                        <button class="cc-btn" onclick="Admin.importMusic()">导入到歌单</button>
+                      </div>
+                    </div>
+                    <div class="mod-body">
+                      <!-- 正在播放 -->
+                      <div class="cblk" data-k="正在播放 当前曲目 播放进度 进度条 跳转 seek">
+                        <div class="cc-now">
+                          <div class="nm" id="musNowName">Beautiful in White</div>
+                          <input type="range" id="musSeek" min="0" max="232" value="0" oninput="Admin.musicSeek(this.value)">
+                          <div class="tm"><span id="musCur">0:00</span><span id="musDur">3:52</span></div>
+                        </div>
+                      </div>
+                      <!-- 走带 + 循环四态 + 静音 -->
+                      <div class="cblk" data-k="播放 暂停 继续 上一首 下一首 停止 播放模式 单曲循环 顺序播放 随机播放 单次播放 静音 出声">
+                        <div class="cc-transport">
+                          <button class="cc-tbtn" title="上一曲" onclick="Admin.musicCtrl('prev')">⏮</button>
+                          <button class="cc-tbtn" id="musPlay" title="暂停" onclick="Admin.musicToggle()">⏸</button>
+                          <button class="cc-tbtn" title="下一曲" onclick="Admin.musicCtrl('next')">⏭</button>
+                          <button class="cc-tbtn" title="停止" onclick="Admin.musicCtrl('stop')">⏹</button>
+                          <button class="cc-mode" id="musMode" title="点击切换播放模式" onclick="Admin.cycleMusMode()">🔁 顺序播放</button>
+                          <button class="cc-mute" id="musMute" title="大屏音乐总开关：静默 / 出声" onclick="Admin.toggleMasterMute()">🔊 出声</button>
+                        </div>
+                      </div>
+                      <!-- 音量 -->
+                      <div class="cblk" data-k="音乐音量 音量 volume 大小">
+                        <div class="cc-vol">
+                          <span class="lb">音量</span>
+                          <input type="range" id="musVol" min="0" max="100" value="60" oninput="Admin.setMusVol(this.value)">
+                          <span class="vv" id="musVolV">60</span>
+                        </div>
+                      </div>
+                      <!-- 歌单 -->
+                      <div class="cblk" data-k="歌单 曲目 推送 停止推送 导入 playlist music">
+                        <div class="blk-t row">
+                          <span>歌单（<b id="musCount">3</b>）</span>
+                          <button class="cc-link hide" id="musStopPush" onclick="Admin.stopPush()">停止推送 · 回歌单</button>
+                        </div>
+                        <div class="cc-list" id="musicList"></div>
+                      </div>
+                      <div class="cblk" data-k="控制器 状态 大屏在线 lifecycle">
+                        <div style="text-align:right"><span class="cc-foot">控制器 ACTIVE · 大屏 1 台在线</span></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 视频控制台（对齐真实 VideoConsoleCard：播放选项 / 导入 → 正在播放 → 走带+循环+静音推送 → 音量 → 选片网格 → 选中片操作） -->
+                  <div class="mod" id="m-vid">
+                    <div class="mod-head"><span class="mi">📹</span><div class="tx"><h4>视频控制台<span class="n">暖场 · 片尾</span></h4><p>视频会抢占整个画面，播完记得「收起视频」以恢复照片墙</p></div>
+                      <div class="mh-acts">
+                        <button class="cc-btn" onclick="Admin.toggleVidCfg()">播放选项</button>
+                        <button class="cc-btn primary" onclick="Admin.importVideo()">＋ 从媒体库导入视频</button>
+                      </div>
+                    </div>
+                    <div class="mod-body">
+                      <!-- 播放选项：真实是弹窗（方式 + 联动开关），原型内联展开 -->
+                      <div class="cblk" id="vidCfgBlk" data-k="播放选项 方式 整屏 窗口 画中画 自动暂停 背景音乐 播完恢复 照片墙">
+                        <div class="cc-panel" id="vidCfgPanel">
+                          <div class="pl"><span>播放方式</span><div class="chips" id="vidModeSeg"></div></div>
+                          <div class="pl"><span>播放联动</span>
+                            <label class="atoggle on" onclick="this.classList.toggle('on')"><span class="tg"></span>播视频时暂停背景音乐</label>
+                            <label class="atoggle on" onclick="this.classList.toggle('on')"><span class="tg"></span>播完恢复照片墙</label>
+                          </div>
+                        </div>
+                      </div>
+                      <!-- 正在播放 -->
+                      <div class="cblk" data-k="正在播放 播放中 待播放 视频进度 current">
+                        <div class="cc-now">
+                          <div class="nm" id="vidNowName">待播放 · 4dc9…2106b.mp4</div>
+                          <div class="tip" id="vidNowTip">切到「整屏」· 双击选片即可播放</div>
+                        </div>
+                      </div>
+                      <!-- 走带 + 循环 + 静音推送 -->
+                      <div class="cblk" data-k="播放 暂停 上一片 下一片 停止 收起 循环 不循环 静音推送 带声推送 muted">
+                        <div class="cc-transport">
+                          <button class="cc-tbtn" title="上一片" onclick="Admin.videoCtrl('prev')">⏮</button>
+                          <button class="cc-tbtn" id="vidPlay" title="暂停 / 继续" onclick="Admin.videoToggle()">▶</button>
+                          <button class="cc-tbtn" title="下一片" onclick="Admin.videoCtrl('next')">⏭</button>
+                          <button class="cc-tbtn" title="停止" onclick="Admin.videoCtrl('stop')">⏹</button>
+                          <button class="cc-mode" id="vidLoop" title="循环播放开关" onclick="Admin.toggleVidLoop()">➡️ 不循环</button>
+                          <button class="cc-mute" id="vidMutePush" title="推送时是否静音" onclick="Admin.toggleVidMutePush()">🔊 带声推送</button>
+                        </div>
+                      </div>
+                      <!-- 音量 -->
+                      <div class="cblk" data-k="视频音量 音量 volume 大小">
+                        <div class="cc-vol">
+                          <span class="lb">音量</span>
+                          <input type="range" id="vidVol" min="0" max="100" value="80" oninput="Admin.setVidVol(this.value)">
+                          <span class="vv" id="vidVolV">80</span>
+                        </div>
+                      </div>
+                      <!-- 选片网格：单击选中 / 双击按当前方式播放 -->
+                      <div class="cblk" data-k="视频库 选片 单击选中 双击播放 大屏库 video">
+                        <div class="blk-t row">
+                          <span>视频库（<b id="vidCount">3</b>）· 单击选中，双击按「<b id="vidModeTx">整屏</b>」播放</span>
+                        </div>
+                        <div class="cc-grid" id="videoGrid"></div>
+                      </div>
+                      <!-- 选中片操作 -->
+                      <div class="cblk" data-k="按方式播放 播放 收起视频 停止 控制器 大屏在线">
+                        <div class="cc-transport">
+                          <button class="cc-btn primary" style="padding:6px 12px" onclick="Admin.playVideo()">▶ 按「<span id="vidModeTx2">整屏</span>」播放</button>
+                          <button class="cc-btn" style="padding:6px 12px" onclick="Admin.stopVideo()">⏹ 收起视频</button>
+                          <span class="cc-foot" style="margin-left:auto">控制器 ACTIVE · 大屏 1 台在线</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 抽奖中奖 -->
+                  <div class="mod" id="m-lot">
+                    <div class="mod-head"><span class="mi">🏆</span><div class="tx"><h4>抽奖中奖<span class="n">开奖 · 名单上屏</span></h4><p>抽完记得「隐藏名单」，否则中奖层会一直盖住照片墙</p></div></div>
+                    <div class="mod-body">
+                      <div class="ctl" data-k="抽奖 开奖 中奖 抽中奖 活动 timePrize">
+                        <div class="l">抽奖开奖</div>
+                        <div class="c"><select class="a-select"><option>婚礼现场抽奖（timePrize）</option><option>迎宾抽奖</option></select><span class="hint">中奖实时广播（WS code 5）</span></div>
+                        <div class="a"><button class="abtn sm" onclick="Admin.lottery()">抽中奖</button><button class="abtn sm" onclick="Admin.draw()">🎉 开始抽奖</button></div>
+                      </div>
+                      <div class="ctl" data-k="中奖名单 显示 隐藏 关闭 遮罩">
+                        <div class="l">名单显隐</div>
+                        <div class="c"><span class="hint">中奖层会盖住照片墙，播完记得关</span></div>
+                        <div class="a"><button class="abtn sm" onclick="Admin.showWinners()">显示名单</button><button class="abtn sm ghost" onclick="Admin.hideWinners()">隐藏名单</button></div>
+                      </div>
+                      <div class="ctl span" data-k="中奖记录 获奖人 已领奖 待领奖">
+                        <div class="l">中奖记录</div>
+                        <div class="c wlist" id="winnerMini"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 系统维护 -->
+                  <div class="mod" id="m-sys">
+                    <div class="mod-head"><span class="mi">⚙️</span><div class="tx"><h4>系统维护<span class="n">缓存 · 密码 · 地址</span></h4><p>只在出问题或开场前需要动，平时不用管</p></div></div>
+                    <div class="mod-body">
+                      <div class="ctl" data-k="刷新 状态 同步">
+                        <div class="l">状态同步</div>
+                        <div class="c"><span class="hint">拉取大屏最新上报状态</span></div>
+                        <div class="a"><button class="abtn sm ghost" onclick="Admin.refresh()">⟳ 刷新状态</button></div>
+                      </div>
+                      <div class="ctl" data-k="大屏地址 复制 链接 url">
+                        <div class="l">大屏地址</div>
+                        <div class="c"><code class="codebox">https://weddingshow.cn/screen</code></div>
+                        <div class="a"><button class="abtn sm ghost" onclick="toast('大屏地址已复制')">📋 复制</button></div>
+                      </div>
+                      <div class="ctl" data-k="缓存 资源 清理 本机一起清理">
+                        <div class="l">缓存管理</div>
+                        <div class="c"><label class="atoggle" onclick="this.classList.toggle('on')"><span class="tg"></span>本机一起清理</label><span class="hint">缓存后大屏断网也能正常播放</span></div>
+                        <div class="a"><button class="abtn sm ghost" onclick="toast('已通知大屏缓存资源')">📦 缓存资源</button><button class="abtn sm line" onclick="Admin.cacheClear()">🧹 清理缓存</button></div>
+                      </div>
+                      <div class="ctl" data-k="密码 密码门 加密 解锁 lock">
+                        <div class="l">大屏密码</div>
+                        <div class="c"><span class="hint">开启后大屏需输入密码才能进入</span></div>
+                        <div class="a"><button class="abtn sm ghost" onclick="Admin.togglePw()">🔒 开启 / 关闭</button></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 操作日志（原型扩展：控制台每一步留痕，便于复盘） -->
+            <div class="panel" id="p-log">
+              <div class="ahead"><h1>操作日志</h1><span class="sub">控制台每一步操作自动留痕，最多保留 50 条</span>
+                <div class="actions"><button class="abtn line" onclick="OpLog.clear()">清空日志</button></div>
+              </div>
+              <div class="acard">
+                <div class="mtool">
+                  <div class="msearch"><input class="a-input" id="logSearch" placeholder="筛选日志关键词，如：弹幕 / 背景" style="max-width:260px" oninput="OpLog.filter(this.value)"><button class="abtn ghost" onclick="var s=document.getElementById('logSearch');s.value='';OpLog.filter('')">重置</button></div>
+                  <span class="apill gray" id="opLogCount">共 0 条</span>
+                  <span class="hint">切到「大屏控制」点任意按钮，回来即可看到记录</span>
+                </div>
+                <div class="oplog logpanel">
+                  <div class="ttl">🕓 全部操作记录<span class="clr" onclick="OpLog.clear()">清空</span></div>
+                  <ul id="opLogBody"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="help">提示：登录后顶部切换 Tab；「大屏控制」点按钮实时推送到左侧预览，操作记录看「操作日志」Tab。快捷键 <b>⌘/Ctrl + K</b> 定位搜索、<b>Esc</b> 清空、点分区标题可收起。可用 ?demo=1&tab=screen&mod=m-mus 免登录直达。</div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="assets/proto.js"></script>
+</body>
+</html>

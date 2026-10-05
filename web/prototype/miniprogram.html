@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>婚礼秀 · 微信小程序 Mini Program</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/proto.css" />
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <a class="back-link" href="index.html">← 总览</a>
+    <div class="brand"><div class="logo">❤</div><div><b>微信小程序 Mini</b><small>GUEST APP · 对齐 mini 配置</small></div></div>
+    <div class="meta"><span class="dot-live"></span> 宾客端 · 联动大屏</div>
+  </div>
+  <div class="stage">
+    <div class="mp" style="--brand:#f2786d;--brand2:#f2786d;--wxacc:#f2786d">
+      <div class="screen-win">
+        <div class="mp-nav">
+          <div class="ttl" id="mpNavTitle">婚礼秀</div>
+          <div class="capsule"><i class="bar"></i><i></i></div>
+        </div>
+        <div class="mp-body">
+          <!-- 首页 / 封面 -->
+          <div class="mp-page on" data-mp="home">
+            <div class="mp-cover">
+              <div class="ring">囍</div>
+              <h2>我们结婚啦</h2>
+              <div class="cn" id="mpCouple">魏鹏 & 陈林</div>
+              <div class="dt" id="mpDate">2026年10月1日　上海·外滩华尔道夫酒店</div>
+              <div class="acts">
+                <button id="mpEnterInvite">📜 查看婚礼邀请函</button>
+                <button class="ghost" id="mpCoverBless">💬 送上我的祝福</button>
+                <button class="ghost" id="mpCoverLottery">🎁 点击送祝福 参与抽奖</button>
+                <button class="ghost" id="mpOpenScreen">📺 看现场大屏</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 邀请详情 -->
+          <div class="mp-page mp-info" data-mp="info">
+            <div class="hero"><div class="nm" id="mpInfoCouple">魏鹏 & 陈林</div><div class="dt" id="mpInfoDate">2026年10月1日 · 上海·外滩华尔道夫酒店</div></div>
+            <div class="mp-card">
+              <h4>💌 婚礼信息</h4>
+              <div class="row"><span>日期</span><b>2026年10月1日（周四）</b></div>
+              <div class="row"><span>农历</span><b>丙午马年 · 戊申月</b></div>
+              <div class="row"><span>地点</span><b>上海·外滩华尔道夫酒店</b></div>
+              <div class="row"><span>时间</span><b>18:08 仪式 · 19:30 晚宴</b></div>
+              <div class="mp-map">点击查看婚礼地点地图</div>
+            </div>
+            <div class="mp-link-row">
+              <a href="invitation.html" target="_blank">查看完整邀请函 H5</a>
+              <a class="screen" id="mpInfoScreen">看现场大屏</a>
+            </div>
+            <div style="text-align:center;margin-top:14px"><button class="rsvp-btn" onclick="MiniApp.switchTab('mine')">✍️ 我要出席报名</button></div>
+            <div style="text-align:center;margin-top:10px;color:#9aa0b0;font-size:12px;cursor:pointer" onclick="MiniApp.switchTab('home')">← 返回首页</div>
+          </div>
+
+          <!-- 相册 -->
+          <div class="mp-page" data-mp="album">
+            <h4 style="font-family:var(--serif);color:var(--brand);margin-bottom:12px">📷 婚纱相册</h4>
+            <div class="mp-album" id="mpAlbum"></div>
+          </div>
+
+          <!-- 祝福墙 -->
+          <div class="mp-page" data-mp="bless">
+            <h4 style="font-family:var(--serif);color:var(--brand);margin-bottom:12px">💬 祝福墙</h4>
+            <div class="mp-bless-input">
+              <input id="mpBlessInput" placeholder="新婚快乐~" />
+              <button id="mpBlessSend">立即发送</button>
+            </div>
+            <div class="mp-link-row" style="margin-bottom:14px">
+              <a class="screen" id="mpBlessToScreen" style="flex:1">🚀 送上报幕大屏</a>
+            </div>
+            <div id="mpBlessList"></div>
+            <div style="text-align:center;color:#b7b3b0;font-size:12px;padding:10px 0 4px">— 上滑查看更多祝福 —</div>
+            <div style="color:#b7b3b0;font-size:12px;text-align:center;background:#f2f4f7;border-radius:10px;padding:11px;margin-top:6px">弹幕已关闭，请稍后再来~</div>
+          </div>
+
+          <!-- 抽奖 -->
+          <div class="mp-page mp-lottery" data-mp="lottery">
+            <div class="lot-hero">
+              <div class="t">🎁 开奖倒计时</div>
+              <div class="cd" id="mpCountdown">00:05</div>
+              <div class="sub">点击送祝福 参与抽奖</div>
+            </div>
+            <div class="lot-stepper" id="mpLotStepper">
+              <div class="st on"><span class="dot">1</span>参与</div><span class="ln"></span>
+              <div class="st"><span class="dot">2</span>开奖</div><span class="ln"></span>
+              <div class="st"><span class="dot">3</span>结果</div>
+            </div>
+            <div class="lot-status" id="mpJoinStatus"><span style="color:#9aa0b0;font-size:13px">还未参与，送一句祝福即可参与</span></div>
+            <button class="lot-join-btn" id="mpJoinBtn">点击送祝福 参与抽奖</button>
+            <div class="lot-result win" id="mpLotResult" style="display:none"></div>
+            <div class="mp-card" style="margin-top:16px">
+              <h4>🏆 奖品列表</h4>
+              <div class="lot-prizes">
+                <div class="pi"><span class="rk">1</span> 一等奖 · 双人海岛游</div>
+                <div class="pi"><span class="rk">2</span> 二等奖 · 品牌家电一台</div>
+                <div class="pi"><span class="rk">2</span> 三等奖 · 婚礼定制礼盒</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 我的 -->
+          <div class="mp-page mp-mine" data-mp="mine">
+            <div class="profile">
+              <div class="ava">宾</div>
+              <div><div class="nm">尊敬的宾客</div><div class="sub">已绑定婚礼：魏鹏 & 陈林</div></div>
+            </div>
+            <div class="mp-card" style="margin-bottom:14px">
+              <h4>📋 我的回执</h4>
+              <div class="row"><span>出席状态</span><b><span class="mp-rsvp-flag" id="mpRsvpFlag">未提交</span></b></div>
+              <div id="mpRsvpNote" style="font-size:12.5px;color:#9aa0b0;margin-top:6px">尚未提交出席回执</div>
+            </div>
+            <div class="mp-card">
+              <h4>✍️ 快速报名 RSVP</h4>
+              <div class="field"><label>您的称呼</label><input id="mpRsvpName" placeholder="如：张先生" style="padding:9px 11px;border:1px solid #e3d5cf;border-radius:9px;font-size:13px" /></div>
+              <div class="field"><label>是否出席</label><select id="mpRsvpAtt" style="padding:9px 11px;border:1px solid #e3d5cf;border-radius:9px;font-size:13px"><option value="是">准时出席</option><option value="否">遗憾缺席</option><option value="待定">待定</option></select></div>
+              <div class="field"><label>同行人数</label><input id="mpRsvpCnt" type="number" min="1" value="1" style="padding:9px 11px;border:1px solid #e3d5cf;border-radius:9px;font-size:13px" /></div>
+              <button class="btn" id="mpRsvpBtn" style="width:100%">提交回执</button>
+            </div>
+            <div class="mp-list" style="margin-top:14px">
+              <div class="li" onclick="MiniApp.switchTab('bless')"><span class="ic">💬</span> 我的祝福 <span class="ar">›</span></div>
+              <div class="li" onclick="MiniApp.switchTab('lottery')"><span class="ic">🎁</span> 我的抽奖 <span class="ar">›</span></div>
+              <div class="li" id="mpMineScreen"><span class="ic">📺</span> 看现场大屏 <span class="ar">›</span></div>
+              <div class="li" onclick="toast('已分享给微信好友')"><span class="ic">📤</span> 分享给好友 <span class="ar">›</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部 TabBar（5） -->
+        <div class="mp-tabbar">
+          <div class="tb on" data-mp="home"><span class="ic">🏠</span>首页</div>
+          <div class="tb" data-mp="album"><span class="ic">📷</span>相册</div>
+          <div class="tb" data-mp="bless"><span class="ic">💬</span>祝福</div>
+          <div class="tb" data-mp="lottery"><span class="ic">🎁</span>抽奖</div>
+          <div class="tb" data-mp="mine"><span class="ic">👤</span>我的</div>
+        </div>
+
+        <!-- 现场大屏浮层 -->
+        <div class="mp-screen-overlay" id="mpScreenOverlay">
+          <div class="wide16x9"><div class="scr" id="scrMain"></div></div>
+          <div class="ov-tip">这是新郎新娘的现场大屏（演示）<br>你在小程序送出的祝福会实时飘在这里 🎉</div>
+          <div class="ov-close" id="mpScreenClose">关闭</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="help">提示：底部 5 个 Tab · 送祝福即参与抽奖 · 封面/我的 可看现场大屏</div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="assets/proto.js"></script>
+<script>
+syncInviteDOM();
+document.getElementById('mpInfoCouple').textContent=InviteState.groom+' & '+InviteState.bride;
+document.getElementById('mpInfoDate').textContent=InviteState.dateShort+' · '+InviteState.place;
+const albumG=['#d98b86,#c8a45c','#7fa6c9,#e8d6ad','#c97b75,#f4e6e2','#9b7ec9,#e8d6ad','#7ec9a0,#e8d6ad','#c97b9b,#d6e8ad','#d98b86,#f4e6e2','#e8d6ad,#c8a45c','#7fa6c9,#c97b75'];
+document.getElementById('mpAlbum').innerHTML=albumG.map(g=>'<div class="ph" style="background-image:linear-gradient(135deg,'+g+')"></div>').join('');
+const infoScreen=document.getElementById('mpInfoScreen');if(infoScreen)infoScreen.onclick=()=>MiniApp.openScreen();
+</script>
+</body>
+</html>

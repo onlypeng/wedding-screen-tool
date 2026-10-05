@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import BackgroundFx, { normalizeBackground } from '@/components/screen/BackgroundFx';
 import ImagesCarousel from '@/components/screen/ImagesCarousel';
 import BulletLayer from '@/components/screen/BulletLayer';
 import MusicPlayer from '@/components/screen/MusicPlayer';
 import VideoOverlay from '@/components/screen/VideoOverlay';
-import ConnectionBadge from '@/components/screen/ConnectionBadge';
 import AnnounceBanner from '@/components/screen/AnnounceBanner';
 import WinnersOverlay from '@/components/screen/WinnersOverlay';
 import PasswordGate, { SCREEN_UNLOCK_KEY } from '@/components/screen/PasswordGate';
@@ -18,132 +17,142 @@ import { getScreenState } from '@/lib/screenApi';
 import { collectCacheUrls, syncCache, clearCache } from '@/lib/screenCache';
 import { PREVIEW_MSG_TYPE } from '@/components/admin/screen/PreviewCard';
 import type {
-  PublicCue,
   PublicScreen,
   ScreenCacheProgress,
   ScreenLiveMedia,
+  ScreenSnapshot,
 } from '@/types/models';
 
 /**
- * 婚礼大屏（/screen）—— 状态容器（PORT-SC-1/2 + 一期 SC1-FE-2/3/4 + 二期 SC2-FE-1/2 + 三期 SC3-FE-1）。
+ * 婚礼大屏（/screen）—— **权威快照的渲染器**。
  *
- * 组件树（docs/08 §6.1）：
- *   PasswordGate（passwordRequired 时拦截，sessionStorage 记忆）
- *   ├─ BackgroundFx        6 种动态背景 + 纯色（SC1-FE-2；环节背景可临时覆盖）
- *   ├─ ImagesCarousel      模板/动画/填充/直链 + code 14 + 上传进度 code 9（SC1-FE-3 / SC3-FE）
- *   ├─ BulletLayer         弹幕（code 1 收、code 3 清、code 6 开关）
- *   ├─ AnnounceBanner      主持人公告条（code 4，常挂）
- *   ├─ WinnersOverlay      中奖名单覆盖层（code 5）
- *   ├─ MusicPlayer         背景音乐（musicMode 四态 + code 10/11/12，SC1-FE-4）
- *   ├─ VideoOverlay        推送视频层（code 7/13，SC2-FE-1）
- *   └─ ConnectionBadge     WS 状态角标 + 断线提示
+ * 架构（本次改造）：后端「大屏服务」持有唯一权威展示状态，现场大屏与控制台预览窗
+ * 跑的是同一份页面代码、渲染**同一份快照**（WS code 21），因此两者逐帧一致。
  *
- * 数据流：
- * 1. 配置：进页拉 /config/public → screen.* / cue.*（含新字段）；code 2 重拉；
- * 2. 运行态拉齐：进页 + 每次连上通道都拉 /config/screen-state；
- * 3. 实时指令：code 2/3/4/5/6/7/8/10/11/12/13/14/15/16 在此分发（7/8/10/11/12/13/14 转成命令对象下传子树）；
- * 4. 上报：大屏每 2s 经 WS 上行 code 17 上报媒体态（music/video/cache）；照片墙翻页上行 code 9；
- *    **只在上报通道同一会话（默认 role=screen）**，未放行（密码门）时不上报（R5）；
- * 5. 预览静音：管理台预览 iframe 经 `postMessage` 通知本页静音（仅本机预览，现场不受影响）。
+ * 与改造前最大的差别：
+ *   - 以前服务端只广播「动作」（code 10/11/12/13/14：下一曲、跳第 3 张…），本页把动作
+ *     翻译成命令对象下发给子树，由**子树自己维护状态**（自己的轮播计时器、自己的 audio）。
+ *     后果是大屏与预览窗各跑各的、刷新即回到默认态；
+ *   - 现在服务端下发**状态本身**，本页只负责把它交给各子组件渲染，本地不再做任何决策。
+ *     断线重连 / 刷新后拉一次 `/config/screen-state` 的 `snapshot` 就能完全对齐。
  *
- * 展示层整棵常挂：公屏骨架不回退；密码门只在 `screenPasswordSet && !sessionStorage` 时叠加。
+ * 职责划分（刻意保持）：
+ *   - 配置（模板 / 动画 / 背景样式与颜色 / 照片间隔 / 歌单 / 音量 / 播放模式）仍走
+ *     `/config/public`，code 2 通知重拉；
+ *   - 动态状态（照片第几张、音乐播到哪、视频在不在播、公告/中奖/弹幕、环节）走快照；
+ *   - 上行只当**传感器**：周期性回报实际播放进度（供服务端纠偏）与「播完了」（服务端据此切片）。
  */
 type Phase = 'booting' | 'locked' | 'ready';
 
-/** 下发给 {@link MusicPlayer} 的音乐命令（page 负责分发，子树负责执行） */
-export interface MusicCommand {
-  seq: number;
-  type: 'seek' | 'push' | 'ctrl';
-  current?: number;
-  url?: string;
-  name?: string;
-  /** ctrl：prev/next/pause/resume/stop；push：""/"pause"/"stop"（环节绑定音乐动作） */
-  action?: string;
-}
+/**
+ * 大屏内容的**额外缩放系数**——只是「口味微调」，不是自适应的主力。
+ *
+ * 自适应靠 CSS 设计单位 `--u = min(1vw, 1.7778vh)`（见 globals.css 的 `.screen-root`）：
+ * 覆盖层的字号 / 尺寸全部以它为基准，而它随视口宽高自动变化，于是 1366×768 / 1920×1080 /
+ * 4K 三种分辨率下版式**完全等比**；预览窗同理（iframe 的视口就是它自己的尺寸）。
+ *
+ * 本系数是叠在自适应之上的整体乘数，用于「这一场觉得再小一点更好看」这类主观微调：
+ *   ① URL 参数 `?scale=0.85` —— 现场逐台调：在大屏机器上把地址改成带参数的即可；
+ *   ② 本机记忆 `wedding-screen-scale`（URL 带参数时顺手记下来，下次打开仍是这个值）；
+ *   ③ `?scale=auto` —— 清掉本机记忆、回到纯自动（换场地 / 换屏幕尺寸时用）；
+ *   ④ 默认 1 = 不额外缩放。
+ *
+ * 为什么不做成后台配置项：后端 `SiteConfigProp.Screen` 是**强类型**的，新增字段要改 Java
+ * 并重启现场服务；而这是「这块屏自己多大多远」的物理属性，本来就适合在本机调。
+ */
+const SCREEN_SCALE_KEY = 'wedding-screen-scale';
+const SCALE_MIN = 0.5;
+const SCALE_MAX = 1;
 
-/** 下发给 {@link ImagesCarousel} 的照片墙命令 */
-export interface PhotoCommand {
-  seq: number;
-  action: 'pause' | 'resume' | 'jump';
-  index?: number;
-}
-
-/** 下发给 {@link VideoOverlay} 的视频命令（code 7 play / code 13 ctrl） */
-export interface VideoCommand {
-  seq: number;
-  type: 'play' | 'ctrl';
-  url?: string;
-  mode?: 'full' | 'window';
-  name?: string;
-  loop?: boolean;
-  muted?: boolean;
-  action?: string;
-}
-
-/** code 8 环节切换载荷（docs/08 §3.2） */
-interface CuePayload {
-  cueId: string;
-  action: 'start' | 'stop' | string;
-  restore?: { backgroundStyle?: string; musicIntent?: boolean };
+function readScreenScale(): number {
+  if (typeof window === 'undefined') return 1;
+  const pick = (v: unknown): number | null => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= SCALE_MIN && n <= SCALE_MAX ? n : null;
+  };
+  const raw = new URLSearchParams(window.location.search).get('scale');
+  // `?scale=auto` —— 回到自动（清掉本机记忆的手动值）。现场机器上一旦用 `?scale=0.8`
+  // 调过，值会长期生效；换场地、换屏幕尺寸时需要一个明确的复位入口。
+  if (raw === 'auto') {
+    try {
+      window.localStorage.removeItem(SCREEN_SCALE_KEY);
+    } catch {
+      // 隐私模式忽略
+    }
+    return 1;
+  }
+  const fromUrl = pick(raw);
+  if (fromUrl != null) {
+    try {
+      window.localStorage.setItem(SCREEN_SCALE_KEY, String(fromUrl));
+    } catch {
+      // 隐私模式忽略
+    }
+    return fromUrl;
+  }
+  let saved: string | null = null;
+  try {
+    saved = window.localStorage.getItem(SCREEN_SCALE_KEY);
+  } catch {
+    // 忽略
+  }
+  return pick(saved) ?? 1;
 }
 
 export default function ScreenPage() {
   const [phase, setPhase] = useState<Phase>('booting');
+  /** 整体缩放（默认 1；`?scale=` 或本机记忆生效） */
+  const [screenScale, setScreenScale] = useState(1);
+  useEffect(() => {
+    setScreenScale(readScreenScale());
+  }, []);
   const [screen, setScreen] = useState<PublicScreen | null>(null);
-  const [cue, setCue] = useState<PublicCue | null>(null);
-  const [announce, setAnnounce] = useState('');
-  const [winners, setWinners] = useState<WinnerShow[]>([]);
-  const [bulletEnabled, setBulletEnabled] = useState(true);
-  /** code 3 清屏信号：每次自增驱动 BulletLayer 清空 */
-  const [clearSignal, setClearSignal] = useState(0);
-  /** 管理台预览静音（postMessage 通知） */
-  const [previewMuted, setPreviewMuted] = useState(false);
-  /** 下传给子树的即时命令 */
-  const [musicCommand, setMusicCommand] = useState<MusicCommand | null>(null);
-  const [photoCommand, setPhotoCommand] = useState<PhotoCommand | null>(null);
-  const [videoCommand, setVideoCommand] = useState<VideoCommand | null>(null);
-  /** 视频是否占屏（code 7 推入 / 收起）；用于照片让位判定 */
-  const [videoActive, setVideoActive] = useState(false);
-  /** 环节背景临时覆盖（code 8 start 设置 / stop 清除）——不落库，仅本地渲染 */
-  const [cueBackground, setCueBackground] = useState<string | null>(null);
+  /** 权威快照（唯一状态源，来自 code 21 或首屏 screen-state） */
+  const [snapshot, setSnapshot] = useState<ScreenSnapshot | null>(null);
+  /** 管理台预览静音（postMessage 通知；初值也可来自 URL —— 见 {@link initialPreviewMuted}） */
+  const [previewMuted, setPreviewMuted] = useState(() => initialPreviewMuted());
 
-  /** 命令序号：同一命令重复到达也能触发子树 effect 重跑 */
-  const seqRef = useRef(0);
-  /** 音乐实时态（子树回报，本页 2s 一次上行） */
+  /** 音乐实时态（子树回报，本页 2s 一次上行供服务端纠偏） */
   const mediaRef = useRef<ScreenLiveMedia | null>(null);
-  /** 视频实时态（子树回报，本页 2s 一次上行） */
+  /** 视频实时态（同上） */
   const videoRef = useRef<ScreenLiveMedia | null>(null);
-  /** 资源缓存预取进度（本页 2s 一次上行；code 15 触发、code 16 清空） */
+  /** 资源缓存预取进度（本页 2s 一次上行） */
   const cacheRef = useRef<ScreenCacheProgress | null>(null);
   /** 照片墙地址列表（ImagesCarousel 回报，供 code 15 预取用） */
   const imageUrlsRef = useRef<string[]>([]);
   /** 当前 phase（供稳定回调读取最新值，避免闭包旧值） */
   const phaseRef = useRef<Phase>('booting');
   phaseRef.current = phase;
-  /** 最新 screen / cue 配置（供 WS 回调读取，避免闭包旧值） */
+  /** 最新 screen 配置（供 WS 回调读取，避免闭包旧值） */
   const screenRef = useRef<PublicScreen | null>(null);
   screenRef.current = screen;
-  const cueRef = useRef<PublicCue | null>(null);
-  cueRef.current = cue;
-  /** 上次已上行的照片下标（去重，避免同张重复上报） */
-  const lastPhotoIndexRef = useRef(-1);
+  /** 最新快照版本号（用于丢弃过期快照） */
+  const revRef = useRef(-1);
 
   const loadConfig = useCallback(async () => {
     const config = await fetchPublicConfig();
     setScreen(config.screen);
-    setCue(config.cue ?? null);
   }, []);
 
-  /** 用服务端运行态覆盖本地（公告 / 名单 / 弹幕开关） */
+  /**
+   * 应用一份权威快照。**只接受更新（rev 更大）的快照**：WS 推送与首屏拉取可能交错到达，
+   * 若让旧快照覆盖新快照，画面会莫名其妙地回退一帧。
+   */
+  const applySnapshot = useCallback((next: ScreenSnapshot | null | undefined) => {
+    if (!next || typeof next.rev !== 'number') return;
+    if (next.rev < revRef.current) return;
+    revRef.current = next.rev;
+    setSnapshot(next);
+  }, []);
+
+  /** 用服务端运行态覆盖本地（公告 / 名单 / 弹幕开关 + 权威快照） */
   const applyScreenState = useCallback(async () => {
     const state = await getScreenState();
     if (!state) return;
-    setAnnounce(state.announce || '');
-    setWinners(parseWinners(state.winners));
-    setBulletEnabled(state.bulletEnabled !== false);
-  }, []);
+    applySnapshot(parseSnapshot(state.snapshot));
+  }, [applySnapshot]);
 
-  // 首屏：拉配置 + 运行态，并据此决定是否叠加密码门
+  // 首屏：拉配置 + 运行态（含权威快照），并据此决定是否叠加密码门
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -151,12 +160,7 @@ export default function ScreenPage() {
       const state = await getScreenState();
       if (!alive) return;
       setScreen(config.screen);
-      setCue(config.cue ?? null);
-      if (state) {
-        setAnnounce(state.announce || '');
-        setWinners(parseWinners(state.winners));
-        setBulletEnabled(state.bulletEnabled !== false);
-      }
+      applySnapshot(parseSnapshot(state?.snapshot));
       const passwordRequired = state ? state.screenPasswordSet : config.screen.passwordRequired;
       let unlocked = false;
       try {
@@ -169,7 +173,7 @@ export default function ScreenPage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [applySnapshot]);
 
   // 预览静音：管理台预览 iframe 的 postMessage（只影响本机预览）
   useEffect(() => {
@@ -180,131 +184,42 @@ export default function ScreenPage() {
       }
     };
     window.addEventListener('message', onMessage);
+    // 握手：告诉父页「我的监听已就绪」，请它把当前静音态重发一次。
+    // 这一步专治「父页在 load 时发的消息早于本页注册监听而丢失」。
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: PREVIEW_MSG_TYPE, hello: true }, '*');
+      }
+    } catch {
+      // 被嵌入方限制时忽略：初值仍由地址上的 pvMuted 兜底
+    }
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // 放行后：订阅实时指令 + 每次连上通道重新拉齐运行态
+  // 放行后：订阅实时指令 + 每次连上通道重新拉齐权威状态
   useEffect(() => {
     if (phase !== 'ready') return undefined;
 
     const offOpen = onOpen(() => {
-      // 首开 / 断线重连：广播覆盖不到运行态，重新拉齐（P3-04、P3-10）
+      // 首开 / 断线重连：广播覆盖不到「已经发生过的状态」，重新拉齐（这正是快照的意义）
       void applyScreenState();
       void loadConfig();
     });
 
     const offMessage = subscribe((message) => {
       switch (message.code) {
+        case WS_CODE.SCREEN_SNAPSHOT: {
+          // 权威状态快照：现场大屏与预览窗收到的都是这一份
+          applySnapshot(parseJson<ScreenSnapshot>(message.data));
+          break;
+        }
         case WS_CODE.UPDATE_IMG:
-          // code 2：模板/动画/填充/音乐/背景/环节配置变更后的重拉，或图片墙有更新
+          // code 2：配置（模板/背景/歌单/音量…）或图片墙有变，重拉配置即可；
+          // 动态状态另有快照，不受影响
           void loadConfig();
           break;
-        case WS_CODE.CLEAR_BULLET:
-          setClearSignal((prev) => prev + 1);
-          break;
-        case WS_CODE.ANNOUNCE:
-          setAnnounce(message.data == null ? '' : String(message.data));
-          break;
-        case WS_CODE.SHOW_WINNERS:
-          setWinners(parseWinners(message.data));
-          break;
-        case WS_CODE.BULLET_SWITCH:
-          setBulletEnabled(String(message.data) === 'true');
-          break;
-        case WS_CODE.MEDIA_SEEK: {
-          // code 10：媒体跳转（只处理 music；video 归走带按钮，忽略）
-          const payload = parseJson<{ type?: string; current?: number }>(message.data);
-          if (payload && payload.type !== 'video') {
-            seqRef.current += 1;
-            setMusicCommand({
-              seq: seqRef.current,
-              type: 'seek',
-              current: Number(payload.current) || 0,
-            });
-          }
-          break;
-        }
-        case WS_CODE.MUSIC_PUSH: {
-          // code 11：推送指定音乐（url 空 = 停止推送、歌单接回）
-          const payload = parseJson<{ url?: string; name?: string }>(message.data);
-          if (payload) {
-            seqRef.current += 1;
-            setMusicCommand({
-              seq: seqRef.current,
-              type: 'push',
-              url: payload.url || '',
-              name: payload.name || '',
-            });
-          }
-          break;
-        }
-        case WS_CODE.MUSIC_CTRL: {
-          // code 12：音乐走带 prev/next/pause/resume/stop
-          const payload = parseJson<{ action?: string }>(message.data);
-          if (payload?.action) {
-            seqRef.current += 1;
-            setMusicCommand({ seq: seqRef.current, type: 'ctrl', action: payload.action });
-          }
-          break;
-        }
-        case WS_CODE.VIDEO: {
-          // code 7：播放 / 停止推送视频（url 空 = 收起视频）
-          const payload = parseJson<{
-            url?: string;
-            mode?: string;
-            name?: string;
-            loop?: boolean;
-            muted?: boolean;
-          }>(message.data);
-          if (payload) {
-            const url = payload.url || '';
-            seqRef.current += 1;
-            setVideoCommand({
-              seq: seqRef.current,
-              type: 'play',
-              url,
-              mode: payload.mode === 'window' ? 'window' : 'full',
-              name: payload.name || '',
-              loop: Boolean(payload.loop),
-              muted: Boolean(payload.muted),
-            });
-            setVideoActive(Boolean(url));
-          }
-          break;
-        }
-        case WS_CODE.VIDEO_CTRL: {
-          // code 13：推送视频走带 prev/next/pause/resume/stop
-          const payload = parseJson<{ action?: string }>(message.data);
-          if (payload?.action) {
-            seqRef.current += 1;
-            setVideoCommand({ seq: seqRef.current, type: 'ctrl', action: payload.action });
-          }
-          break;
-        }
-        case WS_CODE.PHOTO_CTRL: {
-          // code 14：照片墙 pause/resume/jump
-          const payload = parseJson<{ action?: string; index?: number }>(message.data);
-          const action = payload?.action;
-          if (action === 'pause' || action === 'resume' || action === 'jump') {
-            seqRef.current += 1;
-            setPhotoCommand({
-              seq: seqRef.current,
-              action,
-              index: typeof payload?.index === 'number' ? payload.index : undefined,
-            });
-          }
-          break;
-        }
-        case WS_CODE.CUE: {
-          // code 8：环节切换——按 /config/public 的 cue 段展开绑定（音乐 / 公告 / 弹幕 / 背景）
-          const payload = parseJson<CuePayload>(message.data);
-          if (!payload || !payload.action) break;
-          if (payload.action === 'start') applyCueStart(payload.cueId);
-          else if (payload.action === 'stop') applyCueStop(payload.restore);
-          break;
-        }
         case WS_CODE.CACHE_SYNC: {
-          // code 15：预取「现在要用到的资源」（照片墙 / 歌单 / 单曲）——幂等，只补差额
+          // code 15：预取「现在要用到的资源」（幂等，只补差额）
           const urls = collectCacheUrls({
             imageUrls: imageUrlsRef.current,
             screen: screenRef.current,
@@ -314,14 +229,14 @@ export default function ScreenPage() {
           });
           break;
         }
-        case WS_CODE.CACHE_CLEAR: {
-          // code 16：清空本地资源缓存（并清空上报台账）
+        case WS_CODE.CACHE_CLEAR:
           cacheRef.current = null;
           void clearCache();
           break;
-        }
         default:
-          // 未知 code 静默忽略（向后兼容：未来 code 到了一期大屏无感）
+          // 其余（含旧的动作类 code 3/4/5/6/8/10/11/12/13/14）一律忽略：
+          // 状态已由快照承载，重复处理会导致「同一件事做两遍」。
+          // 未知 code 静默忽略是既有兼容红线（未来 code 到达旧大屏不会被打挂）。
           break;
       }
     });
@@ -331,65 +246,21 @@ export default function ScreenPage() {
       offMessage();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, loadConfig, applyScreenState]);
-
-  /** code 8 start：按环节绑定展开（公告 / 弹幕 / 背景 / 音乐） */
-  const applyCueStart = useCallback((cueId: string) => {
-    const item = cueRef.current?.list?.find((c) => c.id === cueId) ?? null;
-    if (!item) return;
-    // 公告 / 弹幕：服务端在 cue/start 时已各自广播 code 4 / code 6，这里兜底再对齐一次（幂等）
-    if (item.announce && item.announce.trim()) setAnnounce(item.announce.trim());
-    if (!item.keepBullet) setBulletEnabled(false);
-    // 背景切换：本地叠加「环节背景」覆盖，结束环节时清除（回落当前生效配置）
-    if (item.background && item.background.trim()) setCueBackground(item.background.trim());
-    // 音乐：有绑定曲目 → 推送切歌（可带 pause/stop 动作）；无曲目但有动作 → 直接控制当前音乐
-    if (item.musicUrl) {
-      seqRef.current += 1;
-      setMusicCommand({
-        seq: seqRef.current,
-        type: 'push',
-        url: item.musicUrl,
-        name: item.musicName || '',
-        action: item.musicAction || '',
-      });
-    } else if (item.musicAction === 'pause' || item.musicAction === 'stop') {
-      seqRef.current += 1;
-      setMusicCommand({ seq: seqRef.current, type: 'ctrl', action: item.musicAction });
-    }
-  }, []);
-
-  /** code 8 stop：按快照回落（背景清除覆盖 / 音乐续播） */
-  const applyCueStop = useCallback(
-    (restore?: { backgroundStyle?: string; musicIntent?: boolean }) => {
-      // 背景：清除环节背景覆盖 → 回落当前生效配置（服务端已在 stop 时把背景写回配置并广播 code 2）
-      setCueBackground(null);
-      // 音乐：切入前若在放，则恢复续播（普通环节由 restore.musicIntent 指示；仪式模式服务端直接广播 code 12，此处幂等）
-      if (restore?.musicIntent) {
-        seqRef.current += 1;
-        setMusicCommand({ seq: seqRef.current, type: 'ctrl', action: 'resume' });
-      }
-    },
-    [],
-  );
-
-  /** 照片墙翻页 → 上行 code 9（管理台当前张高亮 / 三联缩略跟翻）；未放行不上报（R5） */
-  const handlePhotoIndex = useCallback((index: number) => {
-    if (phaseRef.current !== 'ready') return;
-    if (index < 0 || index === lastPhotoIndexRef.current) return;
-    lastPhotoIndexRef.current = index;
-    sendRaw({
-      code: WS_CODE.PROGRESS,
-      msg: '',
-      data: { hash: '', index, fx: '', ts: Date.now() },
-    });
-  }, []);
+  }, [phase, loadConfig, applyScreenState, applySnapshot]);
 
   /** 照片列表就绪 → 记录地址（供 code 15 预取） */
   const handleImages = useCallback((urls: string[]) => {
     imageUrlsRef.current = urls;
   }, []);
 
-  // 上报：每 2s 把子树回报的媒体/缓存态经 WS 上行 code 17（仅放行后）
+  /** 子树发现「这一首/这一段播完了」→ 立刻上报，由服务端决定下一步放什么 */
+  const handleEnded = useCallback((kind: 'music' | 'video') => {
+    if (phaseRef.current !== 'ready') return;
+    sendRaw({ code: WS_CODE.MEDIA_STATE, msg: '', data: { [kind]: { ended: true } } });
+  }, []);
+
+  // 上报：每 2s 把子树回报的媒体/缓存态经 WS 上行 code 17（仅放行后）。
+  // 服务端只拿它做「卡顿纠偏」——权威值仍在服务端。
   useEffect(() => {
     if (phase !== 'ready') return undefined;
     const timer = window.setInterval(() => {
@@ -407,57 +278,110 @@ export default function ScreenPage() {
     return () => window.clearInterval(timer);
   }, [phase]);
 
-  const effectiveBackground = cueBackground ?? screen?.background ?? 'stars';
+  const overlay = snapshot?.overlay;
+  // 背景：环节临时覆盖优先（也在快照里），否则用配置
+  const effectiveBackground = (overlay?.cueStyle || '') || screen?.background || 'stars';
   const bgKind = normalizeBackground(effectiveBackground);
   const bgColor = screen?.backgroundColor || '#000000';
   // 视频占屏期间「照片让位」（videoPhotoYield 开时）
-  const photoYield = videoActive && Boolean(screen?.videoPhotoYield);
+  const videoVisible = Boolean(snapshot?.video.visible);
+  const photoYield = videoVisible && Boolean(screen?.videoPhotoYield);
+  // 「全屏静效」：只在**整屏**视频期间冻住背景粒子 —— 窗口模式画面本来就不满，动了反而显空
+  const bgPaused = videoVisible && snapshot?.video.mode !== 'window' && Boolean(screen?.videoPauseEffect);
 
   return (
     <main
       className={`screen-root screen-bg-${bgKind}`}
-      style={bgKind === 'none' ? { backgroundColor: bgColor } : undefined}
+      style={
+        {
+          // 整体等比缩小：所有层（照片墙 / 视频 / 弹幕 / 公告 / 中奖）一起按它缩放
+          '--screen-scale': screenScale,
+          ...(bgKind === 'none' ? { backgroundColor: bgColor } : null),
+        } as CSSProperties
+      }
     >
-      <BackgroundFx background={effectiveBackground} backgroundColor={bgColor} />
+      <BackgroundFx background={effectiveBackground} backgroundColor={bgColor} paused={bgPaused} />
       <ImagesCarousel
         display={screen}
-        command={photoCommand}
+        photo={snapshot?.photo ?? null}
         yielded={photoYield}
-        onIndexChange={handlePhotoIndex}
         onImagesChange={handleImages}
       />
-      <BulletLayer enabled={bulletEnabled} clearSignal={clearSignal} />
+      <BulletLayer
+        enabled={overlay ? overlay.bulletEnabled : true}
+        clearSignal={overlay ? overlay.clearSeq : 0}
+      />
+      {/* masterMute = 大屏声音总开关（配置 screen.masterMute）。
+          音乐与视频**各自都要**把它接进去 —— 它是全场静音，不是「音乐专用」。
+          musicMute = **只静音背景音乐**（配置 screen.musicMute），只接给音乐 ——
+          它就是音乐控制台那枚独立的喇叭按钮，与总开关是两个东西。
+          判定逻辑统一在 lib/screenAudioGate，组件内不再手写静音来源的 || 链。
+          ⚠️ 将来新增任何会出声的组件（提示音 / 音效等）必须同样接 masterMute。 */}
       <MusicPlayer
-        musicUrl={screen?.musicUrl ?? ''}
-        musicName={screen?.musicName ?? ''}
         musicEnabled={Boolean(screen?.musicEnabled)}
         musicVolume={screen?.musicVolume ?? 60}
-        musicMode={screen?.musicMode ?? 'sequence'}
-        musicPlaylist={screen?.musicPlaylist ?? []}
         masterMute={Boolean(screen?.masterMute)}
+        musicMute={Boolean(screen?.musicMute)}
         previewMuted={previewMuted}
         active={phase === 'ready'}
-        command={musicCommand}
+        snapshot={snapshot?.music ?? null}
         onMediaState={(state) => {
           mediaRef.current = state;
         }}
+        onEnded={() => handleEnded('music')}
       />
       <VideoOverlay
         volume={screen?.videoVolume ?? 80}
         masterMute={Boolean(screen?.masterMute)}
         previewMuted={previewMuted}
         active={phase === 'ready'}
-        command={videoCommand}
+        snapshot={snapshot?.video ?? null}
         onMediaState={(state) => {
           videoRef.current = state;
         }}
+        onEnded={() => handleEnded('video')}
       />
-      <AnnounceBanner announce={announce} position={screen?.announcePosition ?? 'bottom'} />
-      <WinnersOverlay winners={winners} />
-      <ConnectionBadge />
+      <AnnounceBanner
+        announce={overlay?.announce ?? ''}
+        position={screen?.announcePosition ?? 'bottom'}
+      />
+      <WinnersOverlay winners={parseWinners(overlay?.winners ?? '')} />
       {phase === 'locked' ? <PasswordGate onUnlock={() => setPhase('ready')} /> : null}
     </main>
   );
+}
+
+/**
+ * 首屏预览静音初值 —— 管理台预览 iframe 会在地址里带上 `&pvMuted=0|1`。
+ *
+ * <p>为什么不能只靠 `postMessage`：iframe 的 `load` 事件只保证「资源加载完」，
+ * 不保证本页的 `message` 监听器已经注册好——父页在 load 那一下发的消息会丢，
+ * 于是「第一次打开大屏控制，之前设好的静音不生效」。把初值放进 URL 就与消息时序无关了；
+ * 父页另有一次 hello 握手兜底（见下面的 message 监听）。
+ */
+function initialPreviewMuted(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return new URLSearchParams(window.location.search).get('pvMuted') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 解析快照。后端 `GET /config/screen-state` 以**字符串**下发 `snapshot`（避免二次序列化），
+ * WS 则是对象；两种形态都认。解析失败返回 `null`（沿用当前画面，绝不打白大屏）。
+ */
+function parseSnapshot(raw: unknown): ScreenSnapshot | null {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'object') return raw as ScreenSnapshot;
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as ScreenSnapshot) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

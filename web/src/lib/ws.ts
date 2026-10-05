@@ -10,6 +10,7 @@
  */
 
 import { WS_ADMIN_URL, WS_PREVIEW_URL, WS_RECONNECT_DELAY, WS_URL } from './config';
+import { WS_CODE } from '@/types/api';
 import type { WsMessage } from '@/types/api';
 
 export type WsStatus = 'connecting' | 'open' | 'closed';
@@ -17,6 +18,19 @@ export type WsStatus = 'connecting' | 'open' | 'closed';
 type MessageHandler = (message: WsMessage) => void;
 type StatusHandler = (status: WsStatus) => void;
 type OpenHandler = () => void;
+
+/**
+ * 心跳间隔。
+ *
+ * <p>为什么需要：掉线的屏不会发 WebSocket 关闭帧，后端只能靠「多久没听到它说话」判断死活
+ * （见 `SessionManagerUtils` 的活跃窗口）。而「说话」必须是**客户端主动上行**——
+ * 后端自己的广播不算数：否则「一直在给它发消息」就等于「它一直活着」，幽灵永远清不掉。
+ * 大屏的业务上报（code 17）并不总是有内容（没音乐、没视频、没缓存进度就不发），
+ * 所以心跳要独立、无条件地发。
+ *
+ * <p>取值 20 秒：远小于后端 120 秒的活跃窗口，即便后台标签被浏览器节流到分钟级也够用。
+ */
+const HEARTBEAT_MS = 20_000;
 
 /** 一个独立 WS 客户端（连接 + 订阅 + 上行） */
 export interface WsClient {
@@ -45,6 +59,34 @@ export function createWsClient(url: string): WsClient {
   const statusHandlers = new Set<StatusHandler>();
   const openHandlers = new Set<OpenHandler>();
 
+  /** 心跳定时器：只在连上期间跑，断开/销毁时立刻停 */
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopHeartbeat(): void {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  /**
+   * 连上后开始无条件上报心跳（20 秒一次，与业务上报无关）。
+   *
+   * <p>后端据此续期「这块屏还活着」；不发的话，一块静默的屏（比如没配背景音乐）
+   * 会被后端的活跃窗口误判成离线。
+   */
+  function startHeartbeat(): void {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      try {
+        socket.send(JSON.stringify({ code: WS_CODE.PING, msg: 'ping', data: null }));
+      } catch {
+        // 发不出去就交给 onclose 走重连
+      }
+    }, HEARTBEAT_MS);
+  }
+
   function setStatus(next: WsStatus): void {
     status = next;
     statusHandlers.forEach((handler) => handler(next));
@@ -71,6 +113,7 @@ export function createWsClient(url: string): WsClient {
 
     socket.onopen = () => {
       setStatus('open');
+      startHeartbeat();
       // 每次连上（首次打开 / 断线重连）都通知订阅者——
       // 大屏据此重新拉取 /config/screen-state，把广播覆盖不到的运行态补齐（P3-04）
       openHandlers.forEach((handler) => handler());
@@ -95,6 +138,7 @@ export function createWsClient(url: string): WsClient {
     };
 
     socket.onclose = () => {
+      stopHeartbeat();
       setStatus('closed');
       scheduleReconnect();
     };
@@ -138,6 +182,7 @@ export function createWsClient(url: string): WsClient {
     },
     close(): void {
       disposed = true;
+      stopHeartbeat();
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

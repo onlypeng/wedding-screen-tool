@@ -8,6 +8,9 @@ const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8899
 
 const nextConfig = {
   reactStrictMode: true,
+  // 多实例友好：默认 `.next`，可用 NEXT_DIST_DIR 隔离到 `.next-3100` 等。
+  // 项目曾两次因两个 dev 进程共用同一个 `.next` 目录互相踩踏（构建产物/类型缓存打架）。
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   async rewrites() {
     return [
       // 公开配置（含解析期同步加载的 /config/public.js）

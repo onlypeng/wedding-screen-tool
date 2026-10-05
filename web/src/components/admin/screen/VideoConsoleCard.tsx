@@ -6,7 +6,7 @@
  *   - 走带 —— ⏮⏸⏭⏹ → `screenVideoCtrl`（→ code 13）；
  *   - 选片网格 —— 单击选中 / **双击按当前方式播放**（`screenVideo` → code 7）；
  *     每片可「按方式播放」「收起」；
- *   - `＋ 从媒体库导入视频` —— 从视频库多选 → 加入「大屏专用库」（`media/screen-batch`）；
+ *   - `导入视频` —— 从视频库多选 → 加入「大屏专用库」（`media/screen-batch`）；
  *   - 循环 / 静音 / 音量 —— 循环与音量落 `screen.videoLoopMode`/`videoVolume`（→ code 2），
  *     静音是「下次推送的偏置」（落到 code 7 的 `muted`）；
  *   - 「播放选项」入口 —— 打开 {@link VideoCfgModal}（方式 + 5 联动开关）。
@@ -14,9 +14,13 @@
  * 进度/暂停态来自大屏上报（code 17 的 `video` 段），6s 无更新即隐藏。
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getMediaList,
+  mediaRawSrc,
+  screenMediaSeek,
+  screenMusicCtrl,
+  screenPhotoCtrl,
   screenVideo,
   screenVideoCtrl,
   setMediaScreenBatch,
@@ -25,8 +29,67 @@ import type { MediaMetaDto } from '@/types/models';
 import { LIVE_STALE_MS } from './useScreenConsole';
 import MediaPickerModal from './MediaPickerModal';
 import type { MediaPickerResult } from './MediaPickerModal';
+import MediaPreviewModal from './MediaPreviewModal';
+import type { MediaPreviewItem } from './MediaPreviewModal';
 import VideoCfgModal from './VideoCfgModal';
+import { IMPORT_BTN_CLASS, IMPORT_LABEL } from './consoleTypes';
 import type { ConsoleCtx } from './consoleTypes';
+
+/**
+ * 「静音推送」偏好的本地记忆键。
+ *
+ * 它是「下一次推送要不要带声」的偏置，本身不是配置（同一次推送里不同片子可以不同），
+ * 所以不进 `screen` 配置段；但组件一卸载就丢会让「切走 Tab 再回来」的设置不生效，
+ * 因此记忆在本机，重开即恢复上次的选择。
+ */
+const MUTE_PUSH_KEY = 'wedding-admin-video-mute-push';
+
+function readMutePush(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(MUTE_PUSH_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 「最后推送过的那段视频」的本机记忆键。
+ *
+ * 为什么需要：走带 stop 是**收起整层**（`visible=false`），后端 `video-ctrl/resume`
+ * 只把 `playing` 置回 true、不会把整层放回来——所以停止后点 ▶ 服务端说在播、大屏却
+ * 什么都不显示。要「按 ▶ 就播最后那段」，只能由控制台重新推一次（code 7），
+ * 而重推需要 url；这份记忆就是给那一刻用的。
+ *
+ * 记在本机而非配置段：它是「这台管理台的现场便利」，不是全场共享的权威状态。
+ */
+const LAST_VIDEO_KEY = 'wedding-admin-last-video';
+
+interface LastVideo {
+  url: string;
+  name: string;
+}
+
+function readLastVideo(): LastVideo | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_VIDEO_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<LastVideo>;
+    return p && p.url ? { url: p.url, name: p.name || '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastVideo(v: LastVideo): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_VIDEO_KEY, JSON.stringify(v));
+  } catch {
+    // 隐私模式忽略
+  }
+}
 
 interface VideoConsoleCardProps {
   ctx: ConsoleCtx;
@@ -45,14 +108,21 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
   const [videos, setVideos] = useState<MediaMetaDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [mutePush, setMutePush] = useState(false);
+  /** 进度条拖动中的本地值（松手才下发，避免拖动期间刷屏） */
+  const [dragSec, setDragSec] = useState<number | null>(null);
+  const [mutePush, setMutePush] = useState(() => readMutePush());
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cfgOpen, setCfgOpen] = useState(false);
+  const [preview, setPreview] = useState<MediaPreviewItem | null>(null);
+  /** 推视频「之前」背景音乐是否在播 —— 供视频定格 / 收起时判断要不要把音乐填回来 */
+  const musicWasPlayingRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getMediaList('video');
+      // screenOnly=true：这里列的是「大屏视频列表」（手动加进来的那批），不是整个媒体库。
+      // 上传进媒体库的资源默认不在此列，必须手动「导入」——与照片墙、歌单同一套语义。
+      const res = await getMediaList('video', true);
       if (res.code === 200) {
         const list = res.data ?? [];
         setVideos(list);
@@ -82,9 +152,89 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
 
   const empty = videos.length === 0;
 
+  /** 进度条时长（权威快照给的值；未知为 0） */
+  const duration = videoState?.duration && videoState.duration > 0 ? videoState.duration : 0;
+  /**
+   * 停止 / 收起后时长可能回落成 0 —— 但**进度条不能因此消失**（现场要看得见这段片子多长、
+   * 停在哪）。记住最后一次拿到的有效时长，回落时继续用它画刻度。
+   */
+  const lastDurRef = useRef(0);
+  useEffect(() => {
+    if (duration > 0) lastDurRef.current = duration;
+  }, [duration]);
+  const shownDuration = duration > 0 ? duration : lastDurRef.current;
+  /** 播放头：拖动中看本地值，否则看快照插值（**不再依赖某块屏上报**） */
+  const playhead = dragSec ?? videoState?.current ?? 0;
+
+  // 记住「正在放的是哪一段」：本机推的、别的终端推的（只要它还在大屏视频列表里）都记，
+  // 供停止后点 ▶ 重播。
+  useEffect(() => {
+    const name = videoState?.name;
+    if (!name) return;
+    const v = videos.find((x) => (x.name || x.filename) === name);
+    if (v) writeLastVideo({ url: v.url, name });
+  }, [videoState?.name, videos]);
+
+  /** 进度条跳转：松手 / 键盘结束时才下发，避免拖动期间刷屏 */
+  const commitSeek = useCallback(async () => {
+    if (dragSec == null) return;
+    const target = dragSec;
+    setDragSec(null);
+    try {
+      await run('videoSeek', async () => {
+        const res = await screenMediaSeek('video', target);
+        if (res.code !== 200) showToast(res.msg || '跳转失败', 'error');
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '跳转失败，请重试', 'error');
+    }
+  }, [dragSec, run, showToast]);
+
+  /**
+   * 照片墙让位 / 填回（只停「轮播节拍」，画面仍停在当前张）。
+   *
+   * 为什么得在管理台补：后端 `ScreenService` **完全没消费** `videoPhotoYield` /
+   * `videoPhotoPauseRestore`（这两个字段只存在于配置 DTO），大屏端也只做了「视觉隐藏」
+   * （`photo-yield` 类 = opacity 0），**轮播节拍照旧在推进** —— 视频播完照片已经翻走好几张了。
+   * 这里显式发 `photo-ctrl`，服务端 `onPhotoCtrl` 会停节拍，恢复时还会把停留时长顺延。
+   */
+  const photoYield = useCallback(async (pause: boolean) => {
+    try {
+      await screenPhotoCtrl(pause ? 'pause' : 'resume');
+    } catch {
+      // 让位失败不阻断视频本身，静默
+    }
+  }, []);
+
+  /** 视频定格（暂停）→ 按配置把音乐 / 照片墙填回来 */
+  const restoreOnPause = useCallback(async () => {
+    if (screenCfg?.videoPauseRestore && musicWasPlayingRef.current) {
+      try {
+        await screenMusicCtrl('resume');
+      } catch {
+        // 静默
+      }
+    }
+    if (screenCfg?.videoPhotoPauseRestore) await photoYield(false);
+  }, [screenCfg?.videoPauseRestore, screenCfg?.videoPhotoPauseRestore, photoYield]);
+
+  /** 视频起播 / 继续播 → 按配置让音乐 / 照片墙再次让位 */
+  const yieldOnResume = useCallback(async () => {
+    if (screenCfg?.videoAutoPause) {
+      try {
+        await screenMusicCtrl('pause');
+      } catch {
+        // 静默
+      }
+    }
+    if (screenCfg?.videoPhotoYield) await photoYield(true);
+  }, [screenCfg?.videoAutoPause, screenCfg?.videoPhotoYield, photoYield]);
+
   /** 按当前「方式」播放某片（单击选中，双击调它） */
   const play = useCallback(
     async (v: MediaMetaDto) => {
+      // 记下「推视频之前音乐在不在播」：视频定格 / 收起时要按它决定填不填回
+      musicWasPlayingRef.current = Boolean(live?.music?.playing);
       try {
         await run(`video:play:${v.id}`, async () => {
           const res = await screenVideo({
@@ -95,27 +245,51 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
             muted: mutePush,
             pauseMusic: screenCfg?.videoAutoPause ?? true,
           });
-          if (res.code !== 200) showToast(res.msg || '推送失败', 'error');
-          else showToast(res.msg || `已按「${modeLabel}」播放`);
+          if (res.code !== 200) {
+            showToast(res.msg || '推送失败', 'error');
+            return;
+          }
+          // 本机推的：立刻记下来（不等快照回流），停止后点 ▶ 就重播它
+          writeLastVideo({ url: v.url, name: v.name || v.filename });
+          // 音乐让位后端已做（videoAutoPause）；照片墙让位后端没做 → 这里补
+          void yieldOnResume();
+          showToast(res.msg || `已按「${modeLabel}」播放`);
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : '推送失败，请重试', 'error');
       }
     },
-    [run, videoMode, loopOn, mutePush, screenCfg?.videoAutoPause, modeLabel, showToast],
+    [run, live?.music?.playing, videoMode, loopOn, mutePush, screenCfg?.videoAutoPause, modeLabel, showToast, yieldOnResume],
   );
 
-  const stop = useCallback(async () => {
-    try {
-      await run('video:stop', async () => {
-        const res = await screenVideo({ url: '', mode: videoMode });
-        if (res.code !== 200) showToast(res.msg || '收起失败', 'error');
-        else showToast(res.msg || '已收起视频');
-      });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '收起失败，请重试', 'error');
-    }
-  }, [run, videoMode, showToast]);
+  /** 👁 本机预览：只是操作者自己看一眼，不下发任何指令、不影响大屏 */
+  const openPreview = useCallback((v: MediaMetaDto) => {
+    setPreview({
+      kind: 'video',
+      title: v.name || v.filename,
+      src: mediaRawSrc(v.url, v.id),
+    });
+  }, []);
+
+  /** 🗑 移出大屏视频列表：只取消「大屏专用库」标记，媒体库里的资源原样保留 */
+  const removeFromScreen = useCallback(
+    async (v: MediaMetaDto) => {
+      try {
+        await run(`remove:${v.id}`, async () => {
+          const res = await setMediaScreenBatch([v.id], false);
+          if (res.code !== 200) {
+            showToast(res.msg || '移出失败', 'error');
+            return;
+          }
+          showToast(`已将「${v.name || v.filename}」移出大屏视频列表（媒体库仍保留）`);
+          await load();
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '移出失败，请重试', 'error');
+      }
+    },
+    [run, showToast, load],
+  );
 
   const ctrl = useCallback(
     async (action: 'prev' | 'next' | 'pause' | 'resume' | 'stop') => {
@@ -132,6 +306,74 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
     [run, showToast],
   );
 
+  /**
+   * 停止态（整层已收起）点 ▶ —— **重播最后那段**。
+   *
+   * 后端 `video-ctrl?action=resume` 只把 `playing` 置回 true、不恢复 `visible`，
+   * 所以停止后必须走一次真正的推送（code 7）画面才会回来。
+   */
+  const replayLast = useCallback(async () => {
+    const last = readLastVideo();
+    if (last?.url) {
+      try {
+        await run('video:replay', async () => {
+          const res = await screenVideo({
+            url: last.url,
+            mode: videoMode,
+            name: last.name,
+            loop: loopOn,
+            muted: mutePush,
+            pauseMusic: screenCfg?.videoAutoPause ?? true,
+          });
+          if (res.code !== 200) showToast(res.msg || '播放失败', 'error');
+          else showToast(res.msg || `已重播「${last.name || '上一段视频'}」`);
+        });
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '播放失败，请重试', 'error');
+        return;
+      }
+    }
+    if (selected) {
+      await play(selected);
+      return;
+    }
+    showToast('还没有播放过的视频 · 先在下方选一段', 'error');
+  }, [run, videoMode, loopOn, mutePush, screenCfg?.videoAutoPause, selected, play, showToast]);
+
+  /** ▶ / ⏸ 合一键：播放中→暂停；暂停→续播；**已停止→重播最后那段** */
+  const onPlayToggle = useCallback(() => {
+    if (!videoState) {
+      if (selected) void play(selected);
+      else showToast('先在下方选一段视频', 'error');
+      return;
+    }
+    if (videoState.playing) {
+      // 定格：按配置把音乐 / 照片墙填回来（后端 pause 只停视频画面）
+      void (async () => {
+        await ctrl('pause');
+        await restoreOnPause();
+      })();
+      return;
+    }
+    if (videoState.stopped) {
+      void replayLast();
+      return;
+    }
+    void (async () => {
+      await ctrl('resume');
+      await yieldOnResume();
+    })();
+  }, [videoState, selected, play, ctrl, replayLast, showToast, restoreOnPause, yieldOnResume]);
+
+  /** ⏹ 收起整层：后端 stop 只收视频层，音乐 / 照片墙要按配置填回 */
+  const onStop = useCallback(() => {
+    void (async () => {
+      await ctrl('stop');
+      await restoreOnPause();
+    })();
+  }, [ctrl, restoreOnPause]);
+
   const toggleLoop = useCallback(async () => {
     try {
       await applyPatch({ videoLoopMode: loopOn ? 'one' : 'loop' }, true);
@@ -147,6 +389,19 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
     },
     [applyPatch],
   );
+
+  /** 切换「静音推送 / 带声推送」：只改本机偏置 + 落记忆，不下发配置 */
+  const toggleMutePush = useCallback(() => {
+    setMutePush((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MUTE_PUSH_KEY, next ? '1' : '0');
+      } catch {
+        // 隐私模式忽略
+      }
+      return next;
+    });
+  }, []);
 
   const onPicked = useCallback(
     async (result: MediaPickerResult) => {
@@ -189,22 +444,43 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
           type="button"
           onClick={() => setPickerOpen(true)}
           disabled={busy === 'video:import'}
-          className="rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+          className={IMPORT_BTN_CLASS}
         >
-          ＋ 从媒体库导入视频
+          {IMPORT_LABEL.video}
         </button>
       </div>
 
       {/* 正在播放 */}
       <div className="rounded-md bg-gray-50 px-3 py-2">
         <div className="truncate text-xs text-gray-500" data-testid="video-now">
-          {videoState?.name ? `播放中 · ${videoState.name}` : selected ? `待播放 · ${selected.name || selected.filename}` : '暂无视频'}
+          {videoState?.name
+            ? `${videoState.playing ? '播放中' : videoState.stopped ? '已停止' : '已暂停'} · ${videoState.name}`
+            : selected
+              ? `待播放 · ${selected.name || selected.filename}`
+              : '暂无视频'}
         </div>
-        {videoState && videoState.duration > 0 ? (
-          <div className="mt-1 flex justify-between text-[10px] text-gray-400">
-            <span>{fmt(videoState.current)}</span>
-            <span>{fmt(videoState.duration)}</span>
-          </div>
+        {/* 停止后照样画进度条（时长用「最后一次有效值」兜底）—— 现场要看得见停在哪 */}
+        {shownDuration > 0 ? (
+          <>
+            <input
+              type="range"
+              min={0}
+              max={Math.floor(shownDuration)}
+              step={1}
+              value={Math.min(Math.floor(playhead), Math.floor(shownDuration))}
+              data-testid="video-progress"
+              aria-label="播放进度"
+              onChange={(e) => setDragSec(Number(e.target.value))}
+              onPointerUp={() => void commitSeek()}
+              onKeyUp={() => void commitSeek()}
+              disabled={busy === 'videoSeek'}
+              className="mt-1 w-full"
+            />
+            <div className="flex justify-between text-[10px] text-gray-400">
+              <span>{fmt(playhead)}</span>
+              <span>{fmt(shownDuration)}</span>
+            </div>
+          </>
         ) : (
           <p className="mt-1 text-[11px] text-gray-400">切到「{modeLabel}」· 双击选片即可播放</p>
         )}
@@ -223,9 +499,10 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
         </button>
         <button
           type="button"
-          disabled={empty || busy === 'video:pause' || busy === 'video:resume'}
-          onClick={() => void ctrl(videoState?.playing ? 'pause' : 'resume')}
-          title={videoState?.playing ? '暂停' : '继续'}
+          disabled={empty || busy === 'video:pause' || busy === 'video:resume' || busy === 'video:replay'}
+          onClick={() => void onPlayToggle()}
+          title={videoState?.playing ? '暂停' : videoState?.stopped ? '重播最后一段' : '继续'}
+          data-testid="video-play-toggle"
           className="rounded-md border border-gray-300 px-2.5 py-1 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-40"
         >
           {videoState?.playing ? '⏸' : '▶'}
@@ -242,7 +519,7 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
         <button
           type="button"
           disabled={busy === 'video:stop'}
-          onClick={() => void ctrl('stop')}
+          onClick={onStop}
           title="停止"
           className="rounded-md border border-gray-300 px-2.5 py-1 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-40"
         >
@@ -263,107 +540,145 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
         >
           {loopOn ? '🔁 循环' : '➡️ 不循环'}
         </button>
+
+        {/* 音量：喇叭图标就是「静音推送 / 带声推送」开关，滑杆紧跟循环按钮右侧 ——
+            不再独占一行（与音乐控制台保持一致）。 */}
         <button
           type="button"
-          onClick={() => setMutePush((v) => !v)}
-          title="推送时是否静音（不打断背景音乐总开关）"
+          onClick={toggleMutePush}
+          title={mutePush ? '推送时静音 · 点击改为带声推送' : '推送时带声 · 点击改为静音推送'}
+          aria-label={mutePush ? '改为带声推送' : '改为静音推送'}
+          aria-pressed={mutePush}
+          data-testid="video-mute-btn"
           className={
-            'rounded-md border px-2.5 py-1 text-xs transition-colors ' +
+            'shrink-0 rounded-md border px-1.5 py-0.5 text-sm leading-none transition-colors ' +
             (mutePush
-              ? 'border-gray-300 bg-gray-100 text-gray-600'
+              ? 'border-gray-300 bg-gray-100 text-gray-500'
               : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50')
           }
         >
-          {mutePush ? '🔇 静音推送' : '🔊 带声推送'}
+          {mutePush ? '🔇' : '🔊'}
         </button>
-      </div>
-
-      {/* 音量 */}
-      <label className="flex items-center gap-2">
-        <span className="w-8 shrink-0 text-xs text-gray-400">音量</span>
         <input
           type="range"
           min={0}
           max={100}
           value={screenCfg?.videoVolume ?? 80}
           onChange={(e) => changeVolume(Number(e.target.value))}
-          className="w-full"
+          aria-label="音量"
+          data-testid="video-volume"
+          className="w-24"
         />
         <span className="w-8 shrink-0 text-right text-xs text-gray-500">{screenCfg?.videoVolume ?? 80}</span>
-      </label>
+      </div>
 
-      {/* 选片网格：单击选中 / 双击播放 */}
+      {/* 选片网格：单击选中 / 双击播放；每项 ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出大屏视频列表 */}
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-gray-400">视频库（{videos.length}）· 单击选中，双击按「{modeLabel}」播放</span>
+        <span className="text-xs text-gray-400">
+          大屏视频列表（{videos.length}）· 双击按「{modeLabel}」播放
+        </span>
         {empty ? (
           <p className="rounded-md bg-gray-50 px-3 py-2 text-[11px] text-gray-400">
-            {loading ? '加载中…' : '视频库为空 · 点右上「＋ 从媒体库导入视频」'}
+            {loading ? '加载中…' : '大屏视频列表为空 · 点右上「导入视频」'}
           </p>
         ) : (
           <div
             className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto"
+            // 同图片控制台：列是 1fr，`aspect-video` 的高度无法在行定尺时从宽度换算，
+            // 行只能按格子内容算高 → 多段视频时格子会上下重叠。显式给 max-content 定尺。
+            style={{ gridAutoRows: 'max-content' }}
             data-testid="video-grid"
           >
             {videos.map((v) => {
               const on = v.id === selectedId;
-              const playing = videoState?.name === (v.name || v.filename);
+              // 停止（整层收起）后角标要撤掉 —— 快照里还留着片名，光看名字会误判成在播
+              const playing = Boolean(videoState?.playing) && videoState?.name === (v.name || v.filename);
               return (
-                <button
+                <div
                   key={v.id}
-                  type="button"
-                  onClick={() => setSelectedId(v.id)}
-                  onDoubleClick={() => void play(v)}
-                  disabled={busy === `video:play:${v.id}`}
-                  title={`${v.name || v.filename} · 双击按「${modeLabel}」播放`}
+                  className={
+                    'relative aspect-video overflow-hidden rounded-md border-2 transition-colors ' +
+                    (on ? 'border-rose-500' : 'border-transparent bg-gray-100')
+                  }
                   data-video-item={v.id}
                   data-selected={on ? 'true' : 'false'}
-                  className={
-                    'relative flex aspect-video flex-col items-center justify-center gap-1 overflow-hidden rounded-md border-2 px-1 text-center transition-colors disabled:opacity-50 ' +
-                    (on ? 'border-rose-500 bg-rose-50' : 'border-transparent bg-gray-100 hover:border-gray-300')
-                  }
                 >
-                  <span className="text-lg" aria-hidden="true">
-                    🎬
-                  </span>
-                  <span className="w-full truncate text-[10px] text-gray-600">{v.name || v.filename}</span>
+                  {/* 单击选中 / 双击按当前方式播放：整格都是热区 */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedId(v.id)}
+                    onDoubleClick={() => void play(v)}
+                    disabled={busy === `video:play:${v.id}`}
+                    title={`${v.name || v.filename} · 双击按「${modeLabel}」播放`}
+                    aria-label={`选择 ${v.name || v.filename}`}
+                    className="absolute inset-0 block w-full disabled:opacity-50"
+                  >
+                    {/* 首帧：让 <video> 定位到 0.1s 取画。preload=metadata 只取文件头，
+                        /media/raw 支持 Range，因此不会把整段视频拖进列表 */}
+                    <VideoThumb src={`${mediaRawSrc(v.url, v.id)}#t=0.1`} alt={v.name || v.filename} />
+                  </button>
                   {playing ? (
-                    <span className="absolute left-1 top-1 rounded bg-emerald-600 px-1 text-[9px] text-white">播放中</span>
-                  ) : v.screenEnabled ? (
-                    <span className="absolute left-1 top-1 rounded bg-rose-600 px-1 text-[9px] text-white">大屏库</span>
+                    <span className="pointer-events-none absolute left-1 top-1 rounded bg-emerald-600 px-1 text-[9px] text-white">
+                      播放中
+                    </span>
                   ) : null}
-                </button>
+                  {/* 底部：片名（点透给上面的选片按钮）+ 三个操作按钮 */}
+                  <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-black/45 px-1 py-1">
+                    <span className="pointer-events-none min-w-0 flex-1 truncate text-[10px] text-white">
+                      {v.name || v.filename}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void play(v)}
+                      disabled={busy === `video:play:${v.id}`}
+                      title="在大屏播放这一段"
+                      aria-label="在大屏播放"
+                      className="shrink-0 rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-white disabled:opacity-60"
+                    >
+                      ▶
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPreview(v)}
+                      title="本机预览（与大屏无关）"
+                      aria-label="预览"
+                      className="shrink-0 rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-white"
+                    >
+                      👁
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void removeFromScreen(v)}
+                      disabled={busy === `remove:${v.id}`}
+                      title="从大屏视频列表移出（不会删除媒体库里的资源）"
+                      aria-label="移出大屏视频列表"
+                      className="shrink-0 rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-red-600 transition-colors hover:bg-white disabled:opacity-60"
+                    >
+                      🗑
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>
         )}
       </div>
 
-      {/* 选中片操作 */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled={!selected || busy === `video:play:${selected?.id}`}
-          onClick={() => selected && void play(selected)}
-          className="rounded-md bg-rose-600 px-2.5 py-1 text-xs text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-        >
-          ▶ 按「{modeLabel}」播放
-        </button>
-        <button
-          type="button"
-          disabled={busy === 'video:stop'}
-          onClick={() => void stop()}
-          className="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-        >
-          ⏹ 收起视频
-        </button>
-        <span className="ml-auto text-[10px] text-gray-300">
-          控制器 {status?.lifecycle || 'ACTIVE'} · 大屏 {status?.online ?? 0} 台在线
-        </span>
-      </div>
+      <p className="text-right text-[10px] text-gray-300">
+        控制器 {status?.lifecycle || 'ACTIVE'} · 大屏 {status?.online ?? 0} 台在线
+      </p>
 
       {pickerOpen ? (
-        <MediaPickerModal kind="video" onClose={() => setPickerOpen(false)} onConfirm={(r) => void onPicked(r)} />
+        <MediaPickerModal
+          kind="video"
+          // 「已在大屏视频列表」角标由本卡提供（媒体库不再承载大屏状态）
+          onScreenIds={videos.map((v) => v.id)}
+          onClose={() => setPickerOpen(false)}
+          onConfirm={(r) => void onPicked(r)}
+        />
       ) : null}
+
+      {preview ? <MediaPreviewModal item={preview} onClose={() => setPreview(null)} /> : null}
 
       {cfgOpen ? (
         <VideoCfgModal
@@ -374,5 +689,48 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * 选片格子的缩略图 —— **画面就是视频自己的首帧**。
+ *
+ * <p>以前这里是一个 🎬 emoji：操作者在一堆片子里只能靠文件名认人，选错片段就得上台重放。
+ * 现在直接渲染一个 `<video>` 并把播放头定位到 0.1 秒（URL 里的 `#t=0.1`），浏览器画出那一帧
+ * 就把它显示出来；`preload="metadata"` 只取文件头，配合后端 `/media/raw` 的 Range 支持，
+ * 列表里不会把整段视频拖下来。
+ *
+ * <p>兜底：首帧还没画出来（或解码失败）时先显示 🎬 占位，画出来了再淡入——
+ * 绝不给一个空白格子，也绝不因为加载慢就让列表「闪一下都是图标」。
+ */
+function VideoThumb({ src, alt }: { src: string; alt: string }) {
+  const [ready, setReady] = useState(false);
+  return (
+    <span className="absolute inset-0 block">
+      <span
+        className={
+          'absolute inset-0 flex items-center justify-center text-lg transition-opacity ' +
+          (ready ? 'opacity-0' : 'opacity-100')
+        }
+        aria-hidden="true"
+      >
+        🎬
+      </span>
+      <video
+        src={src}
+        preload="metadata"
+        muted
+        playsInline
+        aria-label={alt}
+        // 首帧可用即可显示；少数浏览器要等 seek 完成才出画，两条都收
+        onLoadedData={() => setReady(true)}
+        onSeeked={() => setReady(true)}
+        onError={() => setReady(false)}
+        className={
+          'absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ' +
+          (ready ? 'opacity-100' : 'opacity-0')
+        }
+      />
+    </span>
   );
 }

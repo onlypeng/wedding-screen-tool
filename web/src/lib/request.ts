@@ -2,7 +2,7 @@
 
 import { API_BASE_URL } from './config';
 import type { ResEntity } from '@/types/api';
-import type { H5Config, ImageItem } from '@/types/models';
+import type { H5Config, ImageItem, ImageMetaItem } from '@/types/models';
 
 const USER_TOKEN_KEY = 'wedding_user_token';
 const ADMIN_TOKEN_KEY = 'wedding_admin_token';
@@ -239,8 +239,16 @@ export async function requestBlob(
 
 /** 业务接口便捷方法 */
 export const api = {
-  /** GET /image/list —— 大屏照片轮播数据源 */
+  /** GET /image/list —— 大屏照片轮播数据源（含 Base64 整图，仅作旧服务端兜底） */
   getImageList: () => request<ImageItem[]>('/image/list'),
+  /**
+   * GET /image/screen-list —— 大屏照片墙**元信息**列表（不含 Base64）。
+   *
+   * `/image/list` 会把每张图的 `file_data` 整包带出来（现场 25 张照片实测 62 MB JSON），
+   * 新开一块屏要先把这 62 MB 下载完再 JSON 解析完才能出第一张图——这就是「大屏同步很慢」。
+   * 元信息列表只有几 KB，图片走可缓存的 `/image/raw/{id}` 直链，新屏秒级对齐。
+   */
+  getScreenImageList: () => request<ImageMetaItem[]>('/image/screen-list'),
   /** GET /wxconfig/getH5Config?url —— 微信签名与分享四要素 */
   getH5Config: (url: string) =>
     request<H5Config>('/wxconfig/getH5Config', { params: { url }, token: null }),

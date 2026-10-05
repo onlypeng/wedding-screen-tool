@@ -7,8 +7,11 @@
  *   - 进度条 —— 点/拖跳转 → `screenMediaSeek('music', 秒)`（→ code 10）；进度来自大屏上报
  *     （code 17），**6s 无更新即隐藏**（§6.2）；
  *   - 循环四态 —— 单曲/顺序/随机/单次 轮换 → `patchScreenCfg({musicMode})`（→ code 2）；
- *   - 静音 + 音量 —— 静音改 `masterMute`；音量滑杆 **300ms 防抖**下发（拖动合并成一次）；
- *   - 歌单 —— 读 `screen.musicPlaylist`；「导入到歌单」从曲库多选追加；每首可「推送」（code 11）。
+ *   - 音量 —— 滑杆 **300ms 防抖**下发（拖动合并成一次）；
+ *   - **音乐静音** —— 本卡自己的喇叭按钮，下发 `screen.musicMute`（→ code 2）。
+ *     **只静音背景音乐**，视频照常出声；与预览卡上的「大屏声音」总开关是**两个东西**
+ *     （那个一关，音乐 + 视频 + 任何音源全都没声）。
+ *   - 歌单 —— 读 `screen.musicPlaylist`；「导入歌曲」从曲库多选追加；每首可「推送」（code 11）。
  *
  * 边界（§6.3）：空歌单且无单曲 `musicUrl` → 进度条隐藏、走带禁用。
  */
@@ -24,8 +27,11 @@ import {
 import type { ScreenMusicAction } from '@/lib/adminApi';
 import type { PublicTrack } from '@/types/models';
 import { LIVE_STALE_MS } from './useScreenConsole';
+import { IMPORT_BTN_CLASS, IMPORT_LABEL } from './consoleTypes';
 import MediaPickerModal from './MediaPickerModal';
 import type { MediaPickerResult } from './MediaPickerModal';
+import MediaPreviewModal from './MediaPreviewModal';
+import type { MediaPreviewItem } from './MediaPreviewModal';
 import type { ConsoleCtx } from './consoleTypes';
 
 /** 循环四态（顺序与参考实现一致：单击依次切换） */
@@ -37,8 +43,35 @@ const MODE_LABEL: Record<string, string> = {
   once: '➡️ 单次播放',
 };
 
-/** 管理台侧静音偏好的记忆键（供操作者下次回来对齐） */
-const MUSIC_MUTED_KEY = 'wedding-admin-music-muted';
+/**
+ * 「最后播放过的那首」的本机记忆键。
+ *
+ * 后端 `music-ctrl?action=resume` 在停止态（stopped）下会从头重播**当前曲目**——
+ * 曲目还在时这就够了。但曲目没了（歌单被清空又导回、控制台刚打开还没上报过）时
+ * 点 ▶ 会「发了令却没声音」，这时由控制台直接把最后那首推上去（code 11）。
+ */
+const LAST_MUSIC_KEY = 'wedding-admin-last-music';
+
+function readLastMusic(): { url: string; name: string } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_MUSIC_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as { url?: string; name?: string };
+    return p && p.url ? { url: p.url, name: p.name || '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastMusic(t: { url: string; name: string }): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_MUSIC_KEY, JSON.stringify(t));
+  } catch {
+    // 隐私模式忽略
+  }
+}
 
 function fmt(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00';
@@ -52,11 +85,11 @@ interface MusicConsoleCardProps {
 }
 
 export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
-  const { status, live, liveAt, screenCfg, busy, run, applyPatch, showToast } = ctx;
+  const { status, live, liveAt, screenCfg, musicPushed, busy, run, applyPatch, showToast } = ctx;
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [dragSec, setDragSec] = useState<number | null>(null);
-  const [pushed, setPushed] = useState<string | null>(null);
+  const [preview, setPreview] = useState<MediaPreviewItem | null>(null);
 
   const playlist = useMemo<PublicTrack[]>(() => {
     const list = screenCfg?.musicPlaylist ?? [];
@@ -73,18 +106,25 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
   const liveFresh = liveAt > 0 && Date.now() - liveAt <= LIVE_STALE_MS;
   const music = liveFresh ? live?.music ?? null : null;
   const duration = music?.duration && music.duration > 0 ? music.duration : 0;
+  /**
+   * 停止后时长可能回落成 0 —— 但**进度条不能因此消失**。
+   * 记住最后一次拿到的有效时长，回落时继续用它画刻度。
+   */
+  const lastDurRef = useRef(0);
+  useEffect(() => {
+    if (duration > 0) lastDurRef.current = duration;
+  }, [duration]);
+  const shownDuration = duration > 0 ? duration : lastDurRef.current;
   const playhead = dragSec ?? music?.current ?? 0;
 
-  // 静音偏好：本地记忆 + 配置为事实源
-  const masterMute = Boolean(screenCfg?.masterMute);
+  // 记住「正在放的是哪一首」：本机推的、别的终端推的（只要它还在歌单里）都记，
+  // 供「曲目丢了以后点 ▶」兜底重推。
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(MUSIC_MUTED_KEY);
-      if (raw === null) window.localStorage.setItem(MUSIC_MUTED_KEY, masterMute ? '1' : '0');
-    } catch {
-      // 隐私模式忽略
-    }
-  }, [masterMute]);
+    const name = music?.name;
+    if (!name) return;
+    const t = playlist.find((x) => x.name === name);
+    if (t) writeLastMusic({ url: t.url, name });
+  }, [music?.name, playlist]);
 
   // ---------------------------------------------------------------- 走带
   const ctrl = useCallback(
@@ -134,22 +174,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     }
   }, [screenCfg?.musicMode, applyPatch, showToast]);
 
-  // ---------------------------------------------------------------- 静音 / 音量
-  const toggleMute = useCallback(async () => {
-    try {
-      const next = !masterMute;
-      await applyPatch({ masterMute: next }, true);
-      try {
-        window.localStorage.setItem(MUSIC_MUTED_KEY, next ? '1' : '0');
-      } catch {
-        // ignore
-      }
-      showToast(next ? '大屏音乐已静默' : '大屏音乐已恢复出声');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '操作失败，请重试', 'error');
-    }
-  }, [masterMute, applyPatch, showToast]);
-
+  // ---------------------------------------------------------------- 音量
   const changeVolume = useCallback(
     (value: number) => {
       // 300ms 防抖：拖动期间只更新本地，停下后合并成一次下发
@@ -158,17 +183,41 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     [applyPatch],
   );
 
+  // ---------------------------------------------------------------- 音乐静音
+  /**
+   * 只静音**背景音乐**（`screen.musicMute`），视频照常出声。
+   *
+   * <p>与预览卡上的「大屏声音」总开关（`masterMute`）是**两个东西**：
+   * 总开关一关，音乐 + 视频 + 任何音源全没声；这个只掐音乐。
+   * 现场场景：要放一段带声的视频、又不想让背景音乐叠在上面时用它。
+   *
+   * <p>两者都只改 `muted`、**不打断播放**（保留 currentTime）—— 所以
+   * 静音再恢复时音乐是接着放的，不是从头再来。
+   */
+  const musicMuted = Boolean(screenCfg?.musicMute);
+  const toggleMusicMute = useCallback(async () => {
+    const next = !musicMuted;
+    try {
+      await applyPatch({ musicMute: next }, true);
+      showToast(next ? '背景音乐已静音（视频不受影响）' : '背景音乐已恢复出声');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '操作失败，请重试', 'error');
+    }
+  }, [musicMuted, applyPatch, showToast]);
+
   // ---------------------------------------------------------------- 歌单
   const pushTrack = useCallback(
     async (track: PublicTrack) => {
       try {
         await run(`push:${track.id}`, async () => {
           const res = await screenMusicPush(track.url, track.name);
-          if (res.code !== 200) showToast(res.msg || '推送失败', 'error');
-          else {
-            setPushed(track.url);
-            showToast(res.msg || `已推送「${track.name || '音乐'}」`);
+          if (res.code !== 200) {
+            showToast(res.msg || '推送失败', 'error');
+            return;
           }
+          // 本机推的：立刻记下来（不等快照回流）
+          writeLastMusic({ url: track.url, name: track.name });
+          showToast(res.msg || `已在大屏播放「${track.name || '音乐'}」`);
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : '推送失败，请重试', 'error');
@@ -177,20 +226,61 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     [run, showToast],
   );
 
+  /**
+   * ▶ / ⏸ 合一键：
+   *   - 播放中 → 暂停；
+   *   - 暂停 / **停止** → 继续（停止态后端会把 position 归零后重播当前曲目，不用重推）；
+   *   - 连曲目都没有（歌单刚导回、控制台刚打开还没上报过） → 把最后那首推上去。
+   */
+  const onPlayToggle = useCallback(() => {
+    if (music) {
+      void ctrl(music.playing ? 'pause' : 'resume');
+      return;
+    }
+    const last = readLastMusic();
+    const target = (last && playlist.find((t) => t.url === last.url)) || playlist[0];
+    if (!target) {
+      showToast('歌单为空，请先导入音乐', 'error');
+      return;
+    }
+    void pushTrack(target);
+  }, [music, playlist, ctrl, pushTrack, showToast]);
+
   const stopPush = useCallback(async () => {
     try {
       await run('stopPush', async () => {
         const res = await screenMusicPush('', '');
         if (res.code !== 200) showToast(res.msg || '停止推送失败', 'error');
-        else {
-          setPushed(null);
-          showToast(res.msg || '已停止推送，歌单继续');
-        }
+        else showToast(res.msg || '已停止推送，歌单继续');
       });
     } catch (err) {
       showToast(err instanceof Error ? err.message : '停止推送失败，请重试', 'error');
     }
   }, [run, showToast]);
+
+  /** 🗑 从歌单移除：只改歌单（配置），媒体库里的曲目原样保留 */
+  const removeFromPlaylist = useCallback(
+    async (track: PublicTrack) => {
+      const next = playlist.filter((t) => !(t.id === track.id && t.url === track.url));
+      try {
+        await run(`remove:${track.id}`, async () => {
+          await applyPatch({ musicPlaylist: next }, true);
+          showToast(`已从歌单移除「${track.name || '音乐'}」（媒体库仍保留）`);
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '移除失败，请重试', 'error');
+      }
+    },
+    [playlist, applyPatch, run, showToast],
+  );
+
+  const openPreview = useCallback((track: PublicTrack) => {
+    setPreview({
+      kind: 'audio',
+      title: track.name || '音乐',
+      src: mediaRawSrc(track.url, track.id),
+    });
+  }, []);
 
   const onPicked = useCallback(
     async (result: MediaPickerResult) => {
@@ -225,26 +315,28 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
         <button
           type="button"
           onClick={() => setPickerOpen(true)}
-          className="rounded-md border border-gray-300 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100"
+          className={IMPORT_BTN_CLASS}
         >
-          导入到歌单
+          {IMPORT_LABEL.audio}
         </button>
       </div>
 
       {/* 正在播放 */}
       <div className="rounded-md bg-gray-50 px-3 py-2">
         <div className="truncate text-xs text-gray-500" data-testid="music-now">
-          {pushed ? '推送中 · ' : ''}
-          {music?.name || pushed || (hasSource ? playlist[0]?.name || '待播放' : '暂无音乐')}
+          {musicPushed ? '推送中 · ' : ''}
+          {music && !music.playing ? (music.stopped ? '已停止 · ' : '已暂停 · ') : ''}
+          {music?.name || (hasSource ? playlist[0]?.name || '待播放' : '暂无音乐')}
         </div>
-        {duration > 0 ? (
+        {/* 停止后照样画进度条（时长用「最后一次有效值」兜底）—— 现场要看得见停在哪 */}
+        {shownDuration > 0 ? (
           <>
             <input
               type="range"
               min={0}
-              max={Math.floor(duration)}
+              max={Math.floor(shownDuration)}
               step={1}
-              value={Math.min(Math.floor(playhead), Math.floor(duration))}
+              value={Math.min(Math.floor(playhead), Math.floor(shownDuration))}
               data-testid="music-progress"
               onChange={(e) => setDragSec(Number(e.target.value))}
               onPointerUp={() => void commitSeek()}
@@ -254,7 +346,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
             />
             <div className="flex justify-between text-[10px] text-gray-400">
               <span>{fmt(playhead)}</span>
-              <span>{fmt(duration)}</span>
+              <span>{fmt(shownDuration)}</span>
             </div>
           </>
         ) : (
@@ -276,8 +368,9 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
         <button
           type="button"
           disabled={!hasSource || busy === 'music:pause' || busy === 'music:resume'}
-          onClick={() => void ctrl(music?.playing ? 'pause' : 'resume')}
-          title={music?.playing ? '暂停' : '继续'}
+          onClick={() => void onPlayToggle()}
+          title={music?.playing ? '暂停' : music?.stopped ? '重播当前曲目' : '继续'}
+          data-testid="music-play-toggle"
           className="rounded-md border border-gray-300 px-2.5 py-1 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-40"
         >
           {music?.playing ? '⏸' : '▶'}
@@ -311,40 +404,49 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
           {modeLabel}
         </button>
 
+        {/* 音乐静音喇叭 —— **只静音背景音乐**，视频照常出声。
+            它与预览卡上的「大屏声音」总开关是两个东西：总开关管全场
+            （音乐 + 视频 + 任何音源），这枚只管背景音乐。 */}
         <button
           type="button"
-          onClick={() => void toggleMute()}
-          title="大屏音乐总开关：静默 / 出声"
+          onClick={() => void toggleMusicMute()}
+          title={
+            musicMuted
+              ? '背景音乐已静音（视频不受影响）· 点击恢复'
+              : '只静音背景音乐（视频照常出声）—— 与预览卡的「大屏声音」总开关不同'
+          }
+          aria-pressed={musicMuted}
+          aria-label={musicMuted ? '背景音乐已静音' : '背景音乐正常'}
+          data-testid="music-mute-btn"
           className={
-            'rounded-md border px-2.5 py-1 text-xs transition-colors ' +
-            (masterMute
-              ? 'border-gray-300 bg-gray-100 text-gray-600'
-              : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50')
+            'rounded-md border px-2.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ' +
+            (musicMuted
+              ? 'border-rose-300 bg-rose-50 text-rose-600 hover:bg-rose-100'
+              : 'border-gray-300 text-gray-600 hover:bg-gray-100')
           }
         >
-          {masterMute ? '🔇 已静默' : '🔊 出声'}
+          {musicMuted ? '🔇' : '🔊'}
         </button>
-      </div>
 
-      {/* 音量 */}
-      <label className="flex items-center gap-2">
-        <span className="w-8 shrink-0 text-xs text-gray-400">音量</span>
+        {/* 音量滑杆 */}
         <input
           type="range"
           min={0}
           max={100}
           value={screenCfg?.musicVolume ?? 60}
           onChange={(e) => changeVolume(Number(e.target.value))}
-          className="w-full"
+          aria-label="音量"
+          data-testid="music-volume"
+          className="w-24"
         />
         <span className="w-8 shrink-0 text-right text-xs text-gray-500">{screenCfg?.musicVolume ?? 60}</span>
-      </label>
+      </div>
 
       {/* 歌单 */}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between">
-          <span className="text-xs text-gray-400">歌单（{playlist.length}）</span>
-          {pushed ? (
+          <span className="text-xs text-gray-400">歌单（{playlist.length}）· ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出歌单</span>
+          {musicPushed ? (
             <button
               type="button"
               onClick={() => void stopPush()}
@@ -357,7 +459,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
         </div>
         {playlist.length === 0 ? (
           <p className="rounded-md bg-gray-50 px-3 py-2 text-[11px] text-gray-400">
-            歌单为空 · 点右上「导入到歌单」从曲库添加
+            歌单为空 · 点右上「导入歌曲」从曲库添加
           </p>
         ) : (
           <ul className="max-h-32 overflow-y-auto rounded-md border border-gray-100">
@@ -366,19 +468,42 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
                 key={`${t.id}-${t.url}`}
                 className={
                   'flex items-center gap-2 px-2 py-1 text-xs ' +
-                  (pushed === t.url ? 'bg-rose-50' : 'hover:bg-gray-50')
+                  (musicPushed && music?.name === t.name ? 'bg-rose-50' : 'hover:bg-gray-50')
                 }
               >
                 <span className="w-4 shrink-0 text-gray-400">{i + 1}</span>
                 <span className="truncate text-gray-700">{t.name || mediaRawSrc(t.url, t.id)}</span>
-                <button
-                  type="button"
-                  onClick={() => void pushTrack(t)}
-                  disabled={busy === `push:${t.id}`}
-                  className="ml-auto shrink-0 rounded border border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-                >
-                  推送
-                </button>
+                <span className="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void pushTrack(t)}
+                    disabled={busy === `push:${t.id}`}
+                    title="在大屏播放这一首"
+                    aria-label="在大屏播放"
+                    className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60"
+                  >
+                    ▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openPreview(t)}
+                    title="本机预览（与大屏无关）"
+                    aria-label="预览"
+                    className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-gray-100"
+                  >
+                    👁
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void removeFromPlaylist(t)}
+                    disabled={busy === `remove:${t.id}`}
+                    title="从歌单移除（不会删除媒体库里的曲目）"
+                    aria-label="移出歌单"
+                    className="rounded border border-red-200 px-1.5 py-0.5 text-[11px] leading-none text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60"
+                  >
+                    🗑
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -390,8 +515,16 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
       </p>
 
       {pickerOpen ? (
-        <MediaPickerModal kind="audio" onClose={() => setPickerOpen(false)} onConfirm={(r) => void onPicked(r)} />
+        <MediaPickerModal
+          kind="audio"
+          // 「已在歌单」角标由本卡提供（媒体库不再承载大屏状态）
+          onScreenIds={playlist.map((t) => t.id)}
+          onClose={() => setPickerOpen(false)}
+          onConfirm={(r) => void onPicked(r)}
+        />
       ) : null}
+
+      {preview ? <MediaPreviewModal item={preview} onClose={() => setPreview(null)} /> : null}
     </div>
   );
 }

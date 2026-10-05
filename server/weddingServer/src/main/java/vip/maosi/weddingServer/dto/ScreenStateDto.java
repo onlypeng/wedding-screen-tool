@@ -54,10 +54,19 @@ public class ScreenStateDto {
     private String backgroundColor;
     /** 背景音乐播放模式 single/sequence/random/once（**已归一**，loop/order 读取时归一为 sequence） */
     private String musicMode;
-    /** 大屏音乐/视频总开关（来自生效配置；只改 muted/volume，不重载媒体） */
+    /** 大屏声音总开关（来自生效配置；全场静音 —— 音乐/视频/任何音源，只改 muted，不重载媒体） */
     private boolean masterMute;
     /** 背景歌单（来自生效配置；大屏重连后据此续播，空则按单曲 musicUrl 兜底） */
     private List<PublicConfigDto.Screen.Track> musicPlaylist = new ArrayList<>();
-    /** 切换动画时长（毫秒，来自生效配置；大屏端夹取 200–5000） */
+    /** 切换动画时长（毫秒，来自生效配置；大屏端夹取 0–2000，0 = 直接切换） */
     private int transitionMs;
+    /**
+     * <b>权威大屏状态快照</b>（JSON 字符串，与 WS code 21 的 data 完全同形状）。
+     *
+     * <p>上面那些是「配置/运行态」的散字段，本字段才是「大屏服务」持有的
+     * <b>权威动态状态</b>（当前第几张照片、音乐播到哪、视频在不在播、环节与覆盖层）。
+     * 大屏进页 / 断线重连 / 被手动刷新后拉一次它，即可把画面完全对齐到现场应有的样子——
+     * 这正是「瞬时指令不再丢失」的保证。
+     */
+    private String snapshot;
 }

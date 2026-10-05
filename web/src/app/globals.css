@@ -863,17 +863,37 @@ body {
    大屏 /screen
    ============================================================ */
 .screen-root {
+  /* 设计单位：1% 的「16:9 等效宽度」。1920x1080 时为 19.2px（= 设计基准），
+     4K 时 38.4px、1366x768 时 13.65px —— 所有覆盖层字号/尺寸都以它为基准，
+     于是大屏在任意分辨率下都等比缩放（预览窗同理，它的视口就是 iframe 大小）。
+     取 min 是为了在比 16:9 更宽的屏上按高度收敛，避免字号被宽度顶得过大。 */
+  --u: min(1vw, 1.7778vh);
   position: fixed;
   inset: 0;
   overflow: hidden;
   background-color: #000;
   color: #fff;
+  /* 整体等比缩小：现场投影尺寸差异太大，光靠字号 clamp 压不住。
+     --screen-scale 由 /screen 页写入（URL ?scale=0.85 或本机记忆），默认 1 = 原样。
+     所有层（照片墙 / 视频 / 弹幕 / 公告 / 中奖）一起按它缩放，居中、四周补黑边。 */
+  transform: scale(var(--screen-scale, 1));
+  transform-origin: center center;
+}
+
+/* 缩小后四周会露出页面底色 —— 现场投影不能有白边 */
+html:has(.screen-root),
+body:has(.screen-root) {
+  background-color: #000;
 }
 
 .stars-canvas {
   position: fixed;
   inset: 0;
   z-index: 0;
+  /* 深空底色交给 CSS（canvas 只画星与银河，`clearRect` 露出的就是它）。
+     原来是一块纯黑 —— 星星像贴在黑纸上；换成「顶部偏蓝、四角压暗」的渐变后
+     立刻有了空气感与纵深，也更贴合「夜空」而不是「黑板」。 */
+  background: radial-gradient(124% 84% at 50% 0%, #101a3a 0%, #070c1c 46%, #03050e 100%);
 }
 
 /* ---- 背景样式 6 种（docs/08 §4.1 / §6.1，SC1-FE-2；docs/10 §3.2 FX-SC-2）----
@@ -899,16 +919,131 @@ body {
 }
 
 .bgfx {
+  /* 细颗粒（SVG feTurbulence 去饱和 → 灰度噪点），内联 data-URI、零依赖零请求。
+     深色大屏最容易「一块死平 + 出色带」，撒一层 7% 的颗粒立刻有胶片空气感。 */
+  --bgfx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='.07'/%3E%3C/svg%3E");
   position: fixed;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  /* 氛围底：顶部一层同色系柔光晕 + 细颗粒。
+     原来每套样式就是一块「死平的深色」—— 这是「单调难看」的主因；
+     成熟做法都是「深色渐变 + 极细颗粒」，有空气感、也不会出色带。 */
+  background-image:
+    radial-gradient(130% 92% at 50% 0%, var(--bgfx-tint, rgba(255, 255, 255, 0.06)) 0%, rgba(0, 0, 0, 0) 60%),
+    var(--bgfx-grain);
+  background-repeat: no-repeat, repeat;
+  background-size: 100% 100%, 160px 160px;
 }
 
-/* 纯色底兜底（nobody 分支，见 BackgroundFx） */
+/* 纯色底兜底（nobody 分支，见 BackgroundFx）—— 用户选了纯色就不要掺颗粒 */
 .bgfx-none {
   background-color: #000;
+  background-image: none;
+}
+
+/* 「全屏静效」：整屏视频期间冻住背景粒子（画面已经很满，再飘会抢视线）。
+   用 animation-play-state 而不是 display:none —— 后者会让粒子位置重置，恢复时整片重新起飘。 */
+.bgfx-paused .bgfx-s,
+.bgfx-paused .bgfx-p {
+  animation-play-state: paused;
+}
+
+/* 各样式的氛围色：与粒子同色系，只提亮、不打乱配色 */
+.bgfx-hearts    { --bgfx-tint: rgba(236, 72, 110, 0.2); }
+.bgfx-petals    { --bgfx-tint: rgba(255, 165, 200, 0.18); }
+.bgfx-bokeh     { --bgfx-tint: rgba(255, 208, 140, 0.2); }
+.bgfx-snow      { --bgfx-tint: rgba(150, 200, 255, 0.18); }
+.bgfx-aurora    { --bgfx-tint: rgba(110, 240, 220, 0.16); }
+.bgfx-fireflies { --bgfx-tint: rgba(255, 226, 140, 0.16); }
+.bgfx-confetti  { --bgfx-tint: rgba(150, 170, 255, 0.2); }
+.bgfx-bubbles   { --bgfx-tint: rgba(130, 205, 255, 0.18); }
+
+/* 景深（散景）：按序号把 1/3 的粒子推到「远景」—— 模糊 + 压暗。
+   原来所有粒子大小 / 清晰度 / 亮度完全同质，这是「单调」的另一个来源；
+   成熟做法一定做景深。用 nth-child 做**确定性**分层，粒子表一行都不用改。
+   只模糊这一层：模糊半径大但粒子本身只有几像素，栅格化面积很小、开销可控。
+
+   ⚠️ 花瓣（petals）**排除**：它的辨识度全在「水滴形轮廓 + 中脉」这些细节上，
+   本身只有 8~28px，再叠 3.6px 模糊就糊成一颗圆点（实测改完花瓣样式后
+   远景层看起来就是「白点」，形状全丢）。花瓣的景深改由「透明度 + 尺寸」表达，
+   不靠模糊 —— 见下方 petals 专属规则。 */
+.bgfx-p:nth-child(3n) {
+  filter: blur(3.6px) opacity(0.62);
+}
+/* 花瓣走「不模糊」的景深：把上面那条的 filter 收回去。
+   同特异性、后写者胜 —— 这里显式覆盖，而不是把上面的选择器写复杂
+   （`:not(.bgfx-petals .bgfx-p)` 这种带后代组合器的 :not 在老浏览器不合法，
+   写出来会**整条规则作废**，连远景层一起丢，且不报错）。 */
+.bgfx-petals .bgfx-p:nth-child(3n) {
+  filter: none;
+  opacity: 0.42;
+}
+
+/*
+  「近景」层（从上往下第二轮：hearts/petals/bokeh/fireflies/confetti/bubbles，
+  星星与飘雪按用户要求本轮不动）。
+
+  上面那条只造出了「远景」，剩下 2/3 的粒子还是一模一样 —— 画面仍有二分之一的粒子
+  在同一个平面上。这里再分出 1/5 作近景：**更亮 + 带同色柔光**，让它从背景里「浮」出来。
+
+  两层都用 `nth-child` 做**确定性**分层，粒子表一行都不用改。
+  近景额外排除了 3n（`:not(:nth-child(3n))`），两层**不会重合** —— 否则一个粒子会同时被
+  「推远又拉近」，且不依赖两条规则的书写顺序（顺序一改，静默换层，很难查）。
+  提亮用 filter 而不动 transform：transform 被主运动动画占着，改了会把粒子钉死在原地。
+*/
+.bgfx-hearts .bgfx-p:nth-child(5n):not(:nth-child(3n)),
+.bgfx-petals .bgfx-p:nth-child(5n):not(:nth-child(3n)),
+.bgfx-bokeh .bgfx-p:nth-child(5n):not(:nth-child(3n)),
+.bgfx-fireflies .bgfx-p:nth-child(5n):not(:nth-child(3n)),
+.bgfx-confetti .bgfx-p:nth-child(5n):not(:nth-child(3n)),
+.bgfx-bubbles .bgfx-p:nth-child(5n):not(:nth-child(3n)) {
+  filter: brightness(1.3) saturate(1.08);
+}
+
+/* 文字型用 text-shadow 提亮（box-shadow 在文字外围是方的，很脏） */
+.bgfx-hearts .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s {
+  text-shadow: 0 0 18px rgba(255, 120, 160, 0.8);
+}
+/* 花瓣的近景提亮改走 box-shadow：
+   ★ 花瓣已不是文字形状（改成纯 CSS 画的形状），`text-shadow` 对它**完全无效** ——
+   留着会是一条永远不生效的死规则（静默失效最坑：改了半天没反应也查不出原因）。
+   形状型用同色外发光，与下面几何型同一口径。 */
+.bgfx-petals .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s {
+  box-shadow: 0 0 14px 1px var(--bgfx-glow, rgba(255, 194, 212, 0.7)),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.5);
+}
+
+/* 几何型用同色柔光（颜色由 JS 逐粒子写进 --bgfx-glow）；气泡要连同它原有的内高光一起写，
+   直接覆盖会把玻璃球的高光弄丢。 */
+.bgfx-bokeh .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s,
+.bgfx-fireflies .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s,
+.bgfx-confetti .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s,
+.bgfx-bubbles .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s {
+  box-shadow: 0 0 12px 1px var(--bgfx-glow, rgba(255, 255, 255, 0.45));
+}
+.bgfx-bubbles .bgfx-p:nth-child(5n):not(:nth-child(3n)) .bgfx-s {
+  box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.25),
+    0 0 14px 1px var(--bgfx-glow, rgba(255, 255, 255, 0.4));
+}
+
+/* 暗角：把视线收进画面中心，画面从「平铺」变成「有纵深」。
+   ::after 是最后绘制的，会连粒子一起压住 —— 正是想要的。
+
+   ★ 参数为什么从 `76% 60% / 0.58` 放宽到 `104% 92% / 0.34`：
+   旧值下「清晰区」是一个只有屏宽 76%、屏高 60% 的椭圆 —— 16:9 屏上
+   四角与上下两条边全在 0.4~0.58 的压暗里。现场反馈「背景动效四周总是暗」：
+   极光的光帘、粒子的近景层都从边缘进入，一进画面就被压掉一半，
+   看着就是「中间一小块有东西、四周一片黑」——**数量上也被压得比中心少**。
+   放宽后清晰区覆盖到 ~104%×92%（四角只留一圈薄压边），最大压暗降到 0.34：
+   纵深还在（边缘仍比中心暗），但特效在整屏都看得见了。 */
+.bgfx::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 104% 92% at 50% 48%, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.34) 100%);
 }
 
 /* 粒子分层：.bgfx-p = 主运动层（上浮/下落/悬浮）；.bgfx-s = 纹理层（摇摆/自转/呼吸/闪烁） */
@@ -937,8 +1072,53 @@ body {
 .bgfx-hearts .bgfx-s {
   text-shadow: 0 0 12px rgba(255, 120, 160, 0.5);
 }
+
+/* ---- 樱花花瓣：纯 CSS 画真实花瓣，**不再用 emoji 🌸** ----
+   ★ 为什么要改：原来 `glyph: '🌸'` 交给字体渲染色 emoji。体检（shot-fx.mjs）里
+   petals 的「彩色像素占比」只有 **0.6%**（其它样式 2%~78%）—— 也就是说屏幕上
+   几乎没有彩色，emoji 在这些环境里被渲染成了**近似灰白的贴图**，而且它自带
+   五瓣小花的外形，缩小到 8~20px 就是一颗颗「贴纸」，完全不是花瓣。
+   用户反馈「樱花变成真实花瓣样式」正是指这个。
+
+   现在改成 CSS 画的**单枚花瓣**：水滴形轮廓（一端收窄成花柄、一端圆润），
+   靠 `border-radius` 的不对称四角做出「一枚花瓣」而不是「一个圆点」：
+     · 上（圆润端）两角给大圆角；下（花柄端）两角给小圆角 —— 水滴感；
+     · 再叠一层径向渐变做「根部深、边缘透」的透光感；
+     · `::after` 画一道浅色中脉，让单枚花瓣也有细节（远看是花，近看有纹）。
+   尺寸仍由外层 `.bgfx-p` 的 width/height 决定（沿用原 size 区间 8~20px），
+   动画（旋转 + 摇曳 + 下落）一个参数都没动。 */
 .bgfx-petals .bgfx-s {
-  text-shadow: 0 0 10px rgba(255, 180, 210, 0.45);
+  position: relative;
+  display: block;
+  overflow: visible;
+  /* 花瓣基础色：由外层 --bgfx-glow 给（沿用色板，不再走字体颜色）。
+     色彩配比：**本色占主导**（46% 位置），白色高光只在顶端一小片 ——
+     上一版白色高光从 0% 铺到 46%，整枚花瓣看起来是白的
+     （体检「彩色像素占比」只有 4%）。现在白高光收窄到 22% 以内。 */
+  background:
+    radial-gradient(ellipse 58% 54% at 50% 40%,
+      rgba(255, 255, 255, 0.85) 0%,
+      var(--bgfx-glow, #ffc2d4) 26%,
+      var(--bgfx-glow, #ffc2d4) 62%,
+      rgba(150, 60, 90, 0.75) 100%);
+  /* 水滴形：上面两角大圆角（圆润花瓣头），下面两角小圆角（收成花柄） */
+  border-radius: 58% 58% 24% 24% / 76% 76% 30% 30%;
+  /* 极细的浅色描边，让花瓣在深色背景上有「边缘」，不是一团糊光 */
+  box-shadow: 0 0 7px var(--bgfx-glow, rgba(255, 194, 212, 0.7)),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.5);
+}
+/* 中脉：从花柄端往花瓣头拉一条浅色细线，单枚花瓣也有细节 */
+.bgfx-petals .bgfx-s::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  width: 8%;
+  height: 52%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.6));
+  opacity: 0.55;
 }
 
 /* 几何形状（光斑 / 飘雪） */
@@ -957,21 +1137,38 @@ body {
 @keyframes bgfxRise {
   0% {
     transform: translate3d(0, 112vh, 0);
+    opacity: 0;
+  }
+  14% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  86% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
   }
   100% {
     transform: translate3d(var(--bgfx-drift, 0), -14vh, 0);
+    opacity: 0;
   }
 }
 
 @keyframes bgfxFall {
   0% {
     transform: translate3d(0, -14vh, 0);
+    opacity: 0;
+  }
+  14% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  86% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
   }
   100% {
     transform: translate3d(var(--bgfx-drift, 0), 116vh, 0);
+    opacity: 0;
   }
 }
 
+/* 悬浮预设（bokeh / 萤火虫）不进出屏幕，不需要边缘包络 —— 透明度仍由逐粒子静态值决定 */
 @keyframes bgfxHover {
   0%,
   100% {
@@ -982,7 +1179,6 @@ body {
   }
 }
 
-/* 纹理：wobble 左右摇曳（hearts/snow） */
 @keyframes bgfxWobble {
   0%,
   100% {
@@ -1030,10 +1226,507 @@ body {
   }
 }
 
+/* ============================================================
+   二期新增背景：萤火虫 / 彩带 / 气泡 / 极光
+   ============================================================ */
+
+/* 萤火虫：屏内缓慢游走（多段折线近似随机游走），不出屏、不需要进出包络 */
+@keyframes bgfxFloat {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(var(--bgfx-drift, 4vw), -9vh, 0);
+  }
+  40% {
+    transform: translate3d(calc(var(--bgfx-drift, 4vw) * -0.6), -3vh, 0);
+  }
+  60% {
+    transform: translate3d(calc(var(--bgfx-drift, 4vw) * 1.4), -15vh, 0);
+  }
+  80% {
+    transform: translate3d(calc(var(--bgfx-drift, 4vw) * -1.1), -6vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* 彩带：一边翻面一边下落（3D 翻转 + 水平漂移） */
+@keyframes bgfxFallSpin {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate3d(1, 0.6, 0.3, 0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  90% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  100% {
+    transform: translate3d(var(--bgfx-drift, 0), 116vh, 0) rotate3d(1, 0.6, 0.3, 1080deg);
+    opacity: 0;
+  }
+}
+
+/* 气泡：一边上浮一边左右摆（像有水阻） */
+@keyframes bgfxRiseSway {
+  0% {
+    transform: translate3d(0, 112vh, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  25% {
+    transform: translate3d(var(--bgfx-drift, 0), 76vh, 0);
+  }
+  50% {
+    transform: translate3d(calc(var(--bgfx-drift, 0) * -1), 46vh, 0);
+  }
+  75% {
+    transform: translate3d(var(--bgfx-drift, 0), 18vh, 0);
+  }
+  88% {
+    opacity: calc(var(--bgfx-o, 1) * 1);
+  }
+  100% {
+    transform: translate3d(calc(var(--bgfx-drift, 0) * -0.5), -12vh, 0);
+    opacity: 0;
+  }
+}
+
+/* 萤火虫发光：明暗呼吸 + 轻微胀缩（--bgfx-glow 是粒子自身颜色） */
+@keyframes bgfxGlow {
+  0%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.68);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+/* 气泡：轻微椭圆变形 */
+@keyframes bgfxSquish {
+  0%,
+  100% {
+    transform: scaleX(1) scaleY(1);
+  }
+  50% {
+    transform: scaleX(0.86) scaleY(1.12);
+  }
+}
+
+/* 萤火虫：小亮点 + 外发光 */
+.bgfx-fireflies .bgfx-s {
+  border-radius: 50%;
+  box-shadow: 0 0 12px 3px var(--bgfx-glow, #fff);
+}
+
+/* 彩带：细长矩形纸屑。
+   ⚠️ 以前这里只搭了个「壳」却**没给颜色**：JS 侧只对 `circle` 下发背景色
+   （BackgroundFx 里 `preset.shape === 'circle' ? p.color : undefined`），
+   ribbon / glass 两张皮指望 CSS 上妆 —— glass（气泡）确实在下面铺了渐变，ribbon 漏了，
+   于是 60 根彩带全是**透明矩形**：选了「彩带纷飞」，现场只看得到一块底色。
+   像素体检也对得上：confetti 的分区峰值差只有 24.8（其余特效 42~165）。
+   颜色由 JS 逐粒子写进 `--bgfx-glow`，这里直接取。 */
+.bgfx-confetti .bgfx-s {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  /* 斜向高光：翻转下落时会一闪一闪，像真纸屑反光 */
+  background-image: linear-gradient(
+    168deg,
+    var(--bgfx-glow, #ff6b8f) 0%,
+    rgba(255, 255, 255, 0.92) 44%,
+    var(--bgfx-glow, #ff6b8f) 100%
+  );
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.22);
+  will-change: transform, opacity;
+}
+
+/* 气泡：空心玻璃球（高光偏左上，像有光源） */
+.bgfx-bubbles .bgfx-s {
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: radial-gradient(
+    circle at 32% 28%,
+    rgba(255, 255, 255, 0.55),
+    rgba(255, 255, 255, 0.06) 62%
+  );
+  box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.25);
+}
+
+/* ---- 极光：光雾 + 纵向光帘 ----
+   ★★ 性能：这里曾经是**整站最慢的一处**。实测（probe-bg-perf.mjs，1920×1080，
+   2.5 秒采样）从 **7 帧 / p50 431ms / 掉帧 85.7%** 一路查到底。
+
+   **根因不是「模糊半径太大」，而是「`filter: blur()` 挂在了动画元素的祖先上」。**
+   逐部件归因（把候选逐个关掉再量 p50）给出的结论非常干脆：
+
+     | 配置                          | p50      |
+     |-------------------------------|----------|
+     | 原样                          | 274ms    |
+     | 去掉 `mix-blend-mode`         | 261ms    | ← blend 几乎免费
+     | 停掉 6 个动画（blur 照旧保留）| 16.8ms   |
+     | **去掉 `filter: blur`（动画照跑）** | **17.9ms** | ← 决定性
+     | blur 半径 4px                 | 241ms    |
+     | blur 半径 34px                | 283ms    | ← 半径几乎无关
+
+   也就是说：**只要 `filter: blur()` 存在（哪怕只有 4px），就 ~240ms/帧；
+   完全去掉就是 ~18ms/帧。** 这是「有没有模糊」这个开关，不是「糊多大」。
+   原因：模糊元素的**子树里只要有任何动画在跑**，浏览器就必须每帧重跑一次
+   整屏模糊通道 —— 所以「外层静止背 blur、内层动画」的拆法是**无效的**
+   （内层一动，外层的模糊输入就变了），实测反而 1831ms/帧。
+
+   **最终改法：极光上不出现任何 `filter`。** 柔光改用渐变自带的软边：
+     · 光雾的柔边 = `::before` 上的**多段径向渐变**（中心保持本色，分段落衰减到透明）；
+     · 光帘的柔边 = `repeating-linear-gradient` 的**多段停靠点**（亮带两侧各留缓坡）。
+   视觉实测几乎一致（均值亮度 53.2 → 42~56、彩度持平、分区层次持平），
+   但 p50 从 274ms 掉到 17.9ms，与 petals / confetti 同档。
+
+   `mix-blend-mode: screen` 保留：它只值 ~13ms，却是「叠加发光而不是覆盖」的关键，
+   少了它整块就会变成不透明的色板、把照片糊住。
+
+   结构仍是「外层静态、内层动」（两个光帘 `.aurora-veil1/2 > i`、光雾 `.aurora-blob::before`），
+   动画只改 `transform` / `opacity`。但**别再把 blur 加回来**，那会立刻回到 274ms。 */
+.bgfx-aurora {
+  background-color: #04060f;
+}
+
+/*
+  极光原来还有「看不见」的问题 —— 同样是量出来的：
+
+  体检（`shot-fx.mjs`）里 aurora 的「分区峰值差」只有 36.9，**是 7 种样式里最低的**
+  （其它都在 92~185）。均值亮度 35.5 其实最高 —— 也就是说它**不是暗，是「平」**：
+  一整屏均匀的糊雾，没有任何结构。用户看到的「看不见」= 看不出是极光，
+  只剩一团说不清色调的灰，还会把照片糊住。
+
+  1. **条纹被自己的模糊糊没了**：光帘用 `repeating-linear-gradient` 画竖条，
+     亮带只有 ~1.2vw 宽，却套了 `blur(26px)`（第二层 `blur(38px)`）——
+     **模糊半径 > 亮带宽度**，竖条直接被抹平成均匀雾。极光的辨识特征恰恰是「帘」，
+     糊掉之后就什么都不是了。
+     现在：亮带加宽到 ~4vw，柔边改用渐变缓坡（无模糊，见上面的性能说明）。
+
+  2. **整体压得太暗**：4 团光雾 alpha 之前被压到 0.19~0.28（为了不糊住照片），
+     配上全局暗角，实际肉眼几乎看不出颜色。
+     现在回调到 0.30~0.44，同时把光雾尺寸从 62~88vw 收敛到 52~76vw 并更靠四角 ——
+     让「中间留白给照片、光集中在四角与边缘」。
+
+  3. 光帘的 `mix-blend-mode: screen` 保留：它是「叠加发光」而不是「覆盖」，
+     这也是它不会挡住照片的原因。
+*/
+.aurora-veil1 {
+  position: absolute;
+  inset: -14% -6%;
+  pointer-events: none;
+  /* ★★ 这里**没有** `filter: blur()` —— 是量出来的结论，不是审美取舍：
+     只要 blur 挂在一个「子树里有动画在跑」的元素上，浏览器就**每帧重跑一次
+     全屏模糊通道**。实测（1920×1080，软件光栅）：
+       有 blur（哪怕只有 4px）→ p50 ≈ 240~275ms/帧，2.5s 只画 8 帧；
+       完全没有 blur（哪怕动画照旧在跑）→ p50 ≈ 17ms/帧。
+     半径几乎不影响结果 —— 是「有没有模糊」这个开关，不是「糊多大」。
+     所以柔光改用**径向/线性渐变自带的软边**做（见内层 `<i>` 的多段渐变），
+     视觉几乎一致，但不再有任何 filter。
+
+     ★ 这里也**没有** `mix-blend-mode`。在 blur 被拿掉之后它是剩下的大头：
+     实测 blend 开着 p50 36.4ms、关掉 16.6ms。而视觉上**几乎无差**
+     （底色是近黑的 #04060f，普通 alpha 叠加本就接近加法，screen 在此没有可见增益，
+     实测关掉后彩度还略高：彩色像素 72.4% → 75.1%）。
+     所以两层光帘与 4 团光雾都不再加 blend —— 它们靠「半透明色 + 渐变软边」直接叠出来。 */
+  opacity: 0.55;
+  overflow: hidden;
+}
+/* 第一层光帘的内层：渐变铺在这里，动画只改 `transform`。
+   ⚠️ 千万不要改回 `filter: blur(...)`：那会让整屏模糊每帧重跑（原因见上）。
+   柔和的「帘」由多段渐变停靠点做出来 —— 亮带的**两侧**各留一段缓坡，
+   等价于原来的模糊过渡，但对渲染器来说只是一次渐变的静态绘制。 */
+.aurora-veil1 > i {
+  position: absolute;
+  display: block;
+  /* 比容器大一圈：给平移动画留余量，移动时不露出容器边。 */
+  inset: -22% -16%;
+  background: repeating-linear-gradient(
+    96deg,
+    rgba(120, 255, 220, 0) 0 1.6vw,
+    rgba(120, 255, 220, 0.16) 4.6vw,
+    rgba(120, 255, 220, 0.34) 7.2vw,
+    rgba(150, 200, 255, 0.24) 8.6vw,
+    rgba(120, 255, 220, 0.1) 10vw,
+    rgba(120, 255, 220, 0) 13.4vw 15vw
+  );
+  animation: auroraVeil 34s ease-in-out infinite;
+  will-change: transform;
+}
+
+/*
+  第二层帘：角度反过来一点点、周期错开 —— 两层不同周期的条纹叠在一起才会「流动」，
+  单层重复条纹只会整体平移，看着像一块印了纹路的布。
+
+  ⚠️ 为什么不当 `::after`：`.bgfx::after` 已经是全局暗角如果这里再定义
+  `.bgfx-aurora::after`，同一个元素上的两条 `::after` 规则 specificity 相同、按书写顺序后者胜出，
+  暗角就被这条光帘顶掉了 —— 暗角是把视线收进画面中心的那层，丢不得。所以挂成真节点。
+*/
+.aurora-veil2 {
+  position: absolute;
+  inset: -14% -6%;
+  pointer-events: none;
+  /* 与 veil1 同法：**不带 filter、也不带 blend**（原因见 `.aurora-veil1` 的注释）。 */
+  opacity: 0.4;
+  overflow: hidden;
+}
+/* 第二层光帘的内层：渐变铺在这里，动画只改 `transform`。
+   两层色相不同、周期错开，叠起来才是「流动的极光」而不是一块印了纹路的布。
+   同样用多段渐变做柔边（替代原来的 blur(14px)）。 */
+.aurora-veil2 > i {
+  position: absolute;
+  display: block;
+  /* 比容器大一圈：给平移动画留余量，移动时不露出容器边。 */
+  inset: -22% -16%;
+  background: repeating-linear-gradient(
+    84deg,
+    rgba(180, 160, 255, 0) 0 2vw,
+    rgba(180, 160, 255, 0.14) 5.2vw,
+    rgba(180, 160, 255, 0.3) 8.1vw,
+    rgba(120, 255, 220, 0.2) 9.8vw,
+    rgba(180, 160, 255, 0.09) 11.2vw,
+    rgba(180, 160, 255, 0) 14.6vw 17vw
+  );
+  animation: auroraVeil2 47s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 第一层光帘：动画只改 `transform`（纯合成属性），作用在**内层** `<i>` 上。
+   颜色仍由 `opacity` 呼吸。
+   ⚠️ 不要改回 `transform: skewY(...)` 挂在外层：斜切会改变元素外接框，
+   逼着浏览器每帧重做整屏模糊 + 混合（那正是 1831ms/帧 的来源）。 */
+@keyframes auroraVeil {
+  0%,
+  100% {
+    transform: translate3d(-3vw, 0, 0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translate3d(3vw, -2vh, 0);
+    opacity: 0.82;
+  }
+}
+
+/* 第二层光帘：动画只改 `transform`（纯合成属性）。
+   角度与周期与第一层错开，两层叠起来才有「流动感」。
+   ⚠️ 这是**内层**的 transform，别挪到带 blur 的外层上去。 */
+@keyframes auroraVeil2 {
+  0%,
+  100% {
+    transform: translate3d(4vw, 0, 0);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(-4vw, 3vh, 0);
+    opacity: 0.42;
+  }
+}
+
+.bgfx-paused .aurora-blob,
+.bgfx-paused .aurora-blob::before,
+.bgfx-paused .aurora-veil1,
+.bgfx-paused .aurora-veil1 > i,
+.bgfx-paused .aurora-veil2,
+.bgfx-paused .aurora-veil2 > i {
+  animation-play-state: paused;
+}
+
+/* 光雾：**两层结构**，把「贵的」与「会变的」分开。
+   外层 `.aurora-blob` 负责 shape / blend（**静态**）；
+   内层 `::before` 负责「在容器里移动」，只改 transform，不带任何滤镜。
+
+   ⚠️ 唯一的禁令：**别给这一族元素加 `filter`**（尤其 `blur`）。
+   实测只要带模糊就是 ~240ms/帧，不论半径、也不论模糊挂在外层还是内层
+   （原因与完整数据见 `.aurora-veil1` 上方的大段注释）。 */
+.aurora-blob {
+  position: absolute;
+  border-radius: 50%;
+  /* ★ 同样**没有** `filter: blur()`（原因见 `.aurora-veil1`）。
+     柔光完全交给内层 `::before` 的多段径向渐变 —— 它在中心保持本色，
+     到边缘**分多段**衰减到透明，等价于原来的模糊过渡。
+     ⚠️ 别把 `overflow: hidden` 加回来：它会把内层的圆形边界切成一条硬边
+     （原来有 blur 时硬边被糊掉了，现在没 blur 就会露出来）。
+     ★ 同样**不带 `mix-blend-mode`**（原因见 `.aurora-veil1`）。 */
+  will-change: opacity;
+}
+/* 内层光晕：渐变铺在这里。尺寸比容器大一圈，给动画留出平移余量。
+   多段停靠点 = 手写的柔和衰减曲线（0.68 处就已经基本透明，
+   这样即使元素被裁切也不会露出直边）。 */
+.aurora-blob::before {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    var(--aurora-c, rgba(96, 220, 255, 0.44)) 0%,
+    var(--aurora-c, rgba(96, 220, 255, 0.44)) 12%,
+    rgba(0, 0, 0, 0) 68%
+  );
+  /* 默认相位；各光团在下面用 auroraDrift1~4 覆盖成不同方向 / 周期 */
+  animation: auroraDrift1 38s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 四团光雾：alpha 从 0.19~0.28 回调到 0.30~0.44。
+   之前为了「不糊住照片」压得过狠，加上全局暗角后肉眼几乎看不到颜色 ——
+   现场反馈「极光看不见」。现在换成「**把光推到四角与边缘**」来解决糊照片的问题：
+   尺寸从 62~88vw 收敛到 52~76vw，并整体外移到边角，
+   中间留给照片的净空更大 —— 既看得见极光，又不糊照片。 */
+.aurora-blob.b1 {
+  width: 76vw;
+  height: 76vh;
+  left: -18vw;
+  top: -22vh;
+  --aurora-c: rgba(96, 220, 255, 0.44);
+  animation: aurora1 38s ease-in-out infinite;
+}
+
+.aurora-blob.b2 {
+  width: 68vw;
+  height: 68vh;
+  right: -20vw;
+  top: -14vh;
+  --aurora-c: rgba(255, 126, 182, 0.4);
+  animation: aurora2 46s ease-in-out infinite;
+}
+
+.aurora-blob.b3 {
+  width: 80vw;
+  height: 64vh;
+  left: -14vw;
+  bottom: -26vh;
+  --aurora-c: rgba(168, 130, 255, 0.38);
+  animation: aurora3 54s ease-in-out infinite;
+}
+
+.aurora-blob.b4 {
+  width: 56vw;
+  height: 56vh;
+  right: -10vw;
+  bottom: -20vh;
+  --aurora-c: rgba(255, 214, 150, 0.3);
+  animation: aurora4 42s ease-in-out infinite;
+}
+
+/* 四团光雾的**整体明暗呼吸** —— 只改 opacity（最便宜的合成属性）。
+   位移交给内层 `::before`（见 auroraDrift1~4 与各 bN 的覆盖），
+   这样外层带着的 blur(34px) + screen 混合永远不需要重算。 */
+@keyframes aurora1 {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes aurora2 {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.68;
+  }
+}
+
+@keyframes aurora3 {
+  0%,
+  100% {
+    opacity: 0.6;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes aurora4 {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 各光团的内层漂移：方向 / 幅度 / 周期各不相同，四团不会同步游走。
+   全部只改 transform（内层没有 blur/blend，代价极低）。 */
+.aurora-blob.b1::before {
+  animation-name: auroraDrift1;
+  animation-duration: 38s;
+}
+.aurora-blob.b2::before {
+  animation-name: auroraDrift2;
+  animation-duration: 46s;
+}
+.aurora-blob.b3::before {
+  animation-name: auroraDrift3;
+  animation-duration: 54s;
+}
+.aurora-blob.b4::before {
+  animation-name: auroraDrift4;
+  animation-duration: 42s;
+}
+
+@keyframes auroraDrift1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(11%, 8%, 0) scale(1.16);
+  }
+}
+
+@keyframes auroraDrift2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+  50% {
+    transform: translate3d(-12%, 11%, 0) scale(0.94);
+  }
+}
+
+@keyframes auroraDrift3 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(9%, -10%, 0) scale(1.14);
+  }
+}
+
+@keyframes auroraDrift4 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(-9%, -7%, 0) scale(1.2);
+  }
+}
+
 .screen-carousel {
   position: absolute;
   inset: 0;
   z-index: 2;
+  /* 3D 支撑：立方体 / 翻转 / 封面流需要父级透视，否则完全没有纵深感 */
+  perspective: 2000px;
 }
 
 .screen-carousel .slide {
@@ -1079,21 +1772,23 @@ body {
   }
 }
 
+/* 弹幕尺寸原来是**写死的** 2rem / 64px —— 在笔记本大小的屏上一条弹幕能占掉小半屏高度。
+   全部改成 clamp：小屏自动收，大屏（4K 投影）最多到原来的量级，不再固定顶到上限。 */
 .bullet-badge {
   display: flex;
   align-items: center;
   justify-content: center;
   background-color: #ffd9d9;
-  border-radius: 50px;
-  padding: 3px 15px;
-  border: 5px solid #fff;
+  border-radius: calc(2.6042 * var(--u, 19.2px));
+  padding: calc(clamp(0.1042, 0.25, 0.1563) * var(--u, 19.2px)) calc(clamp(0.4167, 1, 0.7813) * var(--u, 19.2px));
+  border: calc(clamp(0.1563, 0.35, 0.2604) * var(--u, 19.2px)) solid #fff;
   opacity: 0.85;
 }
 
 .bullet-avatar {
   border-radius: 50%;
-  width: 64px;
-  height: 64px;
+  width: calc(clamp(1.9792, 3.2, 3.3333) * var(--u, 19.2px));
+  height: calc(clamp(1.9792, 3.2, 3.3333) * var(--u, 19.2px));
   object-fit: cover;
   background-color: #fff;
 }
@@ -1102,71 +1797,27 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 2rem;
+  font-size: calc(clamp(0.8333, 1.7, 1.6667) * var(--u, 19.2px));
   color: #ef4444;
-  border: 2px solid #ffd9d9;
+  border: calc(0.1042 * var(--u, 19.2px)) solid #ffd9d9;
 }
 
 .bullet-nick {
-  font-size: 2rem;
+  font-size: calc(clamp(0.9375, 1.6, 1.5625) * var(--u, 19.2px));
   color: #000;
-  margin-left: 0.5rem;
+  /* 间距走设计单位（原来是写死的 0.5rem / 10px，屏一大就不成比例） */
+  margin-left: calc(0.4167 * var(--u, 19.2px));
+  /* 昵称**预留上限宽度**：特别长的微信昵称原本会把整条弹幕撑到半屏宽，
+     现场看上去就是「一条弹幕盖住画面」。超过就省略号。 */
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bullet-text {
-  font-size: 2rem;
+  font-size: calc(clamp(0.9375, 1.6, 1.5625) * var(--u, 19.2px));
   color: #191a23;
-  margin-left: 10px;
-}
-
-.connection-badge {
-  position: fixed;
-  top: 16px;
-  right: 20px;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 9999px;
-  background-color: rgba(0, 0, 0, 0.5);
-  color: #fff;
-  font-size: 14px;
-}
-
-.connection-badge .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.connection-badge .dot.open {
-  background-color: #22c55e;
-}
-
-.connection-badge .dot.connecting {
-  background-color: #eab308;
-}
-
-.connection-badge .dot.closed {
-  background-color: #ef4444;
-}
-
-.screen-music-btn {
-  position: fixed;
-  left: 20px;
-  bottom: 20px;
-  z-index: 50;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #efefef;
-  color: #efefef;
-  background-color: rgba(0, 0, 0, 0.4);
-  cursor: pointer;
+  margin-left: calc(0.5208 * var(--u, 19.2px));
 }
 
 /* ---- 视频层（docs/08 §6.1，二期 SC2-FE-1，等价 VideoOverlay.vue） ----
@@ -1196,11 +1847,13 @@ body {
   z-index: 20;
   width: 72vw;
   height: 72vh;
-  max-width: 1280px;
-  max-height: 720px;
+  /* 上限按设计单位走（1280×720 = 66.67×37.5 单位）：屏幕变大时窗口跟着变大，
+     而不是被写死的 1280px 卡住、在大屏上显得只有一小块 */
+  max-width: calc(66.6667 * var(--u, 19.2px));
+  max-height: calc(37.5 * var(--u, 19.2px));
   object-fit: contain;
-  border-radius: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: calc(0.625 * var(--u, 19.2px));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.22);
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
 }
 
@@ -1218,39 +1871,25 @@ body {
 .video-gate-card {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 26px;
+  gap: calc(0.5208 * var(--u, 19.2px));
+  padding: calc(0.7292 * var(--u, 19.2px)) calc(1.3542 * var(--u, 19.2px));
   border-radius: 999px;
   background-color: rgba(0, 0, 0, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: calc(0.0521 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.22);
   color: #fff;
-  font-size: 17px;
+  font-size: calc(0.8854 * var(--u, 19.2px));
   letter-spacing: 0.04em;
   backdrop-filter: blur(8px);
   animation: musicGatePulse 2.4s ease-in-out infinite;
 }
 
 .video-gate-icon {
-  font-size: 20px;
+  font-size: calc(1.0417 * var(--u, 19.2px));
 }
 
-/* 视频声音开关（右下角，与左下角的音乐开关对称） */
-.screen-video-btn {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 50;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #efefef;
-  color: #efefef;
-  background-color: rgba(0, 0, 0, 0.4);
-  cursor: pointer;
-}
+/* 视频声音开关（右下角）已移除：现场大屏不该有「谁都能改音量」的入口，
+   音量一律由控制台的 `screen.videoVolume` / 「静音推送」控制。样式一并删除，
+   免得日后有人再加回这个按钮。 */
 
 /* 视频占屏期间「照片让位」：整层隐去（DOM 装配 + 布局层），不动数据 */
 .screen-carousel.photo-yield {
@@ -1258,14 +1897,15 @@ body {
   visibility: hidden;
 }
 
+/* 控制台 ⏹「停止」：整层收起——与让位的区别是它来自操作者显式指令，
+   且 tick 不再推进下标（见服务端 ScreenService#tick）。 */
+.screen-carousel.photo-hidden {
+  display: none;
+}
+
 /* ============================================================
    大屏 · PORT-SC-1 / PORT-SC-2 增量
    ============================================================ */
-
-/* ---- 连接角标：断线升级提示（z-index 50） ---- */
-.connection-badge.disconnected {
-  background-color: rgba(185, 28, 28, 0.85);
-}
 
 /* ---- 断网占位层（P2-2）：离线且照片取不到时接管画面，恢复联网自动撤下 ---- */
 .carousel-offline {
@@ -1276,16 +1916,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: calc(0.8333 * var(--u, 19.2px));
   color: rgba(255, 255, 255, 0.9);
-  font-size: clamp(18px, 2.4vw, 34px);
+  font-size: calc(clamp(0.9375, 2.4, 1.7708) * var(--u, 19.2px));
   letter-spacing: 0.06em;
   background: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.72));
 }
 
 .carousel-offline-dot {
-  width: 14px;
-  height: 14px;
+  width: calc(0.7292 * var(--u, 19.2px));
+  height: calc(0.7292 * var(--u, 19.2px));
   border-radius: 50%;
   background-color: #f59e0b;
   box-shadow: 0 0 12px rgba(245, 158, 11, 0.9);
@@ -1311,7 +1951,7 @@ body {
   z-index: 58;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: calc(0.7292 * var(--u, 19.2px));
   max-width: 82vw;
   padding: 1.4vh 3vw;
   border-radius: 999px;
@@ -1340,20 +1980,26 @@ body {
 .announce-bar.pos-center {
   top: 50%;
   transform: translate(-50%, -50%);
-  max-width: min(76vw, 1100px);
+  max-width: min(76vw, calc(57.2917 * var(--u, 19.2px)));
   padding: 2.4vh 4vw;
-  border-radius: 28px;
+  border-radius: calc(1.4583 * var(--u, 19.2px));
   text-align: center;
 }
 
 .announce-icon {
-  font-size: clamp(18px, 1.6vw, 28px);
+  font-size: calc(clamp(0.8333, 1.35, 1.25) * var(--u, 19.2px));
 }
 
 .announce-text {
-  font-size: clamp(18px, 1.7vw, 32px);
-  letter-spacing: 2px;
+  font-size: calc(clamp(0.8333, 1.45, 1.4063) * var(--u, 19.2px));
+  letter-spacing: calc(0.1042 * var(--u, 19.2px));
   line-height: 1.4;
+  /* **预留两行**：公告从「短」换成「长」时，条子不再从 1 行跳成 2 行高
+     （实测 20 字 68px → 62 字 143.6px，横幅一半的高度是凭空长出来的）。
+     超出两行**继续换行、绝不截断** —— 现场公告必须让全场看全。
+     竖排文字/长英文用 anywhere 兜住，免得撑破 82vw 的横幅。 */
+  min-height: 2.8em;
+  overflow-wrap: anywhere;
 }
 
 /* 只做透明度入场，避免覆盖用于定位的 transform */
@@ -1387,11 +2033,11 @@ body {
 
 .winner-panel {
   width: auto;
-  max-width: min(920px, 90vw);
+  max-width: min(calc(47.9167 * var(--u, 19.2px)), 90vw);
   max-height: 88vh;
   overflow-y: auto;
   padding: 3.4vh 3vw;
-  border-radius: 28px;
+  border-radius: calc(1.4583 * var(--u, 19.2px));
   text-align: center;
   background: linear-gradient(165deg, #fff7f8 0%, #ffe9ee 100%);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), inset 0 0 0 3px rgba(217, 43, 75, 0.18);
@@ -1399,8 +2045,8 @@ body {
 
 .winner-title {
   margin: 0 0 2.6vh;
-  font-size: clamp(24px, 2.8vw, 46px);
-  letter-spacing: 4px;
+  font-size: calc(clamp(1.0417, 2.2, 1.875) * var(--u, 19.2px));
+  letter-spacing: calc(0.2083 * var(--u, 19.2px));
   color: #b81f3b;
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.9);
 }
@@ -1408,26 +2054,30 @@ body {
 .winner-grid {
   display: grid;
   gap: 2vh 1.4vw;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 240px));
+  grid-template-columns: repeat(auto-fit, minmax(calc(9.375 * var(--u, 19.2px)), calc(12.5 * var(--u, 19.2px))));
   justify-content: center;
-  align-items: start;
+  /* stretch 而不是 start：同一行的卡片**等高**。原来 start + 名字长短不一会让
+     一行里出现 214px / 334px 两种高度，整块名单看上去就是「错位」的。 */
+  align-items: stretch;
 }
 
 .winner-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: calc(0.3125 * var(--u, 19.2px));
   padding: 1.8vh 0.9vw;
-  border-radius: 18px;
+  border-radius: calc(0.9375 * var(--u, 19.2px));
   background: #fff;
-  border: 2px solid rgba(217, 43, 75, 0.16);
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(217, 43, 75, 0.16);
   box-shadow: 0 6px 18px rgba(184, 31, 59, 0.1);
+  /* 撑满网格行高，配合上面的 stretch 让同排卡片齐平 */
+  height: 100%;
 }
 
 .winner-avatar {
-  width: clamp(56px, 7.2vh, 96px);
-  height: clamp(56px, 7.2vh, 96px);
+  width: calc(clamp(2.9167, 4.05, 5) * var(--u, 19.2px));
+  height: calc(clamp(2.9167, 4.05, 5) * var(--u, 19.2px));
   margin-bottom: 0.6vh;
   border-radius: 50%;
   overflow: hidden;
@@ -1446,29 +2096,39 @@ body {
 }
 
 .winner-initial {
-  font-size: clamp(22px, 3vh, 38px);
+  font-size: calc(clamp(1.1458, 1.6875, 1.9792) * var(--u, 19.2px));
   font-weight: 700;
   color: #b81f3b;
 }
 
 .winner-name {
-  font-size: clamp(18px, 1.7vw, 30px);
+  font-size: calc(clamp(0.9375, 1.7, 1.5625) * var(--u, 19.2px));
   font-weight: 700;
   color: #1f2933;
   max-width: 100%;
   overflow-wrap: anywhere;
+  /* **预留两行**：名字 1~2 行时卡片高度完全一致，名单不会因为某个长名字而整体错位
+     （实测：1 行 45px / 3 行 135px → 卡片 214px / 334px、面板被撑到 88vh 出滚动条）。
+     超过两行照常换行，不截断名字。 */
+  line-height: 1.25;
+  min-height: 2.5em;
 }
 
 .winner-prize {
-  font-size: clamp(14px, 1.1vw, 20px);
+  font-size: calc(clamp(0.7292, 1.1, 1.0417) * var(--u, 19.2px));
   color: #b81f3b;
+  /* 预留一行：奖项名长短不一也不改变卡片高度 */
+  line-height: 1.3;
+  min-height: 1.3em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .winner-foot {
   margin: 3vh 0 0;
-  font-size: clamp(14px, 1.2vw, 22px);
+  font-size: calc(clamp(0.7292, 1.2, 1.1458) * var(--u, 19.2px));
   color: #8a6b72;
-  letter-spacing: 2px;
+  letter-spacing: calc(0.1042 * var(--u, 19.2px));
 }
 
 /* ---- 大屏密码门（z-index 100，最高） ---- */
@@ -1486,42 +2146,42 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: min(420px, 86vw);
-  padding: 42px 36px;
-  border-radius: 20px;
+  width: min(calc(21.875 * var(--u, 19.2px)), 86vw);
+  padding: calc(2.1875 * var(--u, 19.2px)) calc(1.875 * var(--u, 19.2px));
+  border-radius: calc(1.0417 * var(--u, 19.2px));
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: calc(0.0521 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.14);
   color: #fff;
   text-align: center;
 }
 
 .pw-icon {
-  font-size: 44px;
+  font-size: calc(2.2917 * var(--u, 19.2px));
 }
 
 .pw-title {
-  margin-top: 14px;
-  font-size: 26px;
+  margin-top: calc(0.7292 * var(--u, 19.2px));
+  font-size: calc(1.3542 * var(--u, 19.2px));
   letter-spacing: 0.2em;
   text-indent: 0.2em;
 }
 
 .pw-sub {
-  margin-top: 10px;
-  font-size: 14px;
+  margin-top: calc(0.5208 * var(--u, 19.2px));
+  font-size: calc(0.7292 * var(--u, 19.2px));
   opacity: 0.7;
   letter-spacing: 0.06em;
 }
 
 .pw-input {
-  margin-top: 26px;
+  margin-top: calc(1.3542 * var(--u, 19.2px));
   width: 100%;
-  padding: 13px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  padding: calc(0.6771 * var(--u, 19.2px)) calc(0.8333 * var(--u, 19.2px));
+  border-radius: calc(0.625 * var(--u, 19.2px));
+  border: calc(0.0521 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 17px;
+  font-size: calc(0.8854 * var(--u, 19.2px));
   text-align: center;
   letter-spacing: 0.2em;
   outline: none;
@@ -1532,14 +2192,14 @@ body {
 }
 
 .pw-btn {
-  margin-top: 16px;
+  margin-top: calc(0.8333 * var(--u, 19.2px));
   width: 100%;
-  padding: 13px;
+  padding: calc(0.6771 * var(--u, 19.2px));
   border: none;
-  border-radius: 12px;
+  border-radius: calc(0.625 * var(--u, 19.2px));
   background: #d92b4b;
   color: #fff;
-  font-size: 16px;
+  font-size: calc(0.8333 * var(--u, 19.2px));
   letter-spacing: 0.2em;
   text-indent: 0.2em;
   cursor: pointer;
@@ -1551,9 +2211,9 @@ body {
 }
 
 .pw-err {
-  min-height: 22px;
-  margin-top: 12px;
-  font-size: 13px;
+  min-height: calc(1.1458 * var(--u, 19.2px));
+  margin-top: calc(0.625 * var(--u, 19.2px));
+  font-size: calc(0.6771 * var(--u, 19.2px));
   color: #ff8fa3;
 }
 
@@ -1567,238 +2227,754 @@ body {
     transform: translateX(0);
   }
   20% {
-    transform: translateX(-8px);
+    transform: translateX(calc(-0.4167 * var(--u, 19.2px)));
   }
   40% {
-    transform: translateX(8px);
+    transform: translateX(calc(0.4167 * var(--u, 19.2px)));
   }
   60% {
-    transform: translateX(-5px);
+    transform: translateX(calc(-0.2604 * var(--u, 19.2px)));
   }
   80% {
-    transform: translateX(5px);
-  }
-}
-
-/* ---- 背景音乐首次交互提示 / 开关（z-index 56） ---- */
-.music-gate {
-  position: fixed;
-  inset: 0;
-  z-index: 56;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.music-gate-card {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 26px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #fff;
-  font-size: 17px;
-  letter-spacing: 0.04em;
-  backdrop-filter: blur(8px);
-  animation: musicGatePulse 2.4s ease-in-out infinite;
-}
-
-.music-gate-icon {
-  font-size: 20px;
-}
-
-@keyframes musicGatePulse {
-  0%,
-  100% {
-    opacity: 0.72;
-    transform: translateY(0);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-3px);
+    transform: translateX(calc(0.2604 * var(--u, 19.2px)));
   }
 }
 
 /* ---- 照片轮播：模板 × 动画 × 填充（零依赖 CSS 重实现） ---- */
+/* ============================================================
+   大屏 · 照片墙（PORT-SC-2）
+   ------------------------------------------------------------
+   硬约束：**照片永不裁切**。填充只有 blur / contain 两种，前景一律
+   object-fit: contain；历史值 cover（曾经真的裁图）读到时按 blur 处理。
+   需要填空时用「同一张图的模糊放大版」铺在背后——它只是装饰底，
+   前景照片本身一个像素都不会被切掉。
+   ============================================================ */
+
+/* ============================================================
+   大屏 · 照片墙（PORT-SC-2）—— 三层合成
+   ------------------------------------------------------------
+   ① 舞台留白  --stage-pad（挂在 .screen-carousel 上，遮罩层与照片层共用）
+        屏幕四周让出的一圈，动态背景在这一圈里可见。
+   ② 遮罩层    .carousel-bed（与 slides 平级）
+        照片与背景**之间**的一层：关闭 / 纯色 / 磨砂玻璃 / 图片主色渐变 /
+        照片模糊 / 镜像反射 / 平铺马赛克，强度由「遮罩透明度」--mask-o 控制。
+        它独立于照片层，只做「上一张 → 当前张」的交叉淡入淡出，
+        绝不参与切换动画（立方体翻转 / 滑入时遮罩不再跟着一起动）。
+   ③ 照片层    .carousel-slide → .carousel-card（相框）→ img
+        切换动画只作用在这一层；模板的相框底色 / 装饰属于「相框」，跟着照片走。
+   ------------------------------------------------------------
+   为什么拆成三层：老结构里铺底是 slide 的子元素、模板底色也挂在整屏，
+   两者互相盖 —— 杂志的米白纸被铺底吃掉、动态背景被铺底吃掉；而且动画
+   作用在 slide 上时整块铺底跟着一起翻、一起滑、一起缩放。现在每层各管
+   一段可见范围：舞台留白 → 背景；卡片 → 相框；照片背后 → 遮罩。
+   ------------------------------------------------------------
+   硬约束：**默认不裁照片**。「完整显示」前景 object-fit: contain；
+   「智能聚焦」是显式选择，会裁边但按主体 / 人脸定位（见 smartFocus.ts）。
+   ============================================================ */
+
+/* 设计单位别名：模板的圆角 / 边框 / 投影都按它走，跟着屏幕缩放 */
+.screen-carousel {
+  --uu: var(--u, 19.2px);
+}
+
 .screen-carousel .carousel-slide {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  height: 100%;
+  /* 舞台留白：动态背景在这一圈里可见。装饰模板统一 6vh 8vw ——
+     照片可用的框一致，换模板时照片不会忽大忽小（full / kenburns 另有定义）。 */
+  padding: var(--stage-pad, 6vh 8vw);
   overflow: hidden;
   opacity: 0;
-  transition: opacity 0.8s ease;
+  z-index: 1;
+  backface-visibility: hidden;
+  /* 这里**刻意不写 `transition: opacity`**：
+     淡入淡出交给 `fx-fade` 自己的关键帧；其余动画（滑入 / 立方体 / 擦除揭幕 /
+     镜头光圈 / 百叶窗 / 双开幕布…）一上场就该是**不透明**的。
+     以前挂着一条 opacity 过渡，于是「擦除揭幕」在 clip-path 掀开的同时照片本身
+     还在 0→1 淡入 —— 掀到哪儿都是半透明的，像蒙了一层纱；滑入类同理。
+     另外 `transform-style: preserve-3d` 也去掉了：它让子树走 3D 渲染路径、
+     会挡掉图层提升，而照片上那记大投影 + 遮罩那记 78px 模糊就会每帧重算 ——
+     实测切换期间出现 900ms 的整体卡顿。 */
 }
 
 .screen-carousel .carousel-slide.active {
   opacity: 1;
+  z-index: 3;
+  /* 切换动画只发生在「当前张 / 上一张」两张上，显式提层：
+     栅格化一次后只做合成，不会每帧重画投影与模糊。 */
+  will-change: transform, opacity;
 }
 
-.carousel-img {
+/* 刚被换下的那张：整段保持不透明、播配对出场动画，末帧才归零。
+   少了 opacity:1 这条，它在入场动画期间就已经是 0 了 —— 画面会先黑一下再出图。 */
+.carousel-slide.leaving {
+  opacity: 1;
+  z-index: 2;
+  animation: lvHold var(--carousel-ms, 900ms) linear both;
+  /* 与 .active 一样提层：出场的那张也在做 transform / opacity */
+  will-change: transform, opacity;
+}
+
+/* ---------- 独立铺底层 ----------
+   与照片层平级：只有 opacity 过渡，没有任何 transform —— 切换动画再花哨，
+   铺底也只做柔和的交叉淡变（以前它跟着 slide 一起翻 / 滑，看着像整块背景在动）。 */
+.carousel-bed {
+  position: absolute;
+  /* 与照片层共用 --stage-pad，保证铺底与卡片严格对齐 */
+  inset: var(--stage-pad, 6vh 8vw);
+  z-index: 1;
+  overflow: hidden;
+  border-radius: var(--card-radius, 0);
+  pointer-events: none;
+}
+
+.carousel-bed-item {
+  position: absolute;
+  inset: 0;
+  /* 交叉淡变只动 opacity：提层后遮罩（含那记 78px 模糊）只栅格化一次。
+     没有这两行时，实测切换期间会掉到 900ms/帧 —— 看着就是「切换卡住不动」。 */
+  will-change: opacity;
+  contain: paint;
+}
+
+.carousel-bed-item.is-in {
+  animation: bedIn var(--carousel-ms, 900ms) ease both;
+}
+
+.carousel-bed-item.is-out {
+  animation: bedOut var(--carousel-ms, 900ms) ease both;
+}
+
+@keyframes bedIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bedOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---------- 停止时遮罩的淡出 ----------
+   控制台点 ⏹「停止」会让整层 `.screen-carousel` `display:none`，遮罩瞬间消失。
+   但遮罩压着背景特效、上面还有交叉淡变，瞬时卸掉会看到一下跳变 —— 所以给它
+   一条与进场对称的淡出：JS 先挂 `is-closing`（组件仍留在 DOM 里），动画播完
+   （`onAnimationEnd`）再真正卸载。
+
+   ⚠️ 这里是**独立的一层**动画，不能靠 `.screen-carousel` 的 `display:none` 兼职 ——
+   `display:none` 是瞬时的，没有「还在 DOM 里但正在消失」的中间态可动画。
+
+   时长比切换略短（停止是个「收场」动作，拖太久会显得迟钝），
+   用 `--bed-close-ms` 给出、默认 420ms。 */
+.carousel-bed.is-closing {
+  animation: bedClose var(--bed-close-ms, 420ms) ease both;
+}
+
+@keyframes bedClose {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---------- 卡片（相框）：模板底色 / 圆角 / 投影 / 装饰 ----------
+   模板只给这几个变量赋值，渲染逻辑统一写在这里 —— 加一个模板不用再复制
+   五条属性，也不会出现「某个模板忘了投影」这类不一致。
+
+   ★ 底色「紧贴照片」，而不是铺满整块舞台（这是「框挡住背景」的根因）：
+   以前底色直接铺满卡片（= 整块 stage-pad 区域），照片四周一圈黑／米白／紫
+   把动态背景全盖住了。现在卡片**仍然撑满 stage-pad**（照片尺寸才稳定），
+   但底色改由 `::before` 画，并用 `inset` 收缩到「照片 + 环」的外沿。
+
+   ★ 为什么不用 padding / border 收缩：那会把**照片一起挤小**（本项目反复踩过：
+   film 环厚 57.6px，两边就是 115px，照片肉眼可见地缩小）。
+   底色是纯装饰、绝不该参与布局 —— 所以只让 `inset` 动，`inset` 不影响任何
+   兄弟/子元素的尺寸。 */
+.carousel-card {
+  position: relative;
+  z-index: 3;
+  flex: 1 1 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: var(--card-pad, 0);
+  /* 底色不再挂在卡片上（卡片撑满 stage-pad，铺出来就是一大块）——
+     改由内部的 .carousel-card-bg 承担，见下。 */
+  background: none;
+  box-shadow: var(--card-shadow, none);
+  border-radius: var(--card-radius, 0);
+}
+
+/* 「相框」本体：与卡片一样撑满，用来给照片一个**确定的尺寸基准**
+   （照片的 `max-width/height: 100%` 就解析到它）。
+   ★ 为什么底色不能直接挂卡片而要这一层：见 `.carousel-card-bg` 的注释。
+   这一层自己**不铺色、不画环**，纯粹是「照片的容器 + 底色的定位父级」。 */
+.carousel-frame {
   position: relative;
   z-index: 1;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--card-radius, 0);
+}
+
+/* 相框底色层：**尺寸由 JS 写进 `--frame-w/h`**（照片按 contain 缩放后的实际
+   渲染尺寸），再向外各扩一个「环厚」。于是底色永远紧贴照片 —— 照片左右那圈
+   `contain` 留白不会再被涂色，动态背景能透出来。
+   ★ 为什么必须由 JS 给尺寸：
+     试过三种纯 CSS 写法，都会踩进「照片按原图铺开」或「照片溢出相框」：
+       1) 卡片上挂 `background-clip` / padding → 把照片一起挤小；
+       2) `.carousel-frame { width: max-content }` → 照片的 `max-width: 100%`
+          百分比循环，Chrome 退回按原图像素布局（实测 4423×2480）；
+       3) `.carousel-frame { width: fit-content }` → 照片**溢出**相框
+          （相框 950 高、照片 2013 高）。
+     `contain` 之后照片到底多大，浏览器算得出、CSS 表达不出来 ——
+     所以让已经知道照片尺寸的 {@link smartFocus} 顺手把它写成变量最省事。 */
+.carousel-card-bg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 0;
+  width: calc(var(--frame-w, 0px) + 2 * var(--ring, 0px));
+  height: calc(var(--frame-h, 0px) + 2 * var(--ring, 0px));
+  transform: translate(-50%, -50%);
+  border-radius: var(--card-radius, 0);
+  background: var(--card-bg, none);
+  pointer-events: none;
+}
+
+/* ---------- 照片本体 ----------
+   两类填充：
+     · 完整显示族（blur / contain / gradient / mirror / tiled / solid）
+       前景一律 contain，一个像素都不切；
+     · 铺满族（crop / face）object-fit: cover，会裁边。
+   face 的焦点由前端 {@link smartFocus} 检测得出（--focus-x/--focus-y），
+   检测不到（跨域读不了像素 / 没检出人脸）就落到正中的 50%。 */
+.carousel-img {
+  position: relative;
+  z-index: 3;
   display: block;
   max-width: 100%;
   max-height: 100%;
   width: auto;
   height: auto;
+  /* 关键：contain 而不是 cover —— 完整显示，绝不裁切 */
+  object-fit: contain;
+  /* 统一的「浮起」投影：让照片从铺底 / 动态背景里分离出来（模板可覆盖） */
+  box-shadow: var(--img-shadow, 0 26px 80px rgba(0, 0, 0, 0.55));
 }
 
-/* 铺满整屏，超出部分裁掉。适合横拍照片与超宽屏 */
-.carousel-img.fill-cover {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* 完整显示、四周留空。绝不裁人，代价是有黑边 */
 .carousel-img.fill-contain {
   object-fit: contain;
 }
 
-/* 完整显示 + 自身模糊铺底：竖图在横屏上的默认解法 */
-.carousel-img.fill-blur {
-  object-fit: contain;
+/* 铺满裁切：元素撑满容器，object-fit: cover 生效（否则元素自身等于图片比例，cover 无从发挥） */
+.carousel-img.fill-face {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: cover;
+  /* 智能聚焦：裁切窗口按检测到的主体 / 人脸中心偏移（百分比），没检出就是正中 */
+  object-position: var(--focus-x, 50%) var(--focus-y, 50%);
 }
 
-/* 两侧模糊条：只铺照片左右两条，中间留给背景样式（由 --img-w 精确裁切） */
-.carousel-blur {
+/* ---------- 遮罩（照片与背景之间那一层）----------
+   `--mask-o` = 遮罩不透明度（后台「遮罩透明度」下发，0–1）。
+   它铺在照片**背后**、动态背景**之前**：
+     · 照片模糊 / 镜像反射 / 平铺马赛克 → 用同一张照片的放大模糊版；
+     · 纯色 / 图片主色渐变 / 磨砂玻璃 → 不依赖照片本身。
+   刻意允许半透明：遮罩是「氛围」而不是第二张照片，动态背景能按需透出来。 */
+.carousel-bg {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 放大一点再模糊：否则 blur 会在四周采样到透明，出现灰边 */
+  transform: scale(1.2);
+  /* 模糊半径从 78px 降到 26px：**代价与半径近似线性**，实测 78px 时切换期间
+     最差一帧 697ms（同一时刻「纯色遮罩」只要 98ms）—— 现场感受就是「切换卡住」。
+     26px 在这个亮度（brightness 0.44）与不透明度（默认 0.6）下依旧是同一团柔光，
+     因为遮罩本来就只提供色彩氛围、看不出原图细节。 */
+  filter: blur(26px) saturate(1.15) brightness(0.44) contrast(1.05);
+  opacity: var(--mask-o, 0.6);
   pointer-events: none;
 }
 
-.carousel-blur::before,
-.carousel-blur::after {
-  content: '';
+/* 镜像反射：同一张图上下翻转 + 放大模糊，像播放器的「反射底」 */
+.carousel-bg--mirror {
+  transform: scale(1.32) scaleY(-1);
+  filter: blur(22px) saturate(1.2) brightness(0.46);
+  opacity: var(--mask-o, 0.6);
+}
+
+/* 主色渐变 / 纯色：渐变颜色由前端从照片算出（--fill-c1/--fill-c2），纯色用后台指定色 */
+.carousel-grad {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: max(0px, calc((100% - var(--img-w, 100%)) / 2 + 1px));
-  background-image: var(--blur-img);
-  background-size: var(--img-w, 100%) 100%;
-  filter: blur(46px) saturate(1.15) brightness(0.68);
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(155deg, var(--fill-c1, #232a3d) 0%, var(--fill-c2, #0a0d16) 100%);
+  opacity: var(--mask-o, 0.6);
 }
 
-.carousel-blur::before {
-  left: 0;
-  background-position: left center;
+.carousel-grad--solid {
+  background: var(--fill-c1, #0f1118);
+  opacity: var(--mask-o, 0.6);
 }
 
-.carousel-blur::after {
-  right: 0;
-  background-position: right center;
+/* 磨砂玻璃：把身后的动态背景糊掉、只留一团柔光（backdrop-filter 作用的是背景层） */
+.carousel-frost {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(10, 12, 20, 0.42);
+  -webkit-backdrop-filter: blur(38px) saturate(1.25);
+  backdrop-filter: blur(38px) saturate(1.25);
+  opacity: var(--mask-o, 0.6);
 }
 
-/* —— 4 模板布局 —— */
-.tpl-full .carousel-slide {
-  padding: 0;
+/* 平铺马赛克：把同一张图缩小平铺（用 div 的 background-repeat，img 做不到重复） */
+.carousel-tile {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-position: center;
+  background-size: 17% auto;
+  filter: blur(3px) saturate(1.2) brightness(0.42);
+  opacity: var(--mask-o, 0.6);
 }
 
-.tpl-frame .carousel-slide {
-  padding: 5vh 5vw;
+/* 遮罩各层都是「栅格化一次、之后只动 opacity」的静态效果层。
+   显式提升为合成层：否则那记 blur(78px) / backdrop-filter 会在每一帧重算，
+   切换动画会被直接拖成幻灯片（实测帧间隔最差 2.1s）。 */
+.carousel-bg,
+.carousel-bg--mirror,
+.carousel-grad,
+.carousel-grad--solid,
+.carousel-frost,
+.carousel-tile {
+  will-change: opacity;
+  backface-visibility: hidden;
+}
+
+/* 遮罩之上的柔和暗角：压住四周、把视线收进照片（遮罩越亮越需要它） */
+.carousel-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.06) 0%, rgba(0, 0, 0, 0.42) 82%);
+}
+
+/* ---------- 12 模板 ----------
+   基础 4：full / frame / polaroid / kenburns
+   装饰 8：film / magazine / shadow / gold / neon / vintage（不裁切）
+          + heart / circle（形状蒙版，按装饰意图裁掉四角）
+   每个模板只写「舞台留白 + 卡片变量 + 照片样式」三段，其余交给上面的统一样式。 */
+
+/* —— 基础 ①全屏：不留白，铺底铺满整屏（但仍是半透明的） —— */
+.tpl-full {
+  --stage-pad: 0;
+}
+.tpl-full .carousel-img {
+  /* 照片常贴到屏幕边，投影会被裁掉一圈亮边，索性不加 */
+  --img-shadow: none;
+}
+
+/* —— 基础 ②相框（白边 + 柔和暗托） —— */
+.tpl-frame {
+  --stage-pad: 6vh 8vw;
+  --card-radius: calc(1.6 * var(--uu));
+  --card-bg: radial-gradient(
+    ellipse 120% 100% at 50% 44%,
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(0, 0, 0, 0.12) 62%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 .tpl-frame .carousel-img {
-  border: 12px solid #fff;
-  border-radius: 16px;
-  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.5);
+  border: calc(0.625 * var(--uu)) solid #fff;
+  border-radius: calc(0.8333 * var(--uu));
   box-sizing: border-box;
+  --img-shadow: 0 26px 70px rgba(0, 0, 0, 0.5);
 }
 
-.tpl-polaroid .carousel-slide {
-  padding: 6vh 7vw;
+/* —— 基础 ③拍立得（白相纸 + 歪一点） —— */
+.tpl-polaroid {
+  --stage-pad: 6vh 8vw;
+  --card-bg: radial-gradient(
+    ellipse 120% 100% at 50% 46%,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.1) 62%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 .tpl-polaroid .carousel-img {
-  padding: 16px 16px 64px;
-  background: #fff;
-  border-radius: 4px;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+  /* 白相纸：改成**描边环**（box-shadow ring，不占布局）。
+     原来用 padding 撑相纸留白，会把照片的**内容盒**挤小 —— 实测换相框时照片
+     高度差 17px；ring 画在盒子外侧，换任何相框照片尺寸都一致。粗细见下面收口层。 */
+  border-radius: calc(0.2083 * var(--uu));
   transform: rotate(-1.6deg);
-  box-sizing: border-box;
 }
 
-.tpl-kenburns .carousel-slide.active .carousel-img {
-  animation: kenburns 16s ease-out both;
+/* —— 基础 ④缓慢推近 —— */
+.tpl-kenburns {
+  --stage-pad: 2.5vh 2.5vw;
+  --card-radius: calc(0.6 * var(--uu));
+  --card-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
 }
-
-@keyframes kenburns {
+/* scale 只在 [0.94, 1] 之间走 —— 超过 1 就会把照片边缘切掉，与「永不裁切」冲突。
+   时长由停留时长驱动（--kb-ms），奇偶张反向。
+   ★ 动画挂 `.carousel-frame`（照片与相框底色的**共同父级**），不挂 `img`：
+   挂在 img 上时只有照片自己在慢慢推近、相框纹丝不动 —— 现场看就是
+   「框里面那张图自己在缩放」，非常出戏。挂到共同父级后，照片与相框（含
+   film 齿孔 / magazine 金线这些挂在底色上的装饰）作为**一个整体**一起推近。
+   实测（probe-frame-follow2）：挂 img 时 img 的 transform 变化 41/44 帧而
+   card-bg 仅 2/44（且都只是父层换张引起的重排）；改挂 carousel-frame 后
+   两者同步。 */
+.tpl-kenburns .carousel-slide.active .carousel-frame {
+  animation: kenburnsIn var(--kb-ms, 12s) ease-out both;
+  /* 提层：缓慢推近是长动画，栅格化一次后只做合成 */
+  will-change: transform;
+}
+.tpl-kenburns .carousel-slide.kb-out.active .carousel-frame {
+  animation-name: kenburnsOut;
+}
+@keyframes kenburnsIn {
+  from {
+    transform: scale(0.94);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes kenburnsOut {
   from {
     transform: scale(1);
   }
   to {
-    transform: scale(1.14);
+    transform: scale(0.94);
   }
 }
 
-/* —— 切换动画（入场，作用于当前项容器） —— */
-.effect-slide .carousel-slide.active {
-  animation: carSlide 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+/* —— 装饰 ①胶片：黑卡片当片基，齿孔落在**照片外圈的片基留白**里（不压画面） ——
+   ★ 齿孔挂 `.carousel-card-bg` 而不是 `.carousel-card`：
+   卡片的盒子是「撑满 stage-pad」，照片在里面居中 —— 从卡片边量会量到照片
+   外面很远的地方（实测胶片：卡片 1728 宽、照片 745 宽）。底色层的盒子恰好
+   是「照片外沿 + 1 个环厚」，正是片基环带本身，从它的边往里缩半个环厚，
+   齿孔就稳稳落在环带中线上。 */
+.tpl-film {
+  --stage-pad: 1vh 5vw;
+  /* 卡片不留内边距：留白改由照片自己的描边环画（ring 不占布局，换相框照片尺寸才稳） */
+  --card-pad: 0;
+  /* 相框底色（挂在 .carousel-card-bg 上，尺寸 = 照片 + 2 环厚） */
+  --card-bg: #0b0b0f;
+  --card-radius: calc(1.4 * var(--uu));
+  --card-shadow: 0 34px 90px rgba(0, 0, 0, 0.7);
 }
-@keyframes carSlide {
-  from {
-    transform: translateX(55vw);
-    opacity: 0.2;
-  }
-  to {
-    transform: translateX(0);
+.tpl-film .carousel-card-bg::before,
+.tpl-film .carousel-card-bg::after {
+  content: '';
+  position: absolute;
+  left: calc(3.0 * var(--uu) * 0.5);
+  right: calc(3.0 * var(--uu) * 0.5);
+  height: calc(0.9 * var(--uu));
+  border-radius: calc(0.3 * var(--uu));
+  /* 齿孔：等距白色小方块横排（用 rgba(255,255,255,0) 收尾，免得渐变插出灰边） */
+  background-image: repeating-linear-gradient(
+    to right,
+    #e8e8ec 0 calc(0.78 * var(--uu)),
+    rgba(255, 255, 255, 0) calc(0.78 * var(--uu)) calc(1.82 * var(--uu))
+  );
+  opacity: 0.92;
+}
+/* 上下各一条：分别落在环带的上半 / 下半中线 */
+.tpl-film .carousel-card-bg::before {
+  top: calc(3.0 * var(--uu) * 0.5 - 0.9 * var(--uu) / 2);
+}
+.tpl-film .carousel-card-bg::after {
+  bottom: calc(3.0 * var(--uu) * 0.5 - 0.9 * var(--uu) / 2);
+}
+
+/* —— 装饰 ②杂志：米白纸卡片，底部一条金色分隔线 —— */
+.tpl-magazine {
+  --stage-pad: 4vh 5vw;
+  /* 不留卡片内边距：底部那条金色分隔线本来就在相框底边（绝对定位），
+     靠 padding 撑出来的「纸边」反而会把照片挤小。 */
+  --card-pad: 0;
+  /* 相框底色（挂在 .carousel-card-bg 上，magazine 的环厚为 0 → 紧贴照片） */
+  --card-bg: #f5f2ea;
+  --card-radius: calc(0.5 * var(--uu));
+  --card-shadow: 0 34px 88px rgba(0, 0, 0, 0.55);
+}
+/* 金色分隔线跟着**底色**（= 照片 + 环，magazine 的环厚是 0，即紧贴照片）走，
+   否则它按卡片（撑满 stage-pad）定位，会飘到照片外的背景上去。 */
+.tpl-magazine .carousel-card-bg::after {
+  content: '';
+  position: absolute;
+  left: 3vw;
+  right: 3vw;
+  bottom: 1.5vh;
+  height: calc(0.16 * var(--uu));
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b08d57 0%, rgba(176, 141, 87, 0) 100%);
+}
+.tpl-magazine .carousel-img {
+  --img-shadow: 0 22px 58px rgba(40, 30, 12, 0.3);
+}
+/* 金色分隔线的定义已上移到 .tpl-magazine 附近（挂在 .carousel-card-bg 上，
+   跟着照片走而不是跟着撑满的卡片走）。 */
+
+/* —— 装饰 ③悬浮投影（无边框，圆角 + 大投影） —— */
+.tpl-shadow {
+  --stage-pad: 6vh 8vw;
+}
+.tpl-shadow .carousel-img {
+  border-radius: calc(1.04 * var(--uu));
+  --img-shadow: 0 42px 96px rgba(0, 0, 0, 0.55), 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+/* —— 装饰 ④金色画框（深金卡片 + 双层金框） —— */
+.tpl-gold {
+  --stage-pad: 6vh 8vw;
+  --card-radius: calc(0.8 * var(--uu));
+  /* 相框底色向外淡出：边缘透出动态背景，不再是一整块死板的深色 */
+  --card-bg: radial-gradient(
+    ellipse 100% 90% at 50% 42%,
+    #3d2e15 0%,
+    #1d1509 60%,
+    rgba(18, 12, 6, 0.5) 100%
+  );
+  --card-shadow: 0 0 70px rgba(217, 178, 94, 0.22), 0 30px 80px rgba(0, 0, 0, 0.65);
+}
+.tpl-gold .carousel-img {
+  border: calc(0.42 * var(--uu)) solid #d9b25e;
+  outline: calc(0.16 * var(--uu)) solid rgba(217, 178, 94, 0.45);
+  outline-offset: calc(0.4 * var(--uu));
+  border-radius: calc(0.21 * var(--uu));
+  --img-shadow: 0 0 60px rgba(217, 178, 94, 0.32), 0 26px 62px rgba(0, 0, 0, 0.6);
+}
+
+/* —— 装饰 ⑤霓虹发光（紫底卡片 + 粉青描边） —— */
+.tpl-neon {
+  --stage-pad: 6vh 8vw;
+  --card-radius: calc(1.2 * var(--uu));
+  --card-bg: radial-gradient(
+    circle at 50% 50%,
+    rgba(26, 16, 48, 0.96) 0%,
+    rgba(5, 3, 12, 0.85) 60%,
+    rgba(5, 3, 12, 0.5) 100%
+  );
+  --card-shadow: 0 0 90px rgba(168, 85, 247, 0.18), 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+.tpl-neon .carousel-img {
+  border-radius: calc(0.62 * var(--uu));
+  border: calc(0.16 * var(--uu)) solid rgba(255, 255, 255, 0.86);
+  --img-shadow:
+    0 0 calc(1.1 * var(--uu)) rgba(236, 72, 153, 0.9),
+    0 0 calc(2.3 * var(--uu)) rgba(56, 189, 248, 0.75),
+    0 0 calc(3.4 * var(--uu)) rgba(168, 85, 247, 0.55);
+}
+
+/* —— 装饰 ⑥复古（暖白卡片 + 棕褐色调 + 暗角） —— */
+.tpl-vintage {
+  --stage-pad: 6vh 8vw;
+  --card-radius: calc(0.4 * var(--uu));
+  --card-bg: #ece1cd;
+  --card-shadow: 0 34px 88px rgba(0, 0, 0, 0.5);
+}
+.tpl-vintage .carousel-img {
+  border: calc(0.83 * var(--uu)) solid #fffdf7;
+  filter: sepia(0.34) contrast(1.05) saturate(0.92) brightness(1.02);
+  --img-shadow: 0 18px 46px rgba(90, 60, 20, 0.38);
+}
+/* 暗角只压在卡片内（以前挂在整屏上，连背景一起压暗了） */
+.tpl-vintage .carousel-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 52%, rgba(70, 45, 15, 0.4) 100%);
+}
+
+/* —— 装饰 ⑦爱心（形状蒙版，四角按装饰意图裁掉） ——
+   相框底色做成向外淡出的玫瑰光晕：既托住心形，又不挡住动态背景。 */
+.tpl-heart {
+  --stage-pad: 6vh 8vw;
+  --card-bg: radial-gradient(
+    circle at 50% 46%,
+    rgba(84, 14, 34, 0.9) 0%,
+    rgba(60, 12, 27, 0.42) 48%,
+    rgba(60, 12, 27, 0) 78%
+  );
+}
+.tpl-heart .carousel-img {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffffff' d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23ffffff' d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  /* 蒙版下 box-shadow 会被一起裁成怪形状，改用 drop-shadow 投影 */
+  --img-shadow: none;
+  filter: drop-shadow(0 22px 48px rgba(0, 0, 0, 0.55));
+}
+
+/* —— 装饰 ⑧圆形（形状蒙版 + 白色柔光） —— */
+.tpl-circle {
+  --stage-pad: 6vh 8vw;
+  --card-bg: radial-gradient(
+    circle at 50% 46%,
+    rgba(27, 35, 64, 0.9) 0%,
+    rgba(7, 10, 22, 0.42) 48%,
+    rgba(7, 10, 22, 0) 78%
+  );
+}
+.tpl-circle .carousel-img {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23ffffff'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23ffffff'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  --img-shadow: none;
+  filter: drop-shadow(0 0 calc(1.6 * var(--uu)) rgba(255, 255, 255, 0.35))
+    drop-shadow(0 26px 50px rgba(0, 0, 0, 0.6));
+}
+
+/* ---------- 相框的边框统一改成「不占布局的描边」----------
+   `border` 会把照片**挤小**：相框越粗、照片越小 —— 实测换相框时照片宽度极差 48px，
+   现场看着就是「换个相框，照片大小跟着变」。改成用 `box-shadow` 画的 ring：
+   画在盒子**外侧**、不参与布局，照片尺寸从此与「无边框」相框完全一致。
+   原规则里的 `border: ...` 保留（不动别人的写法），这里用 `border-width: 0` 覆盖 ——
+   同特异性、后写者胜；粗细/颜色改由 `--ring` / `--ring-color` 给出，一眼看得出谁在管事。 */
+.tpl-frame {
+  --ring: calc(0.625 * var(--uu));
+  --ring-color: #fff;
+}
+.tpl-film {
+  --ring: calc(3.0 * var(--uu));
+  --ring-color: #0b0b0f;
+}
+.tpl-gold {
+  --ring: calc(0.42 * var(--uu));
+  --ring-color: #d9b25e;
+}
+.tpl-neon {
+  --ring: calc(0.16 * var(--uu));
+  --ring-color: rgba(255, 255, 255, 0.86);
+}
+.tpl-vintage {
+  --ring: calc(0.83 * var(--uu));
+  --ring-color: #fffdf7;
+}
+.tpl-polaroid {
+  /* 拍立得白相纸：等宽环（box-shadow 不能只给一边加宽；环形留白本就该四边均匀，
+     下边更宽的经典留白靠相框底色承担） */
+  --ring: calc(1.1 * var(--uu));
+  --ring-color: #fff;
+}
+/* magazine 不画描边环（是一条金色分隔线），环厚记 0 ——
+   它的米白纸底色要**紧贴照片**，所以这里必须显式给 0 而不是留空：
+   留空时 `.carousel-card-bg { inset: var(--ring, 0px) }` 也走回退值 0，
+   结果相同，但显式写出来语义更清楚（「这个模板的相框厚度是 0」）。 */
+.tpl-magazine {
+  --ring: 0px;
+}
+
+.tpl-frame .carousel-img,
+.tpl-film .carousel-img,
+.tpl-gold .carousel-img,
+.tpl-neon .carousel-img,
+.tpl-vintage .carousel-img,
+.tpl-polaroid .carousel-img {
+  border-width: 0;
+  /* `var(--img-shadow)` 必须给回退值：变量没定义时，**整条 box-shadow 会作废**
+     （连 ring 一起丢，实测 polaroid 就是这么变成 box-shadow: none 的）。 */
+  box-shadow: 0 0 0 var(--ring, 0) var(--ring-color, transparent),
+    var(--img-shadow, 0 26px 80px rgba(0, 0, 0, 0.55));
+}
+
+/* ============================================================
+   切换动画：入场 / 出场成对，时长统一由 --carousel-ms 驱动
+   ------------------------------------------------------------
+   lv-* 必须写在 .carousel-slide.leaving 之后 —— 同为 (0,2,0) 特异性，
+   靠源码顺序取胜（放在前面会被兜底的 lvHold 顶掉）。
+   ============================================================ */
+
+/* 出场兜底：整段保持不透明、末帧归零。给「擦除类」用 ——
+   旧图一直留在原地被新图盖住，提前淡出会在还没被盖住的地方露出底色 */
+@keyframes lvHold {
+  0%,
+  99% {
     opacity: 1;
   }
+  100% {
+    opacity: 0;
+  }
 }
 
-.effect-cube .carousel-slide.active {
-  animation: carCube 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+/* —— 淡入淡出（默认） —— */
+.carousel-slide.fx-fade {
+  animation: carFade var(--carousel-ms, 900ms) ease both;
 }
-@keyframes carCube {
+@keyframes carFade {
   from {
-    transform: perspective(1600px) rotateY(70deg) scale(0.94);
     opacity: 0;
   }
   to {
-    transform: perspective(1600px) rotateY(0) scale(1);
     opacity: 1;
   }
 }
-
-.effect-flip .carousel-slide.active {
-  animation: carFlip 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+.carousel-slide.lv-fade {
+  animation: lvFade var(--carousel-ms, 900ms) ease both;
 }
-@keyframes carFlip {
+@keyframes lvFade {
   from {
-    transform: perspective(1600px) rotateX(75deg);
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
     opacity: 0;
-  }
-  to {
-    transform: perspective(1600px) rotateX(0);
-    opacity: 1;
+    transform: scale(1.04);
   }
 }
 
-.effect-coverflow .carousel-slide.active {
-  animation: carCover 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-@keyframes carCover {
-  from {
-    transform: perspective(1600px) translateX(-30vw) rotateY(35deg) scale(0.85);
-    opacity: 0.3;
-  }
-  to {
-    transform: perspective(1600px) translateX(0) rotateY(0) scale(1);
-    opacity: 1;
-  }
-}
-
-/* —— random：入场动画类由数据驱动绑定到当前项 —— */
+/* —— 缩放 —— */
 .carousel-slide.fx-zoom {
-  animation: rndZoom 1.1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: carZoom var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-@keyframes rndZoom {
+@keyframes carZoom {
   from {
     transform: scale(1.35);
     opacity: 0;
@@ -1808,39 +2984,79 @@ body {
     opacity: 1;
   }
 }
+.carousel-slide.lv-zoom {
+  animation: lvZoom var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvZoom {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+}
 
+/* —— 滑入（从右往左）/ 从右往左退 ——
+   这里刻意**全程 opacity: 1**：旧的实现是「新图 opacity 0.2→1、旧图 1→0」，
+   两条曲线一交叠，中段就是两张照片各半的**叠影**（看着发虚、像重影），
+   而且旧图淡到 0 之后就「原地消失」而不是被推出画面，接缝处会闪一下。
+   现在改成真正的**推挤**：两张都实心，新图从右侧 102% 进场、旧图向左侧 102% 退场，
+   时长与缓动完全一致 —— 接缝自右向左匀速扫过，全程无叠影、无空档。
+   （用 % 而不是 vw：slide 是 inset:0，100% 正好等于屏宽，能真正推出可视区。） */
 .carousel-slide.fx-slide-left {
-  animation: rndSlideLeft 1.1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: carSlideL var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-@keyframes rndSlideLeft {
+@keyframes carSlideL {
   from {
-    transform: translateX(60vw);
-    opacity: 0.2;
+    transform: translateX(102%);
   }
   to {
     transform: translateX(0);
-    opacity: 1;
+  }
+}
+.carousel-slide.lv-slide-left {
+  animation: lvSlideL var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvSlideL {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-102%);
   }
 }
 
+/* —— 滑入（从左往右）/ 从左往右退 —— */
 .carousel-slide.fx-slide-right {
-  animation: rndSlideRight 1.1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: carSlideR var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-@keyframes rndSlideRight {
+@keyframes carSlideR {
   from {
-    transform: translateX(-60vw);
-    opacity: 0.2;
+    transform: translateX(-102%);
   }
   to {
     transform: translateX(0);
-    opacity: 1;
+  }
+}
+.carousel-slide.lv-slide-right {
+  animation: lvSlideR var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvSlideR {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(102%);
   }
 }
 
+/* —— 旋转入场 —— */
 .carousel-slide.fx-rot {
-  animation: rndRot 1.1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: carRot var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-@keyframes rndRot {
+@keyframes carRot {
   from {
     transform: rotate(-8deg) scale(1.2);
     opacity: 0;
@@ -1850,11 +3066,25 @@ body {
     opacity: 1;
   }
 }
-
-.carousel-slide.fx-blur {
-  animation: rndBlur 1.1s ease-out both;
+.carousel-slide.lv-rot {
+  animation: lvRot var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
-@keyframes rndBlur {
+@keyframes lvRot {
+  from {
+    transform: rotate(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(6deg) scale(0.9);
+    opacity: 0;
+  }
+}
+
+/* —— 模糊聚焦 —— */
+.carousel-slide.fx-blur {
+  animation: carBlur var(--carousel-ms, 900ms) ease-out both;
+}
+@keyframes carBlur {
   from {
     filter: blur(28px);
     transform: scale(1.1);
@@ -1866,11 +3096,27 @@ body {
     opacity: 1;
   }
 }
-
-.carousel-slide.fx-drop {
-  animation: rndDrop 1.1s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+.carousel-slide.lv-blur {
+  animation: lvBlur var(--carousel-ms, 900ms) ease-in both;
 }
-@keyframes rndDrop {
+@keyframes lvBlur {
+  from {
+    filter: blur(0);
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    filter: blur(20px);
+    transform: scale(0.95);
+    opacity: 0;
+  }
+}
+
+/* —— 落下 —— */
+.carousel-slide.fx-drop {
+  animation: carDrop var(--carousel-ms, 900ms) cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+@keyframes carDrop {
   from {
     transform: translateY(-42vh) scale(0.9);
     opacity: 0;
@@ -1880,12 +3126,26 @@ body {
     opacity: 1;
   }
 }
+.carousel-slide.lv-drop {
+  animation: lvDrop var(--carousel-ms, 900ms) ease-in both;
+}
+@keyframes lvDrop {
+  from {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(30vh) scale(0.95);
+    opacity: 0;
+  }
+}
 
+/* —— Y 轴翻转 —— */
 .carousel-slide.fx-flip {
-  animation: rndFlip 1.1s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+  animation: carFlipY var(--carousel-ms, 900ms) cubic-bezier(0.3, 0.7, 0.3, 1) both;
   backface-visibility: hidden;
 }
-@keyframes rndFlip {
+@keyframes carFlipY {
   from {
     transform: perspective(1400px) rotateY(70deg) scale(0.92);
     opacity: 0;
@@ -1895,11 +3155,26 @@ body {
     opacity: 1;
   }
 }
-
-.carousel-slide.fx-heart {
-  animation: rndHeart 1.2s ease-out both;
+.carousel-slide.lv-flip {
+  animation: lvFlipY var(--carousel-ms, 900ms) cubic-bezier(0.3, 0.7, 0.3, 1) both;
+  backface-visibility: hidden;
 }
-@keyframes rndHeart {
+@keyframes lvFlipY {
+  from {
+    transform: perspective(1400px) rotateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1400px) rotateY(-70deg) scale(0.92);
+    opacity: 0;
+  }
+}
+
+/* —— 心跳弹出 —— */
+.carousel-slide.fx-heart {
+  animation: carHeart var(--carousel-ms, 900ms) ease-out both;
+}
+@keyframes carHeart {
   0% {
     transform: scale(0.55);
     opacity: 0;
@@ -1917,4 +3192,373 @@ body {
   100% {
     transform: scale(1);
   }
+}
+.carousel-slide.lv-heart {
+  animation: lvHeart var(--carousel-ms, 900ms) ease-in both;
+}
+@keyframes lvHeart {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.62);
+    opacity: 0;
+  }
+}
+
+/* —— 立方体 —— */
+.carousel-slide.fx-cube {
+  animation: carCube var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes carCube {
+  from {
+    transform: perspective(1600px) rotateY(70deg) scale(0.94);
+    opacity: 0;
+  }
+  to {
+    transform: perspective(1600px) rotateY(0) scale(1);
+    opacity: 1;
+  }
+}
+.carousel-slide.lv-cube {
+  animation: lvCube var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvCube {
+  from {
+    transform: perspective(1600px) rotateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1600px) rotateY(-62deg) scale(0.9);
+    opacity: 0;
+  }
+}
+
+/* —— 封面流 —— */
+.carousel-slide.fx-coverflow {
+  animation: carCover var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes carCover {
+  from {
+    transform: perspective(1600px) translateX(-30vw) rotateY(35deg) scale(0.85);
+    opacity: 0.3;
+  }
+  to {
+    transform: perspective(1600px) translateX(0) rotateY(0) scale(1);
+    opacity: 1;
+  }
+}
+.carousel-slide.lv-coverflow {
+  animation: lvCover var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvCover {
+  from {
+    transform: perspective(1600px) translateX(0) rotateY(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: perspective(1600px) translateX(30vw) rotateY(-35deg) scale(0.85);
+    opacity: 0;
+  }
+}
+
+/* —— 擦除揭幕（新图从左往右揭开，旧图留在原地被盖住） —— */
+.carousel-slide.fx-reveal {
+  animation: carReveal var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes carReveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.carousel-slide.lv-reveal {
+  animation: lvHold var(--carousel-ms, 900ms) linear both;
+}
+
+/* —— 镜头光圈（从中心圆孔展开） —— */
+.carousel-slide.fx-iris {
+  animation: carIris var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes carIris {
+  from {
+    clip-path: circle(0% at 50% 50%);
+  }
+  to {
+    clip-path: circle(78% at 50% 50%);
+  }
+}
+.carousel-slide.lv-iris {
+  animation: lvHold var(--carousel-ms, 900ms) linear both;
+}
+
+/* —— 百叶窗（横条由细变粗直到合拢） —— */
+.carousel-slide.fx-blinds {
+  -webkit-mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0,
+    #000 50%,
+    transparent 50%,
+    transparent 100%
+  );
+  mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0,
+    #000 50%,
+    transparent 50%,
+    transparent 100%
+  );
+  animation: carBlinds var(--carousel-ms, 900ms) ease-in-out both;
+}
+@keyframes carBlinds {
+  from {
+    -webkit-mask-size: 100% 2%;
+    mask-size: 100% 2%;
+  }
+  to {
+    -webkit-mask-size: 100% 200%;
+    mask-size: 100% 200%;
+  }
+}
+.carousel-slide.lv-blinds {
+  animation: lvHold var(--carousel-ms, 900ms) linear both;
+}
+
+/* —— 双开幕布 —— */
+.carousel-slide.fx-curtain {
+  animation: carCurtain var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes carCurtain {
+  from {
+    clip-path: inset(0 50% 0 50%);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.carousel-slide.lv-curtain {
+  animation: lvHold var(--carousel-ms, 900ms) linear both;
+}
+
+/* —— 弹性缩放 —— */
+.carousel-slide.fx-bounce {
+  animation: carBounce var(--carousel-ms, 900ms) cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+@keyframes carBounce {
+  0% {
+    transform: scale(0.72);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.09);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.carousel-slide.lv-bounce {
+  animation: lvBounce var(--carousel-ms, 900ms) ease-in both;
+}
+@keyframes lvBounce {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+/* —— 堆叠推进（新图从右下压上来） —— */
+.carousel-slide.fx-stack {
+  animation: carStack var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes carStack {
+  from {
+    transform: translate3d(18vw, 12vh, 0) scale(1.06) rotate(3deg);
+    opacity: 0.35;
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0);
+    opacity: 1;
+  }
+}
+.carousel-slide.lv-stack {
+  animation: lvStack var(--carousel-ms, 900ms) cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes lvStack {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(-7vw, -5vh, 0) scale(0.92);
+    opacity: 0;
+  }
+}
+
+/* ============================================================
+   管理台 · 图片控制台：切张动画
+   ============================================================
+   三联缩略走带换「当前张」时给一张入场动画：方向跟随跳张方向（下一张从右侧进、
+   上一张从左侧进），让「点了有没有生效」一眼可见。动画靠 React `key` 换掉
+   <img> 节点来重放（同一节点重复加类不会重启 CSS 动画）。 */
+
+/* 明显带「滑」的横向入场：起点偏移量由 --thumb-from 决定（下一张从右、上一张从左），
+   幅度刻意给足（26%），让「点了有没有生效」一眼可见；末段回弹一下收住。 */
+@keyframes thumbSlideIn {
+  0% {
+    transform: translateX(var(--thumb-from, 26%)) scale(0.92);
+    opacity: 0;
+  }
+  55% {
+    transform: translateX(0) scale(1.04);
+    opacity: 1;
+  }
+  78% {
+    transform: translateX(0) scale(0.99);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.thumb-slide {
+  animation: thumbSlideIn 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* 中间那张（当前张）幅度稍大一点，视线自然落在它身上 */
+.thumb-slide-cur {
+  animation-duration: 520ms;
+  z-index: 1;
+}
+
+/* 「当前」角标跟着闪一下，配合缩略图入场 */
+@keyframes thumbBadgePop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.thumb-badge-pop {
+  animation: thumbBadgePop 380ms cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+
+/* 计数器数字换值时轻微上推，避免「数字悄悄变了」 */
+@keyframes counterFlip {
+  0% {
+    transform: translateY(6px);
+    opacity: 0.2;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.thumb-counter-flip {
+  animation: counterFlip 260ms ease-out both;
+}
+
+/* ============================================================
+   大屏控制台 · 紧凑密度（.console-dense）
+   ------------------------------------------------------------
+   目标：把 6 张控制台卡压进一屏，减少现场滚动。
+   做法：只在「大屏控制」这一屏的作用域内覆盖间距与字号，
+   6 张卡的业务代码保持不变（它们的 class 仍是标准密度，
+   去掉 .console-dense 即恢复）。
+
+   特异性说明：`.console-dense button`（0,1,1）高于 Tailwind
+   单类 `.py-1`（0,1,0），`.console-dense .max-h-52`（0,2,0）
+   同理，所以无需 !important。本段必须位于 @tailwind utilities
+   之后（本文件顶部已导入）才能生效。
+   ============================================================ */
+.console-dense {
+  /* 抵消 AdminShell 主内容区 py-6 的上下留白 */
+  margin-top: -12px;
+  margin-bottom: -12px;
+}
+
+.console-dense [data-card],
+.console-dense .card {
+  padding: 10px;
+  gap: 8px;
+}
+
+.console-dense button {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.console-dense select,
+.console-dense input[type='text'],
+.console-dense input:not([type]) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.console-dense h3 {
+  font-size: 13px;
+}
+
+.console-dense label {
+  font-size: 12px;
+}
+
+/* 卡片内的可滚动列表：紧凑档压到约 2～3 行，内部滚动不变
+   （列表本来就是「可滚动」的，压高度只减少首屏可见行数，不丢功能） */
+.console-dense .max-h-52 {
+  max-height: 88px;
+}
+.console-dense .max-h-40 {
+  max-height: 76px;
+}
+.console-dense .max-h-32 {
+  max-height: 68px;
+}
+
+/* 页头与卡片内的横向间距同步收紧 */
+.console-dense .gap-2 {
+  gap: 5px;
+}
+.console-dense .gap-3 {
+  gap: 6px;
+}
+
+/* 状态带：已改成「一行小徽标」（约 24px）。紧凑档再收一点内边距，
+   让四枚徽标能在 360px 宽的卡片里排成一行而不换行。 */
+.console-dense [data-testid='screen-status-band'] > span[data-status] {
+  padding: 0 4px;
+  gap: 3px;
+}
+
+/* 后台左侧导航 · 折叠态气泡提示
+   文案由 CSS 生成（不占 DOM 文本节点）：避免按钮 textContent 出现两份相同文案，
+   从而干扰读屏与按文本匹配按钮的端到端脚本。 */
+.nav-tip::after {
+  content: attr(data-label);
 }

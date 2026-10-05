@@ -1,0 +1,45 @@
+# ============================================================
+# SQLite 文件库调试配置（本机专用；数据跨重启保留）
+#
+# 用法（必须两个 profile 一起，sqlite 排在 test 之后 —— Spring 是「后写者胜」）：
+#   --spring.profiles.active=test,sqlite
+# 之所以复用 test：application-test.yaml 已提供调试所需的 JWT 测试密钥、
+# 接口白名单、管理台密码（test-admin-pwd）、微信 AppID 桩，无需重复一遍。
+# 本文件只覆盖「数据源 + 建表脚本 + 分页方言」这三件事。
+#
+# 数据库文件：server/weddingServer/data/wedding_show.db
+#   （与 site.media.storage-path=./data/media 同处 data/ 目录，一并在 .gitignore 中排除）
+# 想从零重建：停服 → 删掉 data/wedding_show.db → 重启（脚本会重新建表并种入演示数据）。
+#
+# 注意：sqlite-jdbc 与 H2 一样是 **test scope** 依赖，不会打进生产 jar；
+#      生产仍使用 application-prod.yaml 的 MySQL 配置。
+# ============================================================
+spring:
+  datasource:
+    # busy_timeout：SQLite 是单写者模型，写冲突时等 5s 再报错，避免调试期偶发 SQLITE_BUSY
+    url: jdbc:sqlite:./data/wedding_show.db?busy_timeout=5000
+    driver-class-name: org.sqlite.JDBC
+    username:
+    password:
+    hikari:
+      pool-name: sqlite-pool
+      # SQLite 支持并发读但写会串行化，池子不宜大
+      maximum-pool-size: 4
+      minimum-idle: 1
+  sql:
+    init:
+      # 每次启动都执行；脚本本身幂等（CREATE TABLE IF NOT EXISTS + INSERT OR IGNORE），
+      # 因此不会破坏已存在的数据 —— 这正是选文件库的意义。
+      mode: always
+      encoding: UTF-8
+      schema-locations: classpath:schema-sqlite.sql
+      data-locations: classpath:data-sqlite.sql
+
+mybatis:
+  # 分页方言（MybatisPlusConfig 读取；默认 mysql）。SQLite 不能靠 MySQL 方言「恰好也能跑」蒙混。
+  db-type: sqlite
+
+mybatis-plus:
+  configuration:
+    # 调试期打印 SQL 便于排查（与 application.yaml 的取值一致）
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

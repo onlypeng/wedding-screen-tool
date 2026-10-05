@@ -20,7 +20,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { onStatusChange } from './ws';
 
-/** 「未连上」持续多久才升级为「离线」（毫秒），与 ConnectionBadge 原行为一致 */
+/** 「未连上」持续多久才升级为「离线」（毫秒），沿用原大屏角标的判定时长 */
 export const SCREEN_DISCONNECT_DELAY = 5000;
 
 /**

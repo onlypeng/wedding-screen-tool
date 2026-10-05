@@ -17,13 +17,13 @@ import { getCueList, saveCeremony, saveCue, startCue, stopCue } from '@/lib/admi
 import type { PublicCeremony, PublicCue } from '@/types/models';
 import CueCeremonyModal from './CueCeremonyModal';
 import CueEditorModal from './CueEditorModal';
+import { emptyChannels } from '@/lib/cueChannels';
 import type { ConsoleCtx } from './consoleTypes';
 
+/** 配置缺失（还没存过仪式设置）时的兜底：各项「不干预」，结束侧「恢复仪式前」 */
 const DEFAULT_CEREMONY: PublicCeremony = {
-  announce: '',
   silenceBullet: true,
-  musicAction: '',
-  background: '',
+  channels: emptyChannels(),
 };
 
 interface CueDeckCardProps {
@@ -153,6 +153,22 @@ export default function CueDeckCard({ ctx }: CueDeckCardProps) {
         <span aria-hidden="true">🎭</span>
         <h3 className="text-sm font-semibold text-gray-800">环节编排</h3>
         <span className="flex-1" />
+        {/* 仪式开 / 关：按现场要求放在「仪式设置」左边，与设置入口同一行，不再单独占一行大按钮 */}
+        <button
+          type="button"
+          onClick={onPrimary}
+          disabled={busy === 'cue:stop' || busy === 'cue:start:ceremony'}
+          data-testid="cue-ceremony-btn"
+          data-cue-state={ceremonyActive ? 'ceremony' : normalActive ? 'cue' : 'idle'}
+          className={
+            'rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60 ' +
+            (active
+              ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+              : 'bg-rose-600 text-white hover:bg-rose-700')
+          }
+        >
+          {primaryLabel}
+        </button>
         <button
           type="button"
           onClick={() => setCeremonyOpen(true)}
@@ -180,23 +196,6 @@ export default function CueDeckCard({ ctx }: CueDeckCardProps) {
           {stateText}
         </span>
       </div>
-
-      {/* 仪式模式三态主按钮 */}
-      <button
-        type="button"
-        onClick={onPrimary}
-        disabled={busy === 'cue:stop' || busy === 'cue:start:ceremony'}
-        data-testid="cue-ceremony-btn"
-        data-cue-state={ceremonyActive ? 'ceremony' : normalActive ? 'cue' : 'idle'}
-        className={
-          'rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-60 ' +
-          (active
-            ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
-            : 'bg-rose-600 text-white hover:bg-rose-700')
-        }
-      >
-        {primaryLabel}
-      </button>
 
       {/* 环节按钮 */}
       <div className="flex flex-wrap gap-2">

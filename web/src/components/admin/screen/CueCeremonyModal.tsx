@@ -3,26 +3,23 @@
 /**
  * 仪式设置弹窗（docs/08 §7.3，SC2-FE-2）。
  *
- * 四字段回填 `cue.ceremony`，保存走 `setting/public {cue:{ceremony}}`：
- *   - 公告 announce（留空 = 切入不动当前公告）；
- *   - 弹幕 silenceBullet（true=切入静默 / false=保持）；
- *   - 音乐 musicAction（""=不干预 / "pause"=切入暂停·结束恢复）；
- *   - 背景 background（none/stars/hearts/petals/bokeh/snow，""=不干预）。
+ * <p>内容与「编辑环节」**完全一致**的五个设置项（音乐 / 视频 / 图片 / 背景 / 公告），
+ * 但**两侧都要配**：每项「开始时做什么 / 结束时做什么」，两侧都能「选择资源…」并展开二级列表。
+ * 结束侧比环节多一档 **「恢复仪式前」且它是默认** ——
+ * 不特意配置时，退出仪式就把音乐 / 视频 / 图片 / 背景 / 公告都还原回进来之前的样子。
+ *
+ * <p>另有一个弹幕策略开关（静默 / 保持）——它是「策略」不是「效果」，所以不在五项里；
+ * 退出仪式时无论怎么配都会把弹幕开关还原。
+ *
+ * <p>保存走 `setting/public {cue:{ceremony}}`：只覆盖 ceremony 段，不动环节清单。
  */
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Modal from './Modal';
-import type { PublicCeremony } from '@/types/models';
-
-const BACKGROUND_OPTIONS = [
-  { value: '', label: '不干预（保持当前）' },
-  { value: 'stars', label: '彩色星星' },
-  { value: 'hearts', label: '粉色爱心' },
-  { value: 'petals', label: '樱花花瓣' },
-  { value: 'bokeh', label: '暖色光斑' },
-  { value: 'snow', label: '白色飘雪' },
-  { value: 'none', label: '纯色背景' },
-];
+import CueChannelRows from './CueChannelRows';
+import { emptyChannels, normalizeChannels } from '@/lib/cueChannels';
+import { getMediaList } from '@/lib/adminApi';
+import type { MediaMetaDto, PublicCeremony, PublicCueChannels } from '@/types/models';
 
 interface CueCeremonyModalProps {
   ceremony: PublicCeremony | null;
@@ -32,16 +29,35 @@ interface CueCeremonyModalProps {
 }
 
 export default function CueCeremonyModal({ ceremony, busy, onClose, onSave }: CueCeremonyModalProps) {
-  const [announce, setAnnounce] = useState(ceremony?.announce ?? '');
   const [silenceBullet, setSilenceBullet] = useState(ceremony?.silenceBullet ?? true);
-  const [musicAction, setMusicAction] = useState(ceremony?.musicAction ?? '');
-  const [background, setBackground] = useState(ceremony?.background ?? '');
+  const [channels, setChannels] = useState<PublicCueChannels>(() =>
+    normalizeChannels(ceremony?.channels),
+  );
+  const [audios, setAudios] = useState<MediaMetaDto[]>([]);
+  const [videos, setVideos] = useState<MediaMetaDto[]>([]);
+
+  // 资源下拉的数据源：曲库 + 媒体库视频。拉不到就只留「不指定」，其余照常可编辑
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [a, v] = await Promise.all([getMediaList('audio'), getMediaList('video')]);
+        if (a.code === 200) setAudios(a.data ?? []);
+        if (v.code === 200) setVideos(v.data ?? []);
+      } catch {
+        // 媒体库拉取失败：资源列表为空，其它设置仍可正常配置
+      }
+    })();
+  }, []);
+
+  const submit = useCallback(() => {
+    onSave({ silenceBullet, channels: channels ?? emptyChannels() });
+  }, [silenceBullet, channels, onSave]);
 
   return (
     <Modal
       title="仪式设置"
-      subtitle="切入仪式模式时逐项生效，结束按快照回落"
-      size="md"
+      subtitle="切入时按「开始时」生效，退出时按「结束时」生效（默认恢复仪式前）"
+      size="lg"
       onClose={onClose}
       footer={
         <>
@@ -55,64 +71,38 @@ export default function CueCeremonyModal({ ceremony, busy, onClose, onSave }: Cu
           <button
             type="button"
             disabled={busy}
-            onClick={() => onSave({ announce: announce.trim(), silenceBullet, musicAction, background })}
+            onClick={submit}
             className="rounded-md bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+            data-testid="ceremony-save"
           >
             {busy ? '保存中…' : '保存'}
           </button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs text-gray-500">公告（留空 = 切入不动当前公告）</span>
+      <div className="flex flex-col gap-4">
+        <label className="flex items-center gap-2 text-xs text-gray-600">
           <input
-            value={announce}
-            onChange={(e) => setAnnounce(e.target.value)}
-            maxLength={120}
-            placeholder="如：请全体来宾起立，婚礼即将开始"
-            className="rounded border border-gray-300 px-2.5 py-1.5 text-sm"
+            type="checkbox"
+            checked={silenceBullet}
+            onChange={(e) => setSilenceBullet(e.target.checked)}
+            data-testid="ceremony-silence-bullet"
           />
+          切入时静默观众弹幕（服务端强制；退出仪式自动恢复）
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs text-gray-500">弹幕</span>
-          <select
-            value={silenceBullet ? 'silence' : 'keep'}
-            onChange={(e) => setSilenceBullet(e.target.value === 'silence')}
-            className="rounded border border-gray-300 px-2.5 py-1.5 text-sm"
-          >
-            <option value="silence">静默（切入时关闭观众弹幕）</option>
-            <option value="keep">保持（不干预弹幕开关）</option>
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs text-gray-500">音乐</span>
-          <select
-            value={musicAction}
-            onChange={(e) => setMusicAction(e.target.value)}
-            className="rounded border border-gray-300 px-2.5 py-1.5 text-sm"
-          >
-            <option value="">不干预</option>
-            <option value="pause">切入暂停 · 结束恢复</option>
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs text-gray-500">背景</span>
-          <select
-            value={background}
-            onChange={(e) => setBackground(e.target.value)}
-            className="rounded border border-gray-300 px-2.5 py-1.5 text-sm"
-          >
-            {BACKGROUND_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="rounded-md border border-gray-100 p-3">
+          <div className="mb-2 text-[11px] font-medium text-gray-500">
+            设置项（每项：开始时做什么 / 结束时做什么）
+          </div>
+          <CueChannelRows
+            value={channels}
+            onChange={setChannels}
+            audios={audios}
+            videos={videos}
+            ceremony
+          />
+        </div>
       </div>
     </Modal>
   );

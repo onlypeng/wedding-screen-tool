@@ -1,34 +1,55 @@
 'use client';
 
 /**
- * 中奖名单 Tab（P2-04）：活动筛选 + 分页；标记已领取/取消、撤销单条、CSV 导出。
- * - 关键词与「只看待领取」为本地筛选（现场一边筛一边核销，点了立刻变）；
- * - 撤销走二次确认（撤销后该用户恢复「已加入未开奖」语义，可再抽）；
- * - 导出经 fetch + Blob 带 Authorization 头下载（详见 adminApi.exportWinnersCsv）。
+ * 「抽奖活动」③中奖名单区（三合一重构：由原 WinnersTab 逐行搬入）。
+ *
+ * 变化点（仅共享状态与外壳，业务逻辑不变）：
+ * - 活动列表 / 当前筛选活动改由父容器下发（props.activities / selectedId，
+ *   `selectedId=null` 即「全部活动」），本区**不再**自拉活动列表、**不再**渲染活动选择器；
+ * - 折叠期不挂载 → `getWinnerList` / 导出等请求不发；展开后才拉取；
+ * - 核销 / 撤销 / 批量标记后 `notifyWinnersChanged()` 触发跨区刷新，
+ *   撤销还会 `reloadActivities()` 同步活动计数。
+ *
+ * 保留：关键词与「只看待领取」本地筛选、分页大小（10）、CSV 导出（带 Authorization）、
+ * 撤销二次确认、401 由全局处理。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   exportWinnersCsv,
   formatDateTime,
-  getActivityList,
   getWinnerList,
   markWinnerGot,
   revokeWinner,
 } from '@/lib/adminApi';
 import type { ActivityAdminDto, PageResultDto, WinnerAdminDto } from '@/types/models';
-import ConfirmDialog from './ConfirmDialog';
-import { ListEmpty, ListError, ListLoading, Pager } from './ListStates';
-import type { ShowToast } from './useToast';
+import ConfirmDialog from '../ConfirmDialog';
+import { ListEmpty, ListError, ListLoading, Pager } from '../ListStates';
+import type { ShowToast } from '../useToast';
 
-interface WinnersTabProps {
+interface WinnersSectionProps {
+  /** 由容器共享的活动列表 */
+  activities: ActivityAdminDto[];
+  /** 容器共享的当前选中活动 id；null 表示「全部活动」 */
+  selectedId: number | null;
+  /** 通知容器重新拉取活动列表（撤销后活动计数变化） */
+  reloadActivities: () => Promise<void>;
+  /** 中奖数据版本号：变化即触发本区刷新（跨区联动） */
+  winnersVersion: number;
+  /** 通知其它区「中奖数据已变更」 */
+  notifyWinnersChanged: () => void;
   showToast: ShowToast;
 }
 
 const PAGE_SIZE = 10;
 
-export default function WinnersTab({ showToast }: WinnersTabProps) {
-  const [activities, setActivities] = useState<ActivityAdminDto[]>([]);
-  const [activityId, setActivityId] = useState<number | null>(null);
+export default function WinnersSection({
+  activities,
+  selectedId,
+  reloadActivities,
+  winnersVersion,
+  notifyWinnersChanged,
+  showToast,
+}: WinnersSectionProps) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PageResultDto<WinnerAdminDto> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -41,21 +62,11 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
   const [exporting, setExporting] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState<WinnerAdminDto | null>(null);
 
-  const loadActivities = useCallback(async () => {
-    try {
-      const res = await getActivityList();
-      setActivities(res.code === 200 ? res.data ?? [] : []);
-    } catch {
-      // 活动筛选是辅助信息，失败不打断主列表
-      setActivities([]);
-    }
-  }, []);
-
   const loadWinners = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await getWinnerList(activityId, page, PAGE_SIZE);
+      const res = await getWinnerList(selectedId, page, PAGE_SIZE);
       if (res.code !== 200) {
         setError(res.msg || '加载失败，请稍后重试');
         return;
@@ -66,15 +77,30 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
     } finally {
       setLoading(false);
     }
-  }, [activityId, page]);
+  }, [selectedId, page]);
 
-  useEffect(() => {
-    void loadActivities();
-  }, [loadActivities]);
+  // 记录上一次用于加载的 selectedId，用于识别「切换活动」这一事件。
+  const lastSelectedIdRef = useRef<number | null>(selectedId);
 
+  // 加载中奖列表。
+  //
+  // 关键：切换活动（含「全部活动」）时要回到第 1 页，但这里**不能**让页码复位与数据加载
+  // 成为两个彼此独立的 effect —— 否则切换时加载 effect 会先带着旧页码发一次请求
+  // （stale page），随后页码复位又发一次，实测产生 2 次 `win/list` 请求。
+  // 用 ref 守卫把它放回同一处：
+  //   - 若检测到 selectedId 变化且当前不在第 1 页：先 `setPage(1)` 并**直接 return，
+  //     本次不发请求**，等下一次渲染 page===1 时再发唯一一次请求；
+  //   - 其余情形（首次挂载、同活动下的翻页 / winnersVersion 变更）照常加载。
   useEffect(() => {
+    if (selectedId !== lastSelectedIdRef.current) {
+      lastSelectedIdRef.current = selectedId;
+      if (page !== 1) {
+        setPage(1);
+        return; // 页码尚未复位，跳过本次请求
+      }
+    }
     void loadWinners();
-  }, [loadWinners]);
+  }, [loadWinners, winnersVersion, selectedId, page]);
 
   const records = useMemo(() => data?.records ?? [], [data]);
 
@@ -95,11 +121,6 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
   const total = records.length;
   const pendingInFiltered = filtered.filter((w) => !w.isGet);
 
-  function changeFilter(next: number | null) {
-    setActivityId(next);
-    setPage(1);
-  }
-
   async function toggleGot(winner: WinnerAdminDto, next: boolean) {
     if (pendingIds.has(winner.id)) return;
     setPendingIds((prev) => new Set(prev).add(winner.id));
@@ -109,15 +130,15 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
         showToast(res.msg || '设置失败', 'error');
       } else {
         showToast(res.msg || (next ? '已标记为已领取' : '已取消领取标记'));
-        await loadWinners();
+        notifyWinnersChanged();
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '设置失败，请重试', 'error');
     } finally {
       setPendingIds((prev) => {
-        const next_ = new Set(prev);
-        next_.delete(winner.id);
-        return next_;
+        const nextSet = new Set(prev);
+        nextSet.delete(winner.id);
+        return nextSet;
       });
     }
   }
@@ -134,7 +155,7 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
         const res = await markWinnerGot(w.id, true);
         if (res.code === 200) ok += 1;
       }
-      await loadWinners();
+      notifyWinnersChanged();
       showToast(`已标记 ${ok} 条为已领取`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '批量标记失败，请重试', 'error');
@@ -150,7 +171,8 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
         showToast(res.msg || '撤销失败', 'error');
       } else {
         showToast(res.msg || '已撤销');
-        await Promise.all([loadWinners(), loadActivities()]);
+        await reloadActivities();
+        notifyWinnersChanged();
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '撤销失败，请重试', 'error');
@@ -163,7 +185,7 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
     if (exporting) return;
     setExporting(true);
     try {
-      const name = await exportWinnersCsv(activityId);
+      const name = await exportWinnersCsv(selectedId);
       showToast(`已开始下载「${name}」`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出失败，请重试', 'error');
@@ -173,31 +195,21 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
   }
 
   return (
-    <section>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-gray-900">中奖名单</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={activityId ?? ''}
-            onChange={(e) => changeFilter(e.target.value ? Number(e.target.value) : null)}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm outline-none focus:border-rose-400"
-          >
-            <option value="">全部活动</option>
-            {activities.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.activityName}（{a.code}）
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={() => void handleExport()}
-            className="rounded-md border border-gray-300 px-4 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-          >
-            {exporting ? '导出中…' : '导出 CSV'}
-          </button>
-        </div>
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-sm text-gray-500">
+          {selectedId === null
+            ? '范围：全部活动'
+            : `范围：${activities.find((a) => a.id === selectedId)?.activityName ?? '当前活动'}`}
+        </span>
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={() => void handleExport()}
+          className="rounded-md border border-gray-300 px-4 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
+        >
+          {exporting ? '导出中…' : '导出 CSV'}
+        </button>
       </div>
 
       {!loading && !error && (
@@ -328,9 +340,9 @@ export default function WinnersTab({ showToast }: WinnersTabProps) {
           confirmText="撤销"
           danger
           onCancel={() => setConfirmRevoke(null)}
-          onConfirm={() => void handleRevoke(confirmRevoke)}
+          onConfirm={() => handleRevoke(confirmRevoke)}
         />
       )}
-    </section>
+    </div>
   );
 }

@@ -12,6 +12,7 @@
  */
 
 import { API_BASE_URL } from './config';
+import { emptyChannels } from './cueChannels';
 import type { PublicConfigDto, PublicInvite } from '@/types/models';
 
 /** 后端统一响应体 */
@@ -58,6 +59,9 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
     intervalSeconds: 5,
     transitionMs: 1000,
     fit: 'auto',
+    mask: 'blur',
+    maskOpacity: 60,
+    maskColor: '#101018',
     background: 'stars',
     backgroundColor: '#000000',
     musicUrl: '',
@@ -66,6 +70,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
     musicVolume: 60,
     musicMode: 'sequence',
     masterMute: false,
+    musicMute: false,
     musicPlaylist: [],
     videoVolume: 80,
     videoMode: 'full',
@@ -80,7 +85,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
   },
   cue: {
     list: [],
-    ceremony: { announce: '', silenceBullet: true, musicAction: '', background: '' },
+    ceremony: { silenceBullet: true, channels: emptyChannels() },
   },
   mini: {
     activity: {

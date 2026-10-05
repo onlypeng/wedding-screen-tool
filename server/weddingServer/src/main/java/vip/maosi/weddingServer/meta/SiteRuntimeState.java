@@ -54,6 +54,14 @@ public class SiteRuntimeState {
         final AtomicReference<String> cueActive = new AtomicReference<>("");
         /** 切入环节前的空闲态快照 JSON；空串 = 没有快照。一期先预留，二期环节台写入。 */
         final AtomicReference<String> cueRestore = new AtomicReference<>("");
+        /**
+         * **仪式基线**：进入仪式之后（仪式「开始」项已生效）现场的样子，空串 = 没有基线。
+         *
+         * <p>普通环节的起点：每条环节都先回到它，再落自己的「开始」项 —— 于是环节与环节之间
+         * 不会互相串味（上一条环节推的照片墙 / 曲子不会漏进下一条），现场也不用为每条环节
+         * 反复配「结束时」把东西收回去。
+         */
+        final AtomicReference<String> cueBaseline = new AtomicReference<>("");
     }
 
     /** 纯内存那半边：大屏实时上报（volatile 整串替换，无 CAS 需求） */
@@ -121,6 +129,9 @@ public class SiteRuntimeState {
         // 一期旧库只有前三个字段；缺 cueActive/cueRestore 时保留当前值（向后兼容）
         intent.cueActive.set(src.path("cueActive").asText(""));
         intent.cueRestore.set(src.path("cueRestore").asText(""));
+        // 更早的库没有 cueBaseline：缺字段时清空（它只是「本次仪式」的临时基线，
+        // 重启后本就不该拿旧基线当起点）
+        intent.cueBaseline.set(src.path("cueBaseline").asText(""));
     }
 
     // ==================================================================
@@ -197,6 +208,17 @@ public class SiteRuntimeState {
         persist();
     }
 
+    /** 仪式基线（进入仪式之后现场的样子）；空串表示当前没有仪式基线 */
+    public String getCueBaseline() {
+        return intent.cueBaseline.get();
+    }
+
+    /** @param json 传空串表示清除基线（退出仪式时清） */
+    public void setCueBaseline(String json) {
+        intent.cueBaseline.set(json == null ? "" : json);
+        persist();
+    }
+
     /**
      * 把当前<b>意图</b>快照写进 site_setting（v2 格式 {@code {"version":2,"intent":{...}}}）；
      * 失败只记日志，不影响内存状态。实时字段永远不进这里。
@@ -211,10 +233,11 @@ public class SiteRuntimeState {
             intentNode.put("bulletEnabled", intent.bulletEnabled.get());
             intentNode.put("announce", intent.announce.get());
             intentNode.put("winners", intent.winners.get());
-            // v2 格式扩为 5 个意图字段（+ cueActive/cueRestore）。旧库只有前三个，
+            // v2 格式扩为 6 个意图字段（+ cueActive/cueRestore/cueBaseline）。旧库只有前三个，
             // applyIntent 缺字段保留当前值 → 向后兼容照常加载。
             intentNode.put("cueActive", intent.cueActive.get());
             intentNode.put("cueRestore", intent.cueRestore.get());
+            intentNode.put("cueBaseline", intent.cueBaseline.get());
 
             ObjectNode root = JsonUtils.newObject();
             root.put("version", 2);

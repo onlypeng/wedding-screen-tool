@@ -12,11 +12,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Modal from './Modal';
-import { getImagePage, getMediaList, imageRawSrc } from '@/lib/adminApi';
+import { getImagePage, getMediaList, imageThumbSrc } from '@/lib/adminApi';
 import { ListError, ListLoading } from '../ListStates';
+import { IMPORT_LABEL } from './consoleTypes';
 import type { MediaPickerKind } from './consoleTypes';
 import type { ImageMetaDto, MediaMetaDto } from '@/types/models';
 import { derivePools, filterRows, toImageRow, toMediaRow } from '../media-lib/mediaLibraryFilter';
+import { useDragSelect } from '../media-lib/useDragSelect';
 import { EMPTY_FILTERS } from '../media-lib/mediaLibraryTypes';
 import type { MediaFilters, MediaRow } from '../media-lib/mediaLibraryTypes';
 
@@ -28,19 +30,24 @@ interface MediaPickerModalProps {
   kind: MediaPickerKind;
   /** 已入库的项（回显勾选态，可选） */
   selectedIds?: number[];
+  /**
+   * 已经在大屏上的 id（只作角标提示，可选）。
+   *
+   * <p>由调用方显式传入，而不是从媒体行里读：媒体库与「大屏状态」是两件事，
+   * 挑照片时「这张已经在墙上」这条信息来自**大屏那边**，让调用方给更诚实。
+   */
+  onScreenIds?: number[];
   onClose: () => void;
   onConfirm: (result: MediaPickerResult) => void;
 }
 
-const TITLE: Record<MediaPickerKind, string> = {
-  image: '从图片库导入照片',
-  audio: '从媒体库导入音乐',
-  video: '从媒体库导入视频',
-};
+/** 标题直接引用统一的导入文案（与三个控制台按钮一字不差） */
+const TITLE: Record<MediaPickerKind, string> = IMPORT_LABEL;
 
 export default function MediaPickerModal({
   kind,
   selectedIds = [],
+  onScreenIds = [],
   onClose,
   onConfirm,
 }: MediaPickerModalProps) {
@@ -50,6 +57,8 @@ export default function MediaPickerModal({
   const [medias, setMedias] = useState<MediaMetaDto[]>([]);
   const [checked, setChecked] = useState<Set<number>>(new Set(selectedIds));
   const [filters, setFilters] = useState<MediaFilters>({ ...EMPTY_FILTERS });
+  /** 已在大屏上的 id（角标提示用） */
+  const onScreen = useMemo(() => new Set(onScreenIds), [onScreenIds]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,6 +98,17 @@ export default function MediaPickerModal({
       return next;
     });
   };
+
+  /**
+   * 拖拉多选：按住起点往下一划即可批量勾选（起点未选中 = 这一趟全加，已选中 = 这一趟全减）。
+   * 这里是「手动添加」的主入口——上传进媒体库的资源默认不进任何大屏列表，
+   * 靠它一次划一片再确认导入。
+   */
+  const drag = useDragSelect({
+    enabled: true,
+    isSelected: (id) => checked.has(id),
+    toggle,
+  });
 
   // 归一为统一行 → 共用筛选/池内核
   const rows = useMemo<MediaRow[]>(
@@ -149,6 +169,10 @@ export default function MediaPickerModal({
         <ListError message={error} onRetry={() => void load()} />
       ) : (
         <div className="flex flex-col gap-3">
+          <p className="text-[11px] text-gray-400">
+            上传进媒体库的资源<b>默认不进大屏列表</b>，在这里手动挑；按住鼠标拖过一片可批量勾选
+            （起点未选中 = 整趟加选，起点已选中 = 整趟减选）。
+          </p>
           {/* 筛选栏：关键词 / 分组单选 / 标签多选（与媒体库 Tab 同一内核） */}
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -212,14 +236,20 @@ export default function MediaPickerModal({
                 : '没有符合筛选条件的资源。'}
             </p>
           ) : kind === 'image' ? (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            <div className="grid select-none grid-cols-3 gap-2 sm:grid-cols-4">
               {visible.map((row) => {
                 const on = checked.has(row.id);
                 return (
                   <button
                     key={row.id}
                     type="button"
-                    onClick={() => toggle(row.id)}
+                    onClick={() => {
+                      // 拖选已在 pointerdown 处理过这一下，别再切一次（否则等于没变）
+                      if (drag.consumeClick()) return;
+                      toggle(row.id);
+                    }}
+                    onPointerDown={drag.onItemPointerDown(row.id)}
+                    onPointerEnter={drag.onItemPointerEnter(row.id)}
                     className={
                       'group relative aspect-square overflow-hidden rounded-md border-2 transition-colors ' +
                       (on ? 'border-rose-500' : 'border-transparent hover:border-gray-300')
@@ -228,12 +258,13 @@ export default function MediaPickerModal({
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={imageRawSrc(row.url, row.id)}
+                      // 挑照片的格子很小：用缩略图，别把 20MB+ 的原图拉进来
+                      src={imageThumbSrc(row.id, 320)}
                       alt={row.filename}
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />
-                    {row.screenEnabled ? (
+                    {onScreen.has(row.id) ? (
                       <span className="absolute left-1 top-1 rounded bg-rose-600 px-1 text-[10px] text-white">
                         大屏库
                       </span>
@@ -251,14 +282,19 @@ export default function MediaPickerModal({
               })}
             </div>
           ) : (
-            <ul className="max-h-[50vh] overflow-y-auto">
+            <ul className="max-h-[50vh] select-none overflow-y-auto">
               {visible.map((row) => {
                 const on = checked.has(row.id);
                 return (
                   <li key={row.id}>
                     <button
                       type="button"
-                      onClick={() => toggle(row.id)}
+                      onClick={() => {
+                        if (drag.consumeClick()) return;
+                        toggle(row.id);
+                      }}
+                      onPointerDown={drag.onItemPointerDown(row.id)}
+                      onPointerEnter={drag.onItemPointerEnter(row.id)}
                       className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50"
                     >
                       <span

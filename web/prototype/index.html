@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>婚礼秀 WeddingShow · 产品总览</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/proto.css" />
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand"><div class="logo">❤</div><div><b>婚礼秀 WeddingShow</b><small>PRODUCT OVERVIEW</small></div></div>
+    <div class="meta"><span class="dot-live"></span> 实时 WebSocket · 高保真原型</div>
+  </div>
+  <div class="stage">
+    <div class="home">
+      <div class="hero">
+        <div class="kicker">WEDDING SHOW · 产品原型</div>
+        <h1>婚礼秀 WeddingShow</h1>
+        <p>一套会「实时联动」的婚礼大屏与邀请系统 —— 后台一发指令，大屏与宾客手机/小程序同步响应<br><span style="color:#8a8fa0;font-size:13px">设计已依据真实项目 <b style="color:#e8d6ad">http://localhost:3000</b> 校订</span></p>
+        <div class="tags"><span>移动邀请函</span><span>16:9 婚礼大屏</span><span>管理后台</span><span>微信小程序</span><span>WebSocket 联动</span></div>
+      </div>
+
+      <div class="surfaces">
+        <a class="surf" href="invitation.html">
+          <div class="ic">📱</div><h3>邀请函</h3>
+          <p>classic 7 屏：终端 Loading（真实文案）→ 「恋」卡片 → 新人 → 夸赞 → 照片墙 → 祝福地图；9 套模板、17 槽位、文案全配置驱动、可后台实时改。</p>
+          <div class="go">进入展示 →</div>
+        </a>
+        <a class="surf" href="screen.html">
+          <div class="ic">🖥️</div><h3>婚礼大屏</h3>
+          <p>真实右上「已连接」角标 · 星空/飘雪等 6 种背景 · 4 模板 × 6 切换动画 · 实时弹幕 · 公告（顶部横幅）· 中奖名单 · 环节进度条。</p>
+          <div class="go">进入展示 →</div>
+        </a>
+        <a class="surf" href="admin.html">
+          <div class="ic">🎛️</div><h3>管理后台</h3>
+          <p>真实顶部导航 7 Tab + 操作日志（浅粉底、红粉主色 #e8534a）。大屏控制台对齐真实卡片：<b style="color:#e8d6ad">现场互动 / 流程环节 / 图片 / 音乐 / 视频 / 抽奖 / 系统维护</b>，左侧常驻实时预览 + 功能搜索。</p>
+          <div class="go">进入展示 →</div>
+        </a>
+        <a class="surf" href="miniprogram.html">
+          <div class="ic">💚</div><h3>微信小程序</h3>
+          <p>宾客端 5 Tab：首页 / 相册 / 祝福墙 / 抽奖 / 我的。对齐 mini 配置：送祝福参与抽奖（开奖倒计时）、弹幕上墙、RSVP、看现场大屏。</p>
+          <div class="go">进入展示 →</div>
+        </a>
+      </div>
+
+      <div class="hcard" style="margin-bottom:16px;padding:16px 20px">
+        <h3 style="margin-bottom:10px">演示直达 <span class="tag">一键进到指定页面</span></h3>
+        <div class="qlinks">
+          <a href="admin.html?demo=1&tab=screen">🎛️ 大屏控制台（免登录）</a>
+          <a href="admin.html?demo=1&tab=screen&mod=m-mus">🎵 音乐控制台</a>
+          <a href="admin.html?demo=1&tab=log">🕓 操作日志</a>
+          <a href="admin.html?demo=1&tab=overview">📊 后台概览</a>
+          <a href="screen.html">🖥️ 婚礼大屏 + 控制条</a>
+          <a href="invitation.html">📱 移动邀请函</a>
+          <a href="miniprogram.html">💚 微信小程序</a>
+        </div>
+      </div>
+
+      <div class="panels2">
+        <div class="hcard">
+          <h3>实时架构 <span class="tag">WS</span></h3>
+          <div class="wsflow">
+            <span class="node">管理后台</span><span class="arr">→</span>
+            <span class="node">WebSocket 服务</span><span class="arr">→</span>
+            <span class="node">婚礼大屏</span>
+          </div>
+          <div class="hint-text" style="margin-top:8px">后台每发一条指令（推照片 / 公告 / 弹幕 / 中奖 / 切环节 / 放视频），WebSocket 即时广播到大屏与现场手机、小程序，无需刷新。</div>
+          <div style="margin-top:10px;color:#aeb4c2;font-size:12px">宾客侧：小程序 / 邀请函 H5 也可反向把「弹幕、祝福、RSVP」上报 → 后台 → 大屏。</div>
+          <div class="codelist" style="margin-top:12px">
+            <div><b>1</b> 弹幕广播</div><div><b>2</b> 图片/配置刷新</div>
+            <div><b>3</b> 清弹幕</div><div><b>4</b> 主持人公告</div>
+            <div><b>5</b> 中奖名单</div><div><b>6</b> 弹幕开关</div>
+            <div><b>7/13</b> 视频播放/控制</div><div><b>8</b> 环节切换</div>
+            <div><b>9</b> 照片进度上报</div><div><b>10/11/12</b> 音乐</div>
+            <div><b>14</b> 照片墙控制</div><div><b>15/16</b> 缓存同步/清理</div>
+            <div><b>17</b> 媒体状态上报</div><div><b>20</b> 控制台状态</div>
+          </div>
+        </div>
+        <div class="hcard">
+          <h3>设计特性 <span class="tag">UX</span></h3>
+          <div class="feat"><span class="n">①</span> 大屏 6 种零依赖动态背景（星光/爱心/花瓣/光斑/飘雪/纯色），按环节可临时覆盖</div>
+          <div class="feat"><span class="n">②</span> 照片墙 4 模板（全屏/边框/拍立得/运动） × 6 切换动画，离线断网有占位层兜底</div>
+          <div class="feat"><span class="n">③</span> 邀请函 7 屏滚动翻页，入场动画门控、切屏自动重播；整体配置驱动可后台实时改</div>
+          <div class="feat"><span class="n">④</span> 后台大屏控制台对齐真实卡片：现场互动 / 流程环节 / <b style="color:#e8d6ad">图片 · 音乐 · 视频控制台</b> / 抽奖中奖 / 系统维护，带功能搜索与分区导航，左侧常驻预览</div>
+          <div class="feat"><span class="n">⑤</span> 小程序宾客端：RSVP 报名、祝福上墙、看现场大屏，与后台大屏实时联动</div>
+          <div class="feat"><span class="n">⑥</span> 密码门保护现场大屏；WS 断线自动降级 5s 轮询，容错优先不白屏</div>
+          <div class="feat"><span class="n">⑦</span> 操作可回溯：独立「操作日志」Tab（带序号、时间、关键词筛选）+ 分区一键收起 + <b style="color:#e8d6ad">Ctrl/⌘+K</b> 定位搜索、<b style="color:#e8d6ad">Esc</b> 清空；搜不到时给出同义词引导</div>
+        </div>
+      </div>
+
+      <div class="idx-preview">
+        <div class="wide16x9"><div class="scr" id="scrMain"></div></div>
+        <div class="pv-note">
+          <b style="color:#fff;font-family:var(--serif);font-size:15px">↑ 现场大屏 · 实时演示</b><br>
+          这是嵌入总览的迷你大屏，正在自动轮播照片、飘弹幕、推公告，模拟「后台 → WebSocket → 大屏」的真实数据流。<br><br>
+          进入 <a href="admin.html" style="color:var(--gold)">管理后台</a> 后可手动点按钮实时控制它；进入
+          <a href="miniprogram.html" style="color:var(--gold)">小程序</a> 也能把祝福送上来。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="assets/proto.js"></script>
+<script>
+  ScreenLib.ensure();
+  ScreenLib.autoDemo();
+</script>
+</body>
+</html>

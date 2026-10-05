@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useKeyedAsyncGuard } from '@/lib/useAsyncGuard';
 import {
   deleteImage,
   deleteMedia,
@@ -21,8 +22,6 @@ import {
   getMediaList,
   renameImage,
   renameMedia,
-  setImageScreenBatch,
-  setMediaScreenBatch,
   updateImageMeta,
   updateMediaMeta,
   uploadImage,
@@ -88,6 +87,8 @@ export interface UseMediaLibrary {
   reload: () => Promise<void>;
 
   uploads: Map<string, UploadStatus>;
+  /** 是否有上传批次正在跑（用于禁用「上传」按钮，避免连点重复选文件/重复上传） */
+  uploading: boolean;
   uploadFiles: (files: File[]) => Promise<void>;
   retryUpload: (name: string) => Promise<void>;
 
@@ -142,6 +143,16 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
   const failedFilesRef = useRef<Map<string, File>>(new Map());
   const kindRef = useRef<MediaKind>(kind);
   kindRef.current = kind;
+
+  /**
+   * 写操作互斥守卫（防连点/双击重复落库）。
+   * key 带目标 id → 同一行的同一动作互斥，不同行互不阻塞；带 id 列表 → 同一批互斥。
+   */
+  const keyed = useKeyedAsyncGuard();
+  const uploading = useMemo(
+    () => Array.from(uploads.values()).some((status) => status === 'uploading'),
+    [uploads],
+  );
 
   const load = useCallback(async (targetKind: MediaKind) => {
     setLoading(true);
@@ -270,78 +281,86 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
-      let ok = 0;
-      for (const file of files) {
-        // eslint-disable-next-line no-await-in-loop -- 串行上传，避免一次性压内存
-        if (await uploadOne(file)) ok += 1;
-      }
-      await load(kindRef.current);
-      if (ok > 0) showToast(`已上传 ${ok} 个文件`);
+      // 批次级互斥：连点「上传」不会把同一批文件传两遍
+      await keyed.run('upload', async () => {
+        let ok = 0;
+        for (const file of files) {
+          // eslint-disable-next-line no-await-in-loop -- 串行上传，避免一次性压内存
+          if (await uploadOne(file)) ok += 1;
+        }
+        await load(kindRef.current);
+        if (ok > 0) showToast(`已上传 ${ok} 个文件`);
+      });
     },
-    [uploadOne, load, showToast],
+    [keyed, uploadOne, load, showToast],
   );
 
   const retryUpload = useCallback(
     async (name: string) => {
       const file = failedFilesRef.current.get(name);
       if (!file) return;
-      await uploadOne(file);
-      await load(kindRef.current);
+      // 同一失败项的重试互斥：连点「重试」不会把同一文件传两遍
+      await keyed.run(`upload:${name}`, async () => {
+        await uploadOne(file);
+        await load(kindRef.current);
+      });
     },
-    [uploadOne, load],
+    [keyed, uploadOne, load],
   );
 
   // ---- 单条保存 / 删除 ----
 
   const saveOne = useCallback(
     async (row: MediaRow, payload: MediaEditPayload): Promise<boolean> => {
-      try {
-        if (row.kind === 'image') {
-          const newName = payload.filename?.trim();
-          if (newName && newName !== row.filename) {
-            const r = await renameImage(row.id, newName);
-            if (r.code !== 200) {
-              showToast(r.msg || '改名失败', 'error');
+      // 同一行保存互斥：连点「保存」不会重复提交
+      const result = await keyed.run(`save:${row.kind}:${row.id}`, async () => {
+        try {
+          if (row.kind === 'image') {
+            const newName = payload.filename?.trim();
+            if (newName && newName !== row.filename) {
+              const r = await renameImage(row.id, newName);
+              if (r.code !== 200) {
+                showToast(r.msg || '改名失败', 'error');
+                return false;
+              }
+            }
+            const m = await updateImageMeta(row.id, {
+              groupName: payload.groupName,
+              tags: payload.tags,
+            });
+            if (m.code !== 200) {
+              showToast(m.msg || '保存失败', 'error');
+              return false;
+            }
+          } else {
+            const newName = payload.name?.trim();
+            if (newName && newName !== row.displayName) {
+              const r = await renameMedia(row.id, newName);
+              if (r.code !== 200) {
+                showToast(r.msg || '改名失败', 'error');
+                return false;
+              }
+            }
+            const m = await updateMediaMeta(row.id, {
+              groupName: payload.groupName,
+              tags: payload.tags,
+            });
+            if (m.code !== 200) {
+              showToast(m.msg || '保存失败', 'error');
               return false;
             }
           }
-          const m = await updateImageMeta(row.id, {
-            groupName: payload.groupName,
-            tags: payload.tags,
-            screenEnabled: payload.screenEnabled,
-          });
-          if (m.code !== 200) {
-            showToast(m.msg || '保存失败', 'error');
-            return false;
-          }
-        } else {
-          const newName = payload.name?.trim();
-          if (newName && newName !== row.displayName) {
-            const r = await renameMedia(row.id, newName);
-            if (r.code !== 200) {
-              showToast(r.msg || '改名失败', 'error');
-              return false;
-            }
-          }
-          const m = await updateMediaMeta(row.id, {
-            groupName: payload.groupName,
-            tags: payload.tags,
-            screenEnabled: payload.screenEnabled,
-          });
-          if (m.code !== 200) {
-            showToast(m.msg || '保存失败', 'error');
-            return false;
-          }
+          showToast('已保存');
+          await reload();
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
+          return false;
         }
-        showToast('已保存');
-        await reload();
-        return true;
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
-        return false;
-      }
+      });
+      return result ?? false;
     },
-    [showToast, reload],
+    [keyed, showToast, reload],
   );
 
   // ---- 批量保存 ----
@@ -350,98 +369,99 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     async (ids: number[], payload: MediaBatchPayload): Promise<BatchResult> => {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const targetKind = kindRef.current;
-      let ok = 0;
-      const failed: number[] = [];
+      // 同一批 id 的批量写入互斥：连点不会把同一批改两遍（不同 id 列表互不阻塞）
+      const result = await keyed.run(`save-batch:${ids.join(',')}`, async () => {
+        let ok = 0;
+        const failed: number[] = [];
 
-      for (const id of ids) {
-        const row = byId.get(id);
-        if (!row) continue;
-        const patch: MediaMetaPatch = {};
-        if (payload.groupName !== undefined) patch.groupName = payload.groupName;
-        if (payload.tags !== undefined) {
-          patch.tags =
-            payload.tagsMode === 'append'
-              ? joinTags([...row.tags, ...splitTags(payload.tags)])
-              : joinTags(splitTags(payload.tags));
+        for (const id of ids) {
+          const row = byId.get(id);
+          if (!row) continue;
+          const patch: MediaMetaPatch = {};
+          if (payload.groupName !== undefined) patch.groupName = payload.groupName;
+          if (payload.tags !== undefined) {
+            patch.tags =
+              payload.tagsMode === 'append'
+                ? joinTags([...row.tags, ...splitTags(payload.tags)])
+                : joinTags(splitTags(payload.tags));
+          }
+          if (Object.keys(patch).length === 0) {
+            ok += 1;
+            continue;
+          }
+          try {
+            // eslint-disable-next-line no-await-in-loop -- 循环单条接口，逐条定位失败
+            const res =
+              targetKind === 'image' ? await updateImageMeta(id, patch) : await updateMediaMeta(id, patch);
+            if (res.code === 200) ok += 1;
+            else failed.push(id);
+          } catch {
+            failed.push(id);
+          }
         }
-        // 大屏可用走批量端点（下方统一处理），此处不带 screenEnabled
-        if (Object.keys(patch).length === 0) {
-          ok += 1;
-          continue;
-        }
-        try {
-          // eslint-disable-next-line no-await-in-loop -- 循环单条接口，逐条定位失败
-          const res =
-            targetKind === 'image' ? await updateImageMeta(id, patch) : await updateMediaMeta(id, patch);
-          if (res.code === 200) ok += 1;
-          else failed.push(id);
-        } catch {
-          failed.push(id);
-        }
-      }
 
-      if (payload.screenEnabled !== undefined && ids.length > 0) {
-        try {
-          const res =
-            targetKind === 'image'
-              ? await setImageScreenBatch(ids, payload.screenEnabled)
-              : await setMediaScreenBatch(ids, payload.screenEnabled);
-          if (res.code !== 200) showToast(res.msg || '大屏可用设置失败', 'error');
-        } catch (err) {
-          showToast(err instanceof Error ? err.message : '大屏可用设置失败', 'error');
-        }
-      }
-
-      await reload();
-      if (failed.length === 0) showToast(`已更新 ${ok} 项`);
-      else showToast(`已更新 ${ok} 项，${failed.length} 项失败`, 'error');
-      return { ok, failed };
+        await reload();
+        if (failed.length === 0) showToast(`已更新 ${ok} 项`);
+        else showToast(`已更新 ${ok} 项，${failed.length} 项失败`, 'error');
+        return { ok, failed };
+      });
+      // 被守卫拦下 = 同一批操作正在跑，属于「无操作」而非失败
+      return result ?? { ok: 0, failed: [] };
     },
-    [rows, showToast, reload],
+    [keyed, rows, showToast, reload],
   );
 
   const removeOne = useCallback(
     async (row: MediaRow): Promise<boolean> => {
-      try {
-        const res = row.kind === 'image' ? await deleteImage(row.id) : await deleteMedia(row.id);
-        if (res.code !== 200) {
-          showToast(res.msg || '删除失败', 'error');
+      // 同一行删除互斥：连点「确认删除」只会真正下发一次 DELETE
+      const result = await keyed.run(`delete:${row.kind}:${row.id}`, async () => {
+        try {
+          const res = row.kind === 'image' ? await deleteImage(row.id) : await deleteMedia(row.id);
+          if (res.code !== 200) {
+            showToast(res.msg || '删除失败', 'error');
+            return false;
+          }
+          showToast(`已删除「${row.displayName}」`);
+          await reload();
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : '删除失败，请重试', 'error');
           return false;
         }
-        showToast(`已删除「${row.displayName}」`);
-        await reload();
-        return true;
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : '删除失败，请重试', 'error');
-        return false;
-      }
+      });
+      return result ?? false;
     },
-    [showToast, reload],
+    [keyed, showToast, reload],
   );
 
   const removeBatch = useCallback(
     async (ids: number[]): Promise<BatchResult> => {
       const byId = new Map(rows.map((row) => [row.id, row]));
-      let ok = 0;
-      const failed: number[] = [];
-      for (const id of ids) {
-        const row = byId.get(id);
-        if (!row) continue;
-        try {
-          // eslint-disable-next-line no-await-in-loop -- 循环单条接口，逐条定位失败
-          const res = row.kind === 'image' ? await deleteImage(id) : await deleteMedia(id);
-          if (res.code === 200) ok += 1;
-          else failed.push(id);
-        } catch {
-          failed.push(id);
+      // 同一批 id 的批量删除互斥：连点「批量删除」不会把同一批删两遍
+      const result = await keyed.run(`delete-batch:${ids.join(',')}`, async () => {
+        let ok = 0;
+        const failed: number[] = [];
+        for (const id of ids) {
+          const row = byId.get(id);
+          if (!row) continue;
+          try {
+            // eslint-disable-next-line no-await-in-loop -- 循环单条接口，逐条定位失败
+            const res = row.kind === 'image' ? await deleteImage(id) : await deleteMedia(id);
+            if (res.code === 200) ok += 1;
+            else failed.push(id);
+          } catch {
+            failed.push(id);
+          }
         }
-      }
-      await reload();
-      if (failed.length === 0) showToast(`已删除 ${ok} 项`);
-      else showToast(`已删除 ${ok} 项，${failed.length} 项失败`, 'error');
-      return { ok, failed };
+        await reload();
+        if (failed.length === 0) showToast(`已删除 ${ok} 项`);
+        else showToast(`已删除 ${ok} 项，${failed.length} 项失败`, 'error');
+        return { ok, failed };
+      });
+      // 被守卫拦下 = 同一批删除正在跑，属于「无操作」而非失败
+      return result ?? { ok: 0, failed: [] };
     },
-    [rows, showToast, reload],
+    [keyed, rows, showToast, reload],
   );
 
   // ---- 下载（不打包 zip，逐个触发） ----
@@ -486,6 +506,7 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     error,
     reload,
     uploads,
+    uploading,
     uploadFiles,
     retryUpload,
     saveOne,

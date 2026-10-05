@@ -22,6 +22,7 @@ import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.response.ResEntity;
 import vip.maosi.weddingServer.service.ScreenClockService;
+import vip.maosi.weddingServer.service.ScreenService;
 import vip.maosi.weddingServer.service.ScreenStatusAssembler;
 import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.util.JsonUtils;
@@ -33,19 +34,18 @@ import java.util.List;
 /**
  * 大屏控制接口（docs/06 §4.5 6 端点 + docs/08 §2.1 一期扩展），由管理台「大屏控制」页调用。
  *
- * <p>这里做的是「服务端 → 大屏」的单向广播：管理台点一下，后端把指令推给所有
- * 连着 {@code /ws/weddingShow} 的大屏。指令码见 {@link DefinedCode}。
+ * <p><b>本类的角色：操纵「大屏服务」的入口</b>。每条指令做两件事——
+ * ① 改 {@link ScreenService} 里的权威状态；② 广播旧指令码（兼容滚动升级期可能还在跑的旧大屏）。
+ * 服务改完状态会 {@code publish()} 一份<b>全量快照</b>（{@link DefinedCode#SCREEN_SNAPSHOT}），
+ * 现场大屏与控制台预览窗都只是这份快照的渲染器，因此天然逐帧一致、刷新也不失真。
+ * 旧指令码对<b>新客户端是冗余的</b>：新大屏只认快照，否则同一件事会做两遍。
  *
- * <p><b>广播 + 状态，双保险</b>：公告与中奖名单这类「要一直挂着」的内容，除了广播
- * 还会写进 {@link SiteRuntimeState}——大屏刷新或重连之后就只剩状态可依，
- * 只广播等于设置丢失。清屏、刷新图片墙、走带类（seek/ctrl/jump）这类瞬时命令不需要状态。
+ * <p>「要一直挂着」的内容（公告 / 中奖名单 / 弹幕开关 / 清屏信号 / 走带进度）不再各存一处：
+ * 它们都在快照里，而快照由服务端持有，所以大屏刷新、重连、甚至换一块屏都不会丢。
+ * 运行态 {@link SiteRuntimeState} 只作历史出口保留（旧契约不变），不再是权威源。
  *
- * <p><b>一期走带（docs/08 §2.1 #2~#7）</b>：媒体跳转 / 音乐走带 / 推送指定音乐 /
- * 照片墙暂停恢复 / 照片墙跳张 / 弹幕恢复默认——都是瞬时指令，不落库。worktree 无
- * 大屏时钟与照片墙指挥器（三期才建），故这些指令只做纯广播（行为等价的简化实现）。
- *
- * <p><b>管理台状态推送 code 20</b>：每个控制动作之后向 {@link SessionKeys#ADMIN_WATCH}
- * 会话推一份 {@link ScreenStatusDto}（{@link DefinedCode#CONSOLE_STATUS}）。管理台不占
+ * <p><b>管理台状态推送 code 20</b>：每个控制动作之后由 {@code ScreenService#publishSnapshot()}
+ * 一并推一份 {@link ScreenStatusDto}（{@link DefinedCode#CONSOLE_STATUS}）。管理台不占
  * 大屏在线台数，只在独立会话键上收状态；推送形状与 {@code GET /screen/status} 同源
  * （{@link #buildStatus()}），杜绝「HTTP 与推送两处字段漂移」。
  *
@@ -74,6 +74,14 @@ public class ScreenController {
      */
     @Autowired(required = false)
     ScreenClockService screenClock;
+    /**
+     * <b>大屏服务</b>：所有控制指令除了照旧广播（兼容旧大屏），还要<b>镜像进权威状态</b>——
+     * 这是「大屏与预览窗由同一个控制器统一控制」的落点。
+     * {@code required=false}：standalone 单测不装配 Spring，为空时退化为改造前的纯广播行为，
+     * 既有断言不受影响。
+     */
+    @Autowired(required = false)
+    ScreenService screenService;
 
     /** 大屏当前状态：在线数、弹幕开关、活动 code、正在展示的内容、走带进度 */
     @GetMapping("/status")
@@ -100,14 +108,18 @@ public class ScreenController {
         if (!peek && screenClock != null) {
             screenClock.keepAwake();
         }
-        return RGenerator.resSuccess(ScreenStatusAssembler.liveState(siteRuntimeState, screenClock));
+        // 进度一律以「大屏服务」的权威状态现算：不依赖某块屏是否在线上报，
+        // 多屏时也不会「谁最后说话就代表谁」。
+        return RGenerator.resSuccess(ScreenStatusAssembler.liveState(siteRuntimeState, screenClock,
+                screenService == null ? null : screenService.snapshot()));
     }
 
     /**
      * 让大屏把某路媒体的播放头拨到指定秒数（docs/08 §2.1 #2，data = {@code {type, current}}）。
      *
-     * <p>管理台进度条可拖动：拖完松手发这里，后端经 {@link DefinedCode#MEDIA_SEEK} 广播。
-     * 瞬时指令不记状态——播放头本来就在走，刷新后从上报的真实进度对齐即可。
+     * <p>管理台进度条可拖动：拖完松手发这里。后端既改「大屏服务」的权威状态
+     * （{@link ScreenService#onMediaSeek}），也广播旧指令码 {@link DefinedCode#MEDIA_SEEK}
+     * 给滚动升级期的旧大屏；新大屏只认快照，所以拖动后的位置刷新、重连都不会丢。
      *
      * @param type    {@code music} 背景音乐歌单 / {@code video} 正在推送的视频
      * @param current 目标秒数（0 起算；越界拒绝）
@@ -124,6 +136,8 @@ public class ScreenController {
         payload.put("type", kind);
         payload.put("current", current);
         val delivered = broadcast("媒体跳转", JsonUtils.toJson(payload), DefinedCode.MEDIA_SEEK);
+        // 镜像进权威状态：之后所有屏（含预览窗）都从同一份快照渲染，进度不再各算各的
+        if (screenService != null) screenService.onMediaSeek(kind, current);
         pushConsoleStatus();
         val hint = delivered == 0
                 ? "当前没有大屏在线，无需跳转"
@@ -148,6 +162,7 @@ public class ScreenController {
         val payload = JsonUtils.newObject();
         payload.put("action", act);
         val delivered = broadcast("音乐控制", JsonUtils.toJson(payload), DefinedCode.MUSIC_CTRL);
+        if (screenService != null) screenService.onMusicCtrl(act);
         pushConsoleStatus();
         val label = java.util.Map.of("prev", "上一曲", "next", "下一曲",
                 "pause", "暂停", "resume", "继续", "stop", "停止");
@@ -159,7 +174,8 @@ public class ScreenController {
      * 向大屏推送一首指定的歌（docs/08 §2.1 #4，data = {@code {url, name}}）。
      *
      * <p>所有在线大屏立刻切到它，背景歌单暂停让位（停在原处）；{@code url} 传空表示
-     * 停止推送，大屏把歌单从让位处接回来。瞬时指令不记状态。
+     * 停止推送，大屏把歌单从让位处接回来。权威状态由 {@link ScreenService#onMusicPush}
+     * 持有，所以推送的歌在刷新 / 重连后仍在播（不再是「一刷新就回到歌单第一首」）。
      *
      * @param url  音乐地址，通常来自曲库（/media/raw/{id}），也支持外链
      * @param name 歌名，仅用于大屏角标
@@ -173,6 +189,7 @@ public class ScreenController {
                 .setName(stop ? "" : StringUtils.trimToEmpty(name));
         val delivered = broadcast(stop ? "停止推送音乐" : "推送音乐",
                 JsonUtils.toJson(dto), DefinedCode.MUSIC_PUSH);
+        if (screenService != null) screenService.onMusicPush(dto.getUrl(), dto.getName());
         pushConsoleStatus();
         // 响应的 msg 与 data 同为提示文案（docs/08 §2.1 示例：两者同值），管理台直接取 msg 展示
         val hint = stop
@@ -186,8 +203,9 @@ public class ScreenController {
     /**
      * 向大屏推送一段视频：整屏铺满或居中窗口播放（docs/08 §2.1 #8，data = {@code {url,mode,name,loop,muted,pauseMusic}}）。
      *
-     * <p><b>瞬时指令</b>不记状态：视频有头有尾，大屏刷新后续播半截片子反而添乱
-     * （中间结论与中奖名单不同，那两样必须一直挂着）。需要继续看，再点一次。
+     * <p>视频状态同样进「大屏服务」的权威快照（{@link ScreenService#onVideo}）：所有屏看到的是同一段、
+     * 同一播放头，刷新 / 重连后接着放，而不是某一屏从零开始。视频<b>播完由服务端判定</b>
+     * （时长取自媒体库，一块屏都不在线也照样收场），并把让位的背景音乐自动接回来。
      *
      * @param url        视频地址，通常来自视频库（/media/raw/{id}），也支持外链；传空表示停止播放
      * @param mode       {@code full} 整屏 / {@code window} 窗口
@@ -215,6 +233,10 @@ public class ScreenController {
                 .setPauseMusic(pauseMusic == null || pauseMusic);
         val delivered = broadcast(stop ? "停止视频" : "播放视频",
                 JsonUtils.toJson(dto), DefinedCode.VIDEO);
+        if (screenService != null) {
+            screenService.onVideo(dto.getUrl(), dto.getMode(), dto.getName(),
+                    dto.isLoop(), dto.isMuted(), dto.isPauseMusic());
+        }
         pushConsoleStatus();
         if (stop) {
             val stopHint = "已通知大屏收起视频" + offlineHint(delivered);
@@ -232,7 +254,8 @@ public class ScreenController {
     /**
      * 推送视频的远程控制：上一片 / 下一片 / 暂停 / 继续 / 停止（docs/08 §2.1 #9，data = {@code {action}}）。
      *
-     * <p>与音乐控制同构：管理台视频控制台的走带按钮直达这里。瞬时指令不记状态。
+     * <p>与音乐控制同构：管理台视频控制台的走带按钮直达这里，改的是权威状态
+     * （{@link ScreenService#onVideoCtrl}），因此各屏（含控制台预览窗）的走带永远一致。
      *
      * @param action prev / next / pause / resume / stop
      */
@@ -245,6 +268,7 @@ public class ScreenController {
         val payload = JsonUtils.newObject();
         payload.put("action", act);
         val delivered = broadcast("视频控制", JsonUtils.toJson(payload), DefinedCode.VIDEO_CTRL);
+        if (screenService != null) screenService.onVideoCtrl(act);
         pushConsoleStatus();
         val label = java.util.Map.of("prev", "上一片", "next", "下一片",
                 "pause", "暂停", "resume", "继续", "stop", "停止");
@@ -255,22 +279,29 @@ public class ScreenController {
     /**
      * 照片墙自动轮播暂停 / 继续（docs/08 §2.1 #5，data = {@code {action}}）。
      *
-     * <p>worktree 无服务端照片墙指挥器（三期），节拍由大屏本地计时，这里只下发暂停 / 恢复令。
+     * <p>节拍由「大屏服务」的 {@code tick()} 推进（{@link ScreenService#onPhotoCtrl}）——
+     * 这正是「现场大屏与控制台预览窗当前张永远一致」的来源。改造前由各屏本地计时，
+     * 两个实例的计时器起点不同、暂停历史不同，当前张会永久错开；<b>不要</b>再往大屏端加计时器。
      *
-     * @param action pause / resume
+     * @param action pause / resume / hide / show（hide = 停止并隐藏照片层，show = 重新显示）
      */
     @PostMapping("/photo-ctrl")
     public ResEntity<String> photoCtrl(@RequestParam String action) {
         val act = action == null ? "" : action.trim().toLowerCase();
-        if (!act.matches("pause|resume")) {
+        if (!act.matches("pause|resume|hide|show")) {
             return RGenerator.resCustom(-1, "不支持的控制动作：" + act);
         }
         val payload = JsonUtils.newObject();
         payload.put("action", act);
         val delivered = broadcast("照片墙控制", JsonUtils.toJson(payload), DefinedCode.PHOTO_CTRL);
+        if (screenService != null) screenService.onPhotoCtrl(act);
         pushConsoleStatus();
-        val hint = ("pause".equals(act)
-                ? "已暂停自动轮播（手动翻页仍可用）" : "已恢复自动轮播") + offlineHint(delivered);
+        val hint = switch (act) {
+            case "pause" -> "已暂停自动轮播（手动翻页仍可用）";
+            case "hide" -> "已隐藏大屏照片";
+            case "show" -> "已恢复显示大屏照片";
+            default -> "已恢复自动轮播";
+        } + offlineHint(delivered);
         return RGenerator.resSuccess(hint, hint);
     }
 
@@ -289,6 +320,7 @@ public class ScreenController {
         payload.put("action", "jump");
         payload.put("index", index);
         val delivered = broadcast("照片墙跳转", JsonUtils.toJson(payload), DefinedCode.PHOTO_CTRL);
+        if (screenService != null) screenService.onPhotoJump(index);
         pushConsoleStatus();
         val hint = "已跳转到第 " + (index + 1) + " 张" + offlineHint(delivered);
         return RGenerator.resSuccess(hint, hint);
@@ -355,11 +387,18 @@ public class ScreenController {
                 : "：当前没有大屏在线，打开大屏后会自动展示"), null);
     }
 
-    /** 清空大屏上正在飘的弹幕（瞬时命令，不记状态） */
+    /**
+     * 清空大屏上正在飘的弹幕。
+     *
+     * <p>清屏信号也进权威状态（{@link ScreenService#onClearBullets} 递增 {@code clearSeq}）：
+     * 否则刷新 / 重连后大屏会按「还在飘」的旧画面重新滚起来，现场看起来就是「清了又回来了」。
+     */
     @PostMapping("/clear-bullet")
     public ResEntity<String> clearBullet() {
         val pair = sessionManagerUtils.sendMessageToAll(SessionKeys.WEDDING_SHOW.name(),
                 "清空弹幕", null, DefinedCode.CLEAR_BULLET);
+        // 清屏也是「状态」：清屏信号进快照，刷新/重连后不会把已清掉的弹幕又飘回来
+        if (screenService != null) screenService.onClearBullets();
         pushConsoleStatus();
         if (pair.getLeft() != 0) return RGenerator.resSuccess("当前没有大屏在线，无需清屏", null);
         return RGenerator.resSuccess("已通知大屏清屏", null);
@@ -465,7 +504,8 @@ public class ScreenController {
      */
     private ScreenStatusDto buildStatus() {
         return ScreenStatusAssembler.assemble(siteConfigProp, siteRuntimeState,
-                sessionManagerUtils, sitePublicConfigService, screenClock);
+                sessionManagerUtils, sitePublicConfigService, screenClock,
+                screenService == null ? null : screenService.snapshot());
     }
 
     /**
@@ -475,6 +515,12 @@ public class ScreenController {
      * 管理台不在线时 {@code sendMessageToAll} 静默返回失败，无副作用。
      */
     private void pushConsoleStatus() {
+        if (screenService != null) {
+            // 大屏服务在场：由它「广播权威快照 + 推控制台状态」一并完成，这里是唯一收口点。
+            // 每一次控制动作后都播一份快照，各屏（含预览窗）据此渲染，不再依赖逐条指令。
+            screenService.publishSnapshot();
+            return;
+        }
         sessionManagerUtils.sendMessageToAll(SessionKeys.ADMIN_WATCH.name(), "控制台状态",
                 JsonUtils.toJson(buildStatus()), DefinedCode.CONSOLE_STATUS);
     }

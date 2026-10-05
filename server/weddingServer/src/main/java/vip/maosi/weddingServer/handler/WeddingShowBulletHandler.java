@@ -2,6 +2,7 @@ package vip.maosi.weddingServer.handler;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotNull;
+import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -11,6 +12,7 @@ import vip.maosi.weddingServer.meta.SiteRuntimeState;
 import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.service.ScreenClockService;
+import vip.maosi.weddingServer.service.ScreenService;
 import vip.maosi.weddingServer.util.JsonUtils;
 import vip.maosi.weddingServer.util.SessionManagerUtils;
 
@@ -43,6 +45,7 @@ import vip.maosi.weddingServer.util.SessionManagerUtils;
  *
  * @author Alex（工程师，移植 / SC1-BE-3）
  */
+@Slf4j
 @Component
 public class WeddingShowBulletHandler implements WebSocketHandler {
 
@@ -61,6 +64,14 @@ public class WeddingShowBulletHandler implements WebSocketHandler {
      */
     @Autowired(required = false)
     ScreenClockService screenClock;
+
+    /**
+     * 大屏服务：上行在这里被当作<b>传感器</b>喂给它（缓冲卡顿纠偏、播完通知），
+     * 由它决定「下一首放什么 / 播放头该在哪」——「谁说了算」始终在服务端。
+     * {@code required=false}：standalone 单测不装配 Spring，为空时跳过。
+     */
+    @Autowired(required = false)
+    ScreenService screenService;
 
     @Override
     public void afterConnectionEstablished(@NotNull WebSocketSession session) throws Exception {
@@ -98,6 +109,9 @@ public class WeddingShowBulletHandler implements WebSocketHandler {
     @Override
     public void handleMessage(@NotNull WebSocketSession session, @NotNull WebSocketMessage<?> message) throws Exception {
         if (!(message instanceof TextMessage)) return;
+        // 「这块屏还活着」的唯一证据：任何一帧都续期（含心跳、含后面的预览窗早退路径）。
+        // 在线台数只认窗口内说过话的连接，否则掉线的屏会一直挂在线列表里。
+        sessionManagerUtils.touch(session);
         // 预览窗上行一律忽略：预览窗是本机镜像、不是现场消费者——既不写运行态、不转发给管理台，
         // 也不续期控制器生命周期（否则管理台一开预览就把 IDLE 顶成 ACTIVE，掩盖真实停摆）。
         if (isPreviewSession(session)) return;
@@ -132,6 +146,11 @@ public class WeddingShowBulletHandler implements WebSocketHandler {
         val payload = extractPayload(node);
         if (payload == null) return;
         keepAwake();
+        // 先喂给大屏服务：它才是权威状态的主人（播完切片 / 卡顿纠偏都由它决定），
+        // 改完会把新快照广播给所有屏。下面写运行态只是保留既有出口（旧契约不变）。
+        if (screenService != null) {
+            screenService.onClientReport(payload);
+        }
         if (payload.has("music") && !payload.get("music").isNull()) {
             siteRuntimeState.setScreenMusicState(JsonUtils.toJson(payload.get("music")));
         }
@@ -184,18 +203,39 @@ public class WeddingShowBulletHandler implements WebSocketHandler {
         }
     }
 
+    /**
+     * 传输层异常：<b>「对端已经没了」的最早信号</b>，必须在这里就把会话摘掉。
+     *
+     * <p>原本是空实现，代价很实在：Spring / Tomcat 的 WebSocket 写入是异步的，socket 断掉时
+     * 失败通常<b>不会</b>抛给 {@code sendMessage} 的调用方，而是送到这里（或干脆静默）。
+     * 于是掉线的屏会一直占着在线数——控制台显示「1 台大屏在线」、操作者以为现场屏开着，
+     * 广播还持续投进黑洞，只能等容器的空闲上限（见 {@code WebSocketConfig}）兜底，
+     * 白报一两分钟。实测就踩到过。
+     */
     @Override
-    public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
-
+    public void handleTransportError(WebSocketSession session, Throwable exception) {
+        log.info("[会话] 传输异常，摘除连接：session={}（{}）",
+                session.getId(), exception == null ? "unknown" : exception.getMessage());
+        dropConnection(session);
     }
 
     @Override
-    public void afterConnectionClosed(WebSocketSession session, CloseStatus closeStatus) throws Exception {
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus closeStatus) {
+        dropConnection(session);
+    }
+
+    /**
+     * 摘除连接（传输异常与正常关闭共用）。
+     *
+     * <p>按建立时记下的会话键移除：一条通道里的管理台 / 预览窗会话不能被当成大屏台数误删。
+     * 关闭连接由 {@link SessionManagerUtils} 负责（带 {@code isOpen} 守卫，
+     * 已断开的连接再关是安全的空操作）。
+     */
+    private void dropConnection(WebSocketSession session) {
         val attributes = session.getAttributes();
         Object key = attributes == null ? null : attributes.get(KEY_ATTR);
         sessionManagerUtils.removeSession(
                 key == null ? SessionKeys.WEDDING_SHOW.name() : key.toString(), session);
-        session.close();
     }
 
     @Override

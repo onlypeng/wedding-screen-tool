@@ -3,18 +3,23 @@
 /**
  * 统一媒体库 Tab（docs/11 §3.3）—— 三子 Tab 的壳。
  *
- * 管理 `kind / filters / selection / batchMode`，装配工具栏、批量条与三个 Pane，
+ * <p>管理 `kind / filters / selection / batchMode`，装配工具栏、批量条与三个 Pane，
  * 并统一挂载单条编辑 / 批量设置 / 二次确认弹窗。数据与写操作全部来自
  * `useMediaLibrary`（同一内核，三 Pane 与挑选弹窗共用）。
  *
- * 三子 Tab 严格分离（音乐/视频走 `media`，图片走 `image`），**不混排**。
- * 「一键推送刷新大屏」保留为图片子 Tab 的工具栏动作（Q4）。
+ * <p>三子 Tab 严格分离（音乐/视频走 `media`，图片走 `image`），**不混排**。
+ *
+ * <p><b>职责边界（2026-10-02 收窄）</b>：这里**只做文件管理**——上传、分组、标签、
+ * 筛选、改名、下载、删除。原先散落在本页的大屏入口（「加入大屏 / 移出大屏」「大屏可用」
+ * 「一键推送刷新大屏」）与音乐行的「设为邀请函 / 大屏音乐」全部移除：
+ * 那些属于**大屏控制台**的职责，同一件事有两个入口时现场最容易点错，
+ * 而且没人知道以哪边的状态为准。本页因此不再感知任何大屏状态。
  */
 
 import { useEffect, useState } from 'react';
 import ConfirmDialog from './ConfirmDialog';
 import { ListError, ListLoading } from './ListStates';
-import { pushImageDisplay } from '@/lib/adminApi';
+import { useAsyncGuard } from '@/lib/useAsyncGuard';
 import MediaBatchBar from './media-lib/MediaBatchBar';
 import MediaBatchModal from './media-lib/MediaBatchModal';
 import MediaEditModal from './media-lib/MediaEditModal';
@@ -26,10 +31,10 @@ import { useMediaLibrary } from './media-lib/useMediaLibrary';
 import type { MediaBatchPayload, MediaKind, MediaRow } from './media-lib/mediaLibraryTypes';
 import type { ShowToast } from './useToast';
 
-const KIND_TABS: Array<{ key: MediaKind; label: string }> = [
-  { key: 'audio', label: '音乐' },
-  { key: 'image', label: '图片' },
-  { key: 'video', label: '视频' },
+const KIND_TABS: Array<{ key: MediaKind; label: string; icon: string }> = [
+  { key: 'audio', label: '音乐', icon: '🎵' },
+  { key: 'image', label: '图片', icon: '🖼️' },
+  { key: 'video', label: '视频', icon: '🎬' },
 ];
 
 const KIND_EMPTY_HINT: Record<MediaKind, string> = {
@@ -49,8 +54,13 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
   const [batchOpen, setBatchOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<MediaRow | null>(null);
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [pushing, setPushing] = useState(false);
+
+  /**
+   * 忙碌态一律由「互斥守卫」驱动，而不是裸 `useState`：
+   * 裸 state 的更新是异步的，连点两下时第二次读到的仍是旧值，两次都会放行（实测会产生 2 次 DELETE）。
+   */
+  const busyGuard = useAsyncGuard();
+  const busy = busyGuard.pending;
 
   // 切换子 Tab → 退出批量、关闭弹窗，避免跨类型误操作
   useEffect(() => {
@@ -61,19 +71,8 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
     setConfirmBatchDelete(false);
   }, [lib.kind]);
 
-  async function runBusy(fn: () => Promise<void>) {
-    setBusy(true);
-    try {
-      await fn();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const handleToggleScreen = (row: MediaRow) =>
-    runBusy(async () => {
-      await lib.saveBatch([row.id], { tagsMode: 'append', screenEnabled: !row.screenEnabled });
-    });
+  /** 互斥执行：连点期间第二次调用被直接忽略 */
+  const runBusy = (fn: () => Promise<void>) => busyGuard.run(fn);
 
   const handleDownloadOne = (row: MediaRow) => {
     void lib.downloadRows([row]);
@@ -118,22 +117,7 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
     });
   };
 
-  const handlePush = async () => {
-    if (pushing) return;
-    setPushing(true);
-    try {
-      const res = await pushImageDisplay();
-      if (res.code === 200) showToast(res.msg || '已推送大屏刷新图片墙');
-      else showToast(res.msg || '推送失败', 'error');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '推送失败，请重试', 'error');
-    } finally {
-      setPushing(false);
-    }
-  };
-
   const uploadEntries = Array.from(lib.uploads.entries());
-  const isImageKind = lib.kind === 'image';
 
   const paneProps = {
     rows: lib.visibleRows,
@@ -144,37 +128,39 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
     onEdit: (row: MediaRow) => setEditing(row),
     onDelete: (row: MediaRow) => setConfirmDelete(row),
     onDownload: handleDownloadOne,
-    onToggleScreen: handleToggleScreen,
   };
 
   return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {KIND_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            onClick={() => lib.setKind(tab.key)}
-            className={
-              'rounded-md px-4 py-1.5 text-sm transition-colors ' +
-              (lib.kind === tab.key
-                ? 'bg-rose-600 font-medium text-white'
-                : 'border border-gray-300 text-gray-600 hover:bg-gray-100')
-            }
-          >
-            {tab.label}
-          </button>
-        ))}
-        {isImageKind ? (
-          <button
-            type="button"
-            onClick={() => void handlePush()}
-            disabled={pushing}
-            className="ml-auto rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-          >
-            {pushing ? '推送中…' : '一键推送刷新大屏'}
-          </button>
-        ) : null}
+    <section className="flex flex-col gap-4">
+      {/* 类型切换：分段控件（比一排独立按钮更像「一个选择器」） */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex rounded-xl border border-gray-200 bg-gray-50 p-1">
+          {KIND_TABS.map((tab) => {
+            const on = lib.kind === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => lib.setKind(tab.key)}
+                aria-current={on}
+                className={
+                  'inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm transition-all ' +
+                  (on
+                    ? 'bg-white font-medium text-rose-600 shadow-sm'
+                    : 'text-gray-500 hover:text-gray-700')
+                }
+              >
+                <span aria-hidden="true">{tab.icon}</span>
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-xs text-gray-400">
+          媒体库只负责文件本身：上传、分组、标签、改名、下载、删除。
+          <br className="hidden sm:block" />
+          「哪些进大屏 / 哪首当背景音乐」请到「大屏控制」里设置。
+        </p>
       </div>
 
       <MediaLibraryToolbar
@@ -188,6 +174,7 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
         selectionCount={lib.selection.size}
         batchMode={batchMode}
         busy={busy}
+        uploading={lib.uploading}
         onUpload={(files) => void lib.uploadFiles(files)}
         onToggleBatchMode={() => setBatchMode((v) => !v)}
         onCreateGroupApply={applyCreateGroup}
@@ -282,16 +269,14 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
         <ConfirmDialog
           title="确认删除"
           message={
-            `确定删除「${confirmDelete.displayName}」吗？` +
-            (confirmDelete.screenEnabled
-              ? '该资源正在被使用（已加入大屏），删除后大屏/邀请函对应位置将不再展示。'
-              : '删除后大屏轮播与已保存的邀请函槽位将不再展示该资源。')
+            `确定删除「${confirmDelete.displayName}」吗？此操作不可恢复。` +
+            '若该文件正被大屏或邀请函引用，对应位置会不再展示。'
           }
           confirmText="删除"
           danger
           onCancel={() => setConfirmDelete(null)}
           onConfirm={() =>
-            void runBusy(async () => {
+            runBusy(async () => {
               await lib.removeOne(confirmDelete);
               setConfirmDelete(null);
             })
@@ -306,7 +291,7 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
           confirmText="批量删除"
           danger
           onCancel={() => setConfirmBatchDelete(false)}
-          onConfirm={() => void doBatchDelete()}
+          onConfirm={() => doBatchDelete()}
         />
       ) : null}
     </section>

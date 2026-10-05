@@ -2,6 +2,7 @@ package vip.maosi.weddingServer.service;
 
 import lombok.val;
 import vip.maosi.weddingServer.dto.ScreenLiveStateDto;
+import vip.maosi.weddingServer.dto.ScreenSnapshotDto;
 import vip.maosi.weddingServer.dto.ScreenStatusDto;
 import vip.maosi.weddingServer.meta.SessionKeys;
 import vip.maosi.weddingServer.meta.SiteConfigProp;
@@ -50,6 +51,24 @@ public final class ScreenStatusAssembler {
                                            SessionManagerUtils sessionManagerUtils,
                                            SitePublicConfigService sitePublicConfigService,
                                            ScreenClockService screenClock) {
+        return assemble(siteConfigProp, siteRuntimeState, sessionManagerUtils,
+                sitePublicConfigService, screenClock, null);
+    }
+
+    /**
+     * 组装大屏状态快照（<b>权威版本</b>）：{@code photoIndex} / {@code cacheState} 一律以
+     * {@link ScreenSnapshotDto} 为准——那是「大屏服务」持有的唯一权威状态，
+     * 而不再取自「最后一个上报的大屏」（多屏时会代表错的那块屏，且现场没开大屏就没有值）。
+     *
+     * @param snapshot 权威快照；传 {@code null} 时回落到旧的「取运行态」行为
+     *                 （供既有单测与未接入大屏服务的场景使用）
+     */
+    public static ScreenStatusDto assemble(SiteConfigProp siteConfigProp,
+                                           SiteRuntimeState siteRuntimeState,
+                                           SessionManagerUtils sessionManagerUtils,
+                                           SitePublicConfigService sitePublicConfigService,
+                                           ScreenClockService screenClock,
+                                           ScreenSnapshotDto snapshot) {
         val config = sitePublicConfigService.effective();
         return new ScreenStatusDto()
                 .setOnline(sessionManagerUtils.onlineCount(SessionKeys.WEDDING_SHOW.name()))
@@ -66,8 +85,18 @@ public final class ScreenStatusAssembler {
                 // 三期：真实生命周期（ACTIVE/IDLE/FROZEN）。未装配时钟时回落 ACTIVE，
                 // 保证一期 standalone 单测（未注时钟）仍看到「恒 ACTIVE」的旧契约。
                 .setLifecycle(screenClock == null ? ScreenClockService.ACTIVE : screenClock.currentLifecycle())
-                .setPhotoIndex(photoIndexOf(siteRuntimeState))
-                .setCacheState(siteRuntimeState.getCacheState());
+                .setPhotoIndex(snapshot == null
+                        ? photoIndexOf(siteRuntimeState)
+                        : snapshot.getPhoto().getIndex())
+                .setCacheState(cacheStateOf(siteRuntimeState, snapshot));
+    }
+
+    /** 缓存进度：优先取权威快照（大屏服务持有），无进度时回落运行态里可能存在的「同步中」占位。 */
+    private static String cacheStateOf(SiteRuntimeState siteRuntimeState, ScreenSnapshotDto snapshot) {
+        if (snapshot == null) return siteRuntimeState.getCacheState();
+        val cache = snapshot.getCache();
+        if (cache == null || cache.isEmpty()) return siteRuntimeState.getCacheState();
+        return JsonUtils.toJson(cache);
     }
 
     /**
@@ -82,12 +111,76 @@ public final class ScreenStatusAssembler {
      */
     public static ScreenLiveStateDto liveState(SiteRuntimeState siteRuntimeState,
                                                ScreenClockService screenClock) {
+        return liveState(siteRuntimeState, screenClock, null);
+    }
+
+    /**
+     * 组装「大屏正在播放」实时快照（<b>权威版本</b>）。
+     *
+     * <p>改造要点：音乐 / 视频 / 照片进度一律由 {@link ScreenSnapshotDto} <b>现算</b>，
+     * 而不是回放「最后一个上报的大屏」那份原样 JSON。区别在于：
+     * <ul>
+     *   <li>多块屏时不会「谁最后说话就代表谁」；</li>
+     *   <li>现场一块屏都没开时，进度依然存在（服务端自己有时间轴）；</li>
+     *   <li>除了算好的 {@code current}，还额外给出 {@code position/positionedAt}，
+     *       控制台可据此本地插值，进度条每帧都顺滑，不必等下一次推送。</li>
+     * </ul>
+     *
+     * @param snapshot 权威快照；传 {@code null} 时回落到旧的「读运行态上报」行为
+     */
+    public static ScreenLiveStateDto liveState(SiteRuntimeState siteRuntimeState,
+                                               ScreenClockService screenClock,
+                                               ScreenSnapshotDto snapshot) {
+        val lifecycle = screenClock == null ? ScreenClockService.ACTIVE : screenClock.currentLifecycle();
+        if (snapshot == null) {
+            return new ScreenLiveStateDto()
+                    .setScreenMusicState(siteRuntimeState.getScreenMusicState())
+                    .setScreenVideoState(siteRuntimeState.getScreenVideoState())
+                    .setScreenProgress(siteRuntimeState.getScreenProgress())
+                    .setPhotoIndex(photoIndexOf(siteRuntimeState))
+                    .setLifecycle(lifecycle);
+        }
         return new ScreenLiveStateDto()
-                .setScreenMusicState(siteRuntimeState.getScreenMusicState())
-                .setScreenVideoState(siteRuntimeState.getScreenVideoState())
-                .setScreenProgress(siteRuntimeState.getScreenProgress())
-                .setPhotoIndex(photoIndexOf(siteRuntimeState))
-                .setLifecycle(screenClock == null ? ScreenClockService.ACTIVE : screenClock.currentLifecycle());
+                .setScreenMusicState(mediaStateJson(
+                        snapshot.getMusic().getUrl(), snapshot.getMusic().getName(),
+                        snapshot.getMusic().isPlaying(), snapshot.getMusic().isStopped(),
+                        snapshot.getMusic().getPosition(), snapshot.getMusic().getPositionedAt(),
+                        snapshot.getMusic().getDuration()))
+                .setScreenVideoState(mediaStateJson(
+                        snapshot.getVideo().isVisible() ? snapshot.getVideo().getUrl() : "",
+                        snapshot.getVideo().getName(),
+                        snapshot.getVideo().isPlaying(), false,
+                        snapshot.getVideo().getPosition(), snapshot.getVideo().getPositionedAt(),
+                        snapshot.getVideo().getDuration()))
+                .setScreenProgress(snapshot.getPhoto() == null ? "" : JsonUtils.toJson(snapshot.getPhoto()))
+                .setPhotoIndex(snapshot.getPhoto().getIndex())
+                .setLifecycle(lifecycle);
+    }
+
+    /**
+     * 把权威媒体状态编成控制台认识的那条 JSON。
+     *
+     * <p>形如 {@code {url,name,playing,stopped,current,duration,position,positionedAt,ts}}——
+     * 既保留了旧字段（{@code current/duration/playing}，旧解析照常可用），
+     * 又多了 {@code position/positionedAt} 供控制台本地推算。
+     */
+    private static String mediaStateJson(String url, String name, boolean playing, boolean stopped,
+                                         double position, long positionedAt, double duration) {
+        val now = System.currentTimeMillis();
+        val current = playing && positionedAt > 0
+                ? position + (now - positionedAt) / 1000.0
+                : position;
+        val node = JsonUtils.newObject();
+        node.put("url", url == null ? "" : url);
+        node.put("name", name == null ? "" : name);
+        node.put("playing", playing);
+        node.put("stopped", stopped);
+        node.put("current", Math.round(Math.max(0, current) * 10) / 10.0);
+        node.put("duration", duration);
+        node.put("position", position);
+        node.put("positionedAt", positionedAt);
+        node.put("ts", now);
+        return JsonUtils.toJson(node);
     }
 
     /**

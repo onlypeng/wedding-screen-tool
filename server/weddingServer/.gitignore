@@ -32,5 +32,10 @@ build/
 ### VS Code ###
 .vscode/
 
+# 本机调试运行期数据（勿入库）：
+#   data/wedding_show.db  → SQLite 调试库（application-sqlite.yaml）
+#   data/media/**         → 曲库/视频落盘文件（site.media.storage-path 默认 ./data/media）
+/data/
+
 # 说明：application-prod.yaml 以「占位模板」形式纳入版本管理（密钥由部署方注入）。
 # 如需忽略真实密钥文件，请在本地使用 application-prod-local.yaml。

@@ -37,6 +37,14 @@ public class SitePublicConfigService {
     @Autowired
     MediaService mediaService;
 
+    /** 设置项的动作取值（与 CueController 的执行语义一一对应） */
+    private static final String MODE_PAUSE = "pause";
+    private static final String MODE_STOP = "stop";
+    private static final String MODE_RESOURCE = "resource";
+    private static final String MODE_RESTORE = "restore";
+    /** 旧背景动作里的「恢复为配置背景」——新模型里等同 stop */
+    private static final String MODE_RESET = "reset";
+
     /** 配置自检只跑一次（挂在这里而非启动事件：本方法必然被调用，不依赖时序） */
     private final AtomicBoolean checked = new AtomicBoolean(false);
 
@@ -74,6 +82,9 @@ public class SitePublicConfigService {
                         .setIntervalSeconds(site.getScreen().getIntervalSeconds())
                         .setTransitionMs(site.getScreen().getTransitionMs())
                         .setFit(site.getScreen().getFit())
+                        .setMask(site.getScreen().getMask())
+                        .setMaskOpacity(site.getScreen().getMaskOpacity())
+                        .setMaskColor(site.getScreen().getMaskColor())
                         .setBackground(site.getScreen().getBackground())
                         .setBackgroundColor(site.getScreen().getBackgroundColor())
                         .setMusicUrl(site.getScreen().getMusicUrl())
@@ -82,6 +93,7 @@ public class SitePublicConfigService {
                         .setMusicVolume(site.getScreen().getMusicVolume())
                         .setMusicMode(site.getScreen().getMusicMode())
                         .setMasterMute(site.getScreen().isMasterMute())
+                        .setMusicMute(site.getScreen().isMusicMute())
                         .setMusicPlaylist(toTracks(site.getScreen().getMusicPlaylist()))
                         .setVideoVolume(site.getScreen().getVideoVolume())
                         .setVideoMode(site.getScreen().getVideoMode())
@@ -96,6 +108,9 @@ public class SitePublicConfigService {
                         .setCeremony(new PublicConfigDto.Cue.Ceremony()
                                 .setAnnounce(site.getCue().getCeremony().getAnnounce())
                                 .setSilenceBullet(site.getCue().getCeremony().isSilenceBullet())
+                                .setRestore(site.getCue().getCeremony().isRestore())
+                                // 旧字段一并发下去：migrateCueChannels() 要把它们搬进 channels，
+                                // 这样「yaml 里配过 / 老覆盖值里配过」的仪式设置不会在升级后悄悄失效
                                 .setMusicAction(site.getCue().getCeremony().getMusicAction())
                                 .setBackground(site.getCue().getCeremony().getBackground())))
                 .setWechatEnabled(isWechatConfigured());
@@ -108,7 +123,7 @@ public class SitePublicConfigService {
         // 同样必须在合并之后做——否则覆盖值里的旧值会盖掉归一结果。不写库、不改 yaml。
         merged.getScreen().setMusicMode(normalizeMusicMode(merged.getScreen().getMusicMode()));
         // 环节音乐地址不入库（媒体删了要跟着失效），每次下发时按 musicId 现解析（docs/08 §4.4）
-        resolveCueMedia(merged.getCue());
+        migrateCueChannels(merged.getCue());
         if (checked.compareAndSet(false, true)) {
             warnMissingConfig(merged);
         }
@@ -116,39 +131,166 @@ public class SitePublicConfigService {
     }
 
     /**
-     * 按环节绑定的 {@code musicId} 解析出可直接播放的地址与曲名（docs/08 §4.4）。
+     * 把历史配置迁移进新的「设置项」结构（原地改，既不写库也不改 yaml）。
      *
-     * <p>{@code musicUrl}/{@code musicName} 是<b>派生字段</b>：媒体被删后旧地址必然失效，
-     * 只有每次下发时按 id 现解析才永远指向当前曲库。因此它们不进 {@code site_setting}
-     * 覆盖值（{@code cue/save} 保存前会剔除，见 {@code CueController}）。
+     * <p>要兼容三代形状，缺一层就会出现「升级后设置悄悄失效」——那比报错难查得多：
+     * <ol>
+     *   <li>最早：平铺字段（{@code musicId/musicAction/mediaType/imageUrls/videoUrl/background}）；</li>
+     *   <li>上一版：{@code channels} 四通道（{@code target + startAction + endAction}）；</li>
+     *   <li>现在：{@code channels} 五项（音乐/视频/图片/背景/**公告**），每项 {@code start}/{@code end}，
+     *       开始侧可选「选择资源」并带参数（组内循环、公告常驻与时长）。</li>
+     * </ol>
      *
-     * <p>默认空 list：不在此处塞默认环节清单——「零配置」基线就是空清单，由管理台
-     * 「编辑环节」写入（docs/08 §4.3），避免覆盖用户数据。渲染端对空清单自行兜底。
-     *
-     * <p>{@code mediaService} 缺失（standalone 单测直接 new 本服务、只注入部分协作者）
-     * 时按「无曲库」处理：空清单直接返回，非空清单则解析为空地址，不抛异常。
+     * <p>迁移只在目标为空时填，绝不覆盖用户新配的值；旧的 {@code startAction=apply}（背景「切到所选样式」）
+     * 与「选了资源 = 切过去」在新模型里是同一件事（{@code mode=resource}）。
+     * 仪式各项的结束档空着时补 {@code restore}，保持「退出仪式即恢复原状」的旧语义与默认。
      */
-    private void resolveCueMedia(PublicConfigDto.Cue cue) {
-        if (cue == null || cue.getList() == null || cue.getList().isEmpty()) return;
-        if (mediaService == null) return;
+    private void migrateCueChannels(PublicConfigDto.Cue cue) {
+        if (cue == null) return;
+        val ceremony = cue.getCeremony();
+        if (ceremony != null) {
+            val ch = ensureChannels(ceremony.getChannels());
+            ceremony.setChannels(ch);
+            // 整份配置只要有一项是新的，就认定已经迁移过，不再从旧字段搬
+            if (!anyConfigured(ch)) {
+                // 五个通道都要迁：只迁其中几个会让「视频 / 图片」的旧设置**静默消失**
+                // （实测踩过：老 channels 里 image.target=51 与 video.startAction=pause 被漏掉）
+                // 旧：音乐动作（""=不干预 / pause=切入暂停·结束恢复）
+                migrateChannel(ch.getMusic(), null, ceremony.getMusicAction(), null, true);
+                migrateChannel(ch.getVideo(), null, null, null, true);
+                migrateChannel(ch.getImage(), null, null, null, true);
+                // 旧：背景样式（有值 = 切入切过去）
+                migrateChannel(ch.getBackground(), ceremony.getBackground(), "apply", null, true);
+                // 旧：仪式公告（有文本 = 切入推送）
+                migrateChannel(ch.getAnnounce(), ceremony.getAnnounce(), "apply", null, true);
+            }
+        }
+        if (cue.getList() == null) return;
         for (PublicConfigDto.Cue.Item item : cue.getList()) {
             if (item == null) continue;
-            if (item.getMusicId() == null) {
-                item.setMusicUrl("");
-                item.setMusicName("");
-                continue;
-            }
-            val media = mediaService.getById(item.getMusicId());
-            if (media == null) {
-                // 媒体已被删除：留空，大屏跳过切歌（不误播旧的失效地址）
-                item.setMusicUrl("");
-                item.setMusicName("");
-                continue;
-            }
-            val meta = mediaService.toMeta(media);
-            item.setMusicUrl(meta.getUrl());
-            item.setMusicName(meta.getName());
+            val ch = ensureChannels(item.getChannels());
+            item.setChannels(ch);
+            if (anyConfigured(ch)) continue;
+            migrateChannel(ch.getMusic(),
+                    item.getMusicId() == null ? null : String.valueOf(item.getMusicId()),
+                    item.getMusicAction(), null, false);
+            migrateChannel(ch.getVideo(), item.getVideoUrl(), item.getVideoAction(), null, false);
+            migrateChannel(ch.getImage(),
+                    item.getImageUrls() == null || item.getImageUrls().isEmpty()
+                            ? null : String.join(",", imageIdsOf(item.getImageUrls())),
+                    item.getImageAction(), null, false);
+            migrateChannel(ch.getBackground(), item.getBackground(), null, null, false);
+            migrateChannel(ch.getAnnounce(), item.getAnnounce(), null, null, false);
         }
+    }
+
+    /**
+     * 这份配置里是否已经有「新模型」的内容（任一项配了动作或资源）。
+     *
+     * <p>为什么需要它：迁移只在目标为空时填，而「显式选不干预」与「还没迁移」在 JSON 里
+     * 都是空值——库里若残着旧字段，用户明明选了「不干预」却会被旧值顶成「暂停」。
+     * 加这道闸后：只要配置里出现过任何新内容，就整体认定「已迁移」，旧字段一律不再参与。
+     */
+    private static boolean anyConfigured(PublicConfigDto.Cue.Channels channels) {
+        for (val channel : List.of(channels.getMusic(), channels.getVideo(), channels.getImage(),
+                channels.getBackground(), channels.getAnnounce())) {
+            if (channel == null) continue;
+            if (channel.getStart() != null
+                    && (!isBlank(channel.getStart().getMode())
+                        || !channel.getStart().getTargets().isEmpty())) {
+                return true;
+            }
+            if (channel.getEnd() != null && !isBlank(channel.getEnd().getMode())) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 把单个通道的历史字段搬进 {@code start}/{@code end}。
+     *
+     * @param legacyTarget      旧资源（{@code target} 或更早的平铺字段），可为空
+     * @param legacyStartAction 旧开始动作（{@code pause/stop/apply/空}），可为空
+     * @param legacyEndAction   旧结束动作，可为空（当前历史里只在 channels 形状下出现过）
+     * @param ceremony          true = 仪式（结束档空着时默认补 {@code restore}）
+     */
+    private static void migrateChannel(PublicConfigDto.Cue.Channel channel, String legacyTarget,
+                                       String legacyStartAction, String legacyEndAction, boolean ceremony) {
+        if (channel == null) return;
+        val start = channel.getStart() == null ? new PublicConfigDto.Cue.Start() : channel.getStart();
+        val end = channel.getEnd() == null ? new PublicConfigDto.Cue.Start() : channel.getEnd();
+        channel.setStart(start).setEnd(end);
+        if (start.getTargets() == null) start.setTargets(new ArrayList<>());
+        if (end.getTargets() == null) end.setTargets(new ArrayList<>());
+
+        val target = firstNonBlank(legacyTarget, channel.getTarget());
+        val startAction = firstNonBlank(legacyStartAction, channel.getStartAction());
+        val endAction = firstNonBlank(legacyEndAction, channel.getEndAction());
+
+        if (isBlank(start.getMode())) {
+            if (MODE_PAUSE.equals(startAction)) {
+                start.setMode(MODE_PAUSE);
+            } else if (MODE_STOP.equals(startAction)) {
+                start.setMode(MODE_STOP);
+            } else if (StringUtils.isNotBlank(target)) {
+                // 「选了资源」与「切到所选样式」在新模型里是同一件事
+                start.setMode(MODE_RESOURCE);
+                if (start.getTargets().isEmpty()) start.setTargets(splitTargets(target));
+            }
+        }
+        if (isBlank(end.getMode())) {
+            if (MODE_PAUSE.equals(endAction)) {
+                end.setMode(MODE_PAUSE);
+            } else if (MODE_STOP.equals(endAction) || MODE_RESET.equals(endAction)) {
+                // 旧背景的 reset（恢复配置背景）= 新模型的 stop
+                end.setMode(MODE_STOP);
+            } else if (ceremony) {
+                // 仪式默认「恢复仪式前」——退出仪式就回到进来之前的样子
+                end.setMode(MODE_RESTORE);
+            }
+        }
+    }
+
+    /** 资源标识可能是逗号分隔（图片 id 列表），统一拆成列表 */
+    private static List<String> splitTargets(String raw) {
+        val out = new ArrayList<String>();
+        for (String part : raw.split(",")) {
+            val trimmed = part.trim();
+            if (StringUtils.isNotBlank(trimmed)) out.add(trimmed);
+        }
+        return out;
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        if (StringUtils.isNotBlank(a)) return a.trim();
+        return StringUtils.isNotBlank(b) ? b.trim() : "";
+    }
+
+    /** {@code channels} 兜底非空（老配置里这个字段压根不存在） */
+    private static PublicConfigDto.Cue.Channels ensureChannels(PublicConfigDto.Cue.Channels channels) {
+        val ch = channels == null ? new PublicConfigDto.Cue.Channels() : channels;
+        if (ch.getMusic() == null) ch.setMusic(new PublicConfigDto.Cue.Channel());
+        if (ch.getVideo() == null) ch.setVideo(new PublicConfigDto.Cue.Channel());
+        if (ch.getImage() == null) ch.setImage(new PublicConfigDto.Cue.Channel());
+        if (ch.getBackground() == null) ch.setBackground(new PublicConfigDto.Cue.Channel());
+        if (ch.getAnnounce() == null) ch.setAnnounce(new PublicConfigDto.Cue.Channel());
+        return ch;
+    }
+
+    /** 从 {@code /image/raw/53} 这类地址里取出图片 id（取不出来就跳过该条） */
+    private static List<String> imageIdsOf(List<String> urls) {
+        val ids = new ArrayList<String>();
+        for (String url : urls) {
+            if (StringUtils.isBlank(url)) continue;
+            val trimmed = url.trim();
+            val cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf(':'));
+            val tail = cut >= 0 ? trimmed.substring(cut + 1) : trimmed;
+            if (StringUtils.isNumeric(tail)) ids.add(tail);
+        }
+        return ids;
+    }
+
+    private static boolean isBlank(String value) {
+        return StringUtils.isBlank(value);
     }
 
     /** 仅解析 share 段（yaml 默认 + 覆盖值合并），供 /wxconfig/getH5Config 合并使用 */

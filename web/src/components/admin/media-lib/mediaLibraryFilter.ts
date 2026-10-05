@@ -28,7 +28,6 @@ export function toMediaRow(dto: MediaMetaDto): MediaRow {
     filename: dto.filename ?? '',
     groupName: dto.groupName ?? '',
     tags: splitTags(dto.tags),
-    screenEnabled: dto.screenEnabled === true,
     url: dto.url && dto.url.trim() ? dto.url : `/media/raw/${dto.id}`,
     meta: dto.durationMs ?? null,
   };
@@ -43,7 +42,6 @@ export function toImageRow(dto: ImageMetaDto): MediaRow {
     filename: dto.filename ?? '',
     groupName: dto.groupName ?? '',
     tags: splitTags(dto.tags),
-    screenEnabled: dto.screenEnabled === true,
     url: dto.url && dto.url.trim() ? dto.url : `/image/raw/${dto.id}`,
     meta: typeof dto.fileSize === 'number' ? dto.fileSize : null,
   };

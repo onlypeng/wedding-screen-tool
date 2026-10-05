@@ -27,6 +27,7 @@ jwt:
     - /activity/getActivityWinList
     - /bullet/getBulletList
     - /image/list
+    - /image/screen-list
     - /manage/login
     - /manage/setting
     - /config/**
@@ -34,6 +35,7 @@ jwt:
     - /media/raw/**
     - /media/meta
     - /image/raw/**
+    - /image/thumb/**
     - /ws/weddingShow
     - /error
     - /favicon.ico

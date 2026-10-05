@@ -16,6 +16,7 @@ import vip.maosi.weddingServer.dto.ScreenStateDto;
 import vip.maosi.weddingServer.meta.SiteRuntimeState;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.response.ResEntity;
+import vip.maosi.weddingServer.service.ScreenService;
 import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.util.JsonUtils;
 
@@ -42,6 +43,13 @@ public class ConfigController {
     SiteRuntimeState siteRuntimeState;
     @Autowired
     SitePublicConfigService sitePublicConfigService;
+    /**
+     * 大屏服务：{@code /config/screen-state} 要把它的权威快照一并下发，
+     * 大屏据此在进页 / 重连后一次性对齐全部动态状态。
+     * {@code required=false}：standalone 单测不装配 Spring，为空时该字段留空（不影响既有断言）。
+     */
+    @Autowired(required = false)
+    ScreenService screenService;
 
     /** 站点公开配置：文案、地图、分享、功能开关、邀请函与模板设置 */
     @GetMapping("/public")
@@ -125,7 +133,11 @@ public class ConfigController {
                 .setMusicMode(config.getScreen().getMusicMode())
                 .setMasterMute(config.getScreen().isMasterMute())
                 .setMusicPlaylist(config.getScreen().getMusicPlaylist())
-                .setTransitionMs(config.getScreen().getTransitionMs());
+                .setTransitionMs(config.getScreen().getTransitionMs())
+                // 权威动态状态（照片第几张 / 音乐播到哪 / 视频在不在播 / 环节与覆盖层）。
+                // 散字段（template/background/…）是配置，快照是「现在应有的画面」，
+                // 两者分开正是为了让配置链一行都不用改。
+                .setSnapshot(screenService == null ? null : screenService.snapshotJson());
         return RGenerator.resSuccess(dto);
     }
 }

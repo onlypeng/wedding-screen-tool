@@ -149,10 +149,19 @@ public class PublicConfigDto {
         private String effect = "fade";
         /** 每张图停留秒数 */
         private int intervalSeconds = 5;
-        /** 两张图之间「切换动画」的时长（毫秒）；大屏端会夹取 200–5000 */
+        /** 两张图之间「切换动画」的时长（毫秒）；大屏端会夹取 0–2000（0 = 不做过渡直接切换） */
         private int transitionMs = 1000;
-        /** 照片填充方式：auto / cover / contain / blur */
+        /** 显示方式：face 智能聚焦（铺满 + 自动识别主体/人脸）/ contain 完整显示（不裁剪） */
         private String fit = "auto";
+        /**
+         * 照片与背景之间的遮罩：off 关闭 / solid 纯色 / frost 磨砂玻璃 / gradient 图片主色渐变 /
+         * blur 照片模糊 / mirror 镜像反射 / tile 平铺马赛克（未知值大屏回落 blur）。
+         */
+        private String mask = "blur";
+        /** 遮罩不透明度 0–100（0 = 透明，与关闭等价） */
+        private int maskOpacity = 60;
+        /** 纯色遮罩的颜色（mask=solid 时有效），如 #101018 */
+        private String maskColor = "#101018";
         /** 背景样式：none / stars / hearts / petals / bokeh / snow（未知值大屏回落 stars） */
         private String background = "stars";
         /** 纯色底 / background=none 时的底色，如 #000000 */
@@ -167,8 +176,26 @@ public class PublicConfigDto {
         private int musicVolume = 60;
         /** 播放模式：single / sequence / random / once（旧值 loop / order 由服务端归一为 sequence） */
         private String musicMode = "sequence";
-        /** 大屏音乐 / 视频总开关（true = 全场静默，只改 muted，不打断播放） */
+        /**
+         * 大屏声音总开关（true = 全场静音：音乐 / 视频 / 任何音源一律不出声）。
+         *
+         * <p>只改 `muted`，**不打断播放**（保留 currentTime）；命名沿用历史的 `masterMute`
+         * 以免破坏既有配置与前端契约，但语义不限于音乐。
+         */
         private boolean masterMute;
+        /**
+         * 背景音乐静音（true = 只静音音乐，视频照常出声）。
+         *
+         * <p>与 {@link #masterMute} 是**两个东西**，现场语义不同：
+         * <ul>
+         *   <li>{@code masterMute} —— 总闸。仪式致辞 / 突发状况时一键让**全场**彻底没声音；</li>
+         *   <li>{@code musicMute} —— 只针对背景音乐。比如要放一段带声的视频、
+         *       但不想让背景音乐叠在上面时用它（视频声照常）。</li>
+         * </ul>
+         * 两者都只改 {@code muted}、不打断播放；音乐的实际静音判定是
+         * 「{@code masterMute || musicMute}」，视频只看 {@code masterMute}。
+         */
+        private boolean musicMute;
         /** 背景音乐播放列表；为空时回落到单曲 musicUrl */
         private List<Track> musicPlaylist = new ArrayList<>();
         /** 推送视频的音量 0–100 */
@@ -221,21 +248,118 @@ public class PublicConfigDto {
         /** 仪式模式（虚拟环节「ceremony」）的各项设置 */
         private Ceremony ceremony = new Ceremony();
 
-        /** 仪式模式设置（四字段）：切入时只做环境动作，结束按快照回落 */
+        /**
+         * 一个设置项的绑定：**开始（切入时）+ 结束（结束时）**（docs/08 §4.2）。
+         *
+         * <p>五个设置项（音乐 / 视频 / 图片 / 背景 / 公告）共用这一个形状，所以管理台里五行长得一样：
+         * 每行两个下拉 —— 左边「开始时做什么」、右边「结束时做什么」；
+         * 「开始」选了「选择资源…」才在下方展开二级列表（挑具体资源 + 参数）。
+         *
+         * <p>旧字段（target/name/url/startAction/endAction）保留只为读历史配置时迁移，
+         * 管理台不再写入、执行不再读取。
+         */
+        @Data
+        @Accessors(chain = true)
+        public static class Channel {
+            /** 开始侧（切入环节 / 进入仪式时） */
+            private Start start = new Start();
+            /**
+             * 结束侧（结束环节 / 退出仪式时）。
+             *
+             * <p>与开始侧**同形**：除「不干预 / 暂停 / 停止」外也能「选择资源」——
+             * 现场确实有这种需求（比如退出仪式时把照片墙换成另一组、或换一首曲子），
+             * 两侧形状不同会让控件只能写一半。
+             *
+             * <p>仅仪式多一档 {@code restore}（恢复仪式前），它是 {@code mode} 的一个取值。
+             */
+            private Start end = new Start();
+
+            // -------- 以下为旧字段：仅供迁移 --------
+
+            /** @deprecated 迁移进 {@code start.targets} */
+            @Deprecated
+            private String target = "";
+            /** @deprecated 兼容保留 */
+            @Deprecated
+            private String name = "";
+            /** @deprecated 派生字段，迁移后不再使用 */
+            @Deprecated
+            private String url = "";
+            /** @deprecated 迁移进 {@code start.mode} / {@code end.mode} */
+            @Deprecated
+            private String startAction = "";
+            /** @deprecated 迁移进 {@code end.mode} */
+            @Deprecated
+            private String endAction = "";
+        }
+
+        /**
+         * 一侧设置（开始侧与结束侧共用同一形状）。
+         *
+         * <p>{@code mode} 取值：{@code ""}=不干预（保持当前效果，默认）/ {@code pause}=暂停 /
+         * {@code stop}=停止 / {@code resource}=选择资源并播放（此时 {@code targets} 才有意义）/
+         * {@code restore}=恢复仪式前（**仅仪式结束侧**）。
+         */
+        @Data
+        @Accessors(chain = true)
+        public static class Start {
+            /** 动作：""=不干预 / pause=暂停 / stop=停止 / resource=选择资源 / restore=恢复仪式前（仅仪式结束侧） */
+            private String mode = "";
+            /**
+             * 资源标识（{@code resource} 模式下有效，按通道含义不同）：
+             * 音乐 = media id；视频 = 播放地址；图片 = 图片 id；背景 = 样式名；公告 = 公告文本。
+             */
+            private List<String> targets = new ArrayList<>();
+            /** 音乐 / 视频 / 图片：是否在所选组内循环（默认循环） */
+            private boolean loop = true;
+            /** 公告：是否常驻（false = 显示 {@code durationSec} 秒后自动关闭） */
+            private boolean persist = true;
+            /** 公告：显示时长（秒），{@code persist=false} 时生效 */
+            private int durationSec = 30;
+        }
+
+        /** 五个设置项（音乐 / 视频 / 图片 / 背景 / 公告），顺序即管理台展示顺序 */
+        @Data
+        @Accessors(chain = true)
+        public static class Channels {
+            private Channel music = new Channel();
+            private Channel video = new Channel();
+            private Channel image = new Channel();
+            private Channel background = new Channel();
+            private Channel announce = new Channel();
+        }
+
+        /**
+         * 仪式模式设置：与环节**同样的五个设置项**，外加每项结束侧多一档「恢复仪式前」。
+         *
+         * <p>切入仪式时按各项的「开始」生效，退出时按各项的「结束」生效 —— 与环节完全同构，
+         * 所以管理台里两个弹窗共用同一套控件（{@code CueChannelRows}）。
+         */
         @Data
         @Accessors(chain = true)
         public static class Ceremony {
-            /** 切入时推送的公告（留空 = 不动当前公告） */
-            private String announce = "";
-            /** true = 切入时静默弹幕（服务端强制拒收） */
+            /** true = 切入时静默弹幕（服务端强制拒收）；退出仪式时按进入前状态还原 */
             private boolean silenceBullet = true;
-            /** 音乐动作：{@code pause} = 切入暂停·结束恢复；空 = 不干预 */
+            /** 五个设置项（音乐 / 视频 / 图片 / 背景 / 公告） */
+            private Channels channels = new Channels();
+
+            // -------- 以下为旧字段：仅供迁移 --------
+
+            /** @deprecated 迁移进 {@code channels.announce.start} */
+            @Deprecated
+            private String announce = "";
+            /** @deprecated 迁移成各项 {@code end.mode=restore}（已由每项自己的结束档取代） */
+            @Deprecated
+            private boolean restore = true;
+            /** @deprecated 迁移进 {@code channels.music.start.mode} */
+            @Deprecated
             private String musicAction = "";
-            /** 背景样式：none / stars / hearts / petals / bokeh / snow；空 = 不干预 */
+            /** @deprecated 迁移进 {@code channels.background.start.targets} */
+            @Deprecated
             private String background = "";
         }
 
-        /** 单个环节（四通道绑定：音乐 / 媒体 / 公告 / 背景） */
+        /** 单个环节（四通道绑定：音乐 / 视频 / 图片 / 背景） */
         @Data
         @Accessors(chain = true)
         public static class Item {
@@ -243,41 +367,70 @@ public class PublicConfigDto {
             private String id;
             /** 环节名（按钮上的字） */
             private String name;
-            /** 环节音乐（media 表 id；空表示不切歌） */
-            private Integer musicId;
-            /** 环节音乐动作（空 / pause 暂停 / stop 停止） */
-            private String musicAction = "";
-            /** 环节音乐播放地址（服务端按 musicId 现解析，不入库） */
-            private String musicUrl;
-            /** 环节音乐名（服务端解析，不入库） */
-            private String musicName;
             /** 环节公告（空 = 不动当前公告） */
             private String announce;
             /** 环节中是否保持弹幕开放（默认保持；致辞类环节建议关闭） */
             private boolean keepBullet = true;
-            /** 展示媒体类型：none / image / video */
+            /**
+             * 五个设置项（音乐 / 视频 / 图片 / 背景 / 公告）——**新的唯一真源**。
+             *
+             * <p>下面那批 {@code musicId}/{@code mediaType}/{@code *Action} 是旧字段：
+             * 只为了让历史配置能反序列化并迁移进这里，管理台不再写入、执行不再读取。
+             */
+            private Channels channels = new Channels();
+
+            // ---------------- 以下为旧字段：仅供迁移，勿再使用 ----------------
+
+            /** @deprecated 已由各项自己的结束档取代（环节不提供「恢复」档） */
+            @Deprecated
+            private boolean restore = true;
+            /** @deprecated 迁移进 {@code channels.music.target} */
+            @Deprecated
+            private Integer musicId;
+            /** @deprecated 迁移进 {@code channels.music.startAction} */
+            @Deprecated
+            private String musicAction = "";
+            /** 环节音乐播放地址（服务端按 musicId 现解析，不入库） */
+            @Deprecated
+            private String musicUrl;
+            /** 环节音乐名（服务端解析，不入库） */
+            @Deprecated
+            private String musicName;
+            /** @deprecated 迁移进 {@code channels.image}/{@code channels.video} */
+            @Deprecated
             private String mediaType = "none";
-            /** 图片组地址（mediaType=image 时按顺序轮播） */
+            /** @deprecated 迁移进 {@code channels.image.target} */
+            @Deprecated
             private List<String> imageUrls = new ArrayList<>();
-            /** 视频地址（mediaType=video 时播放） */
+            /** @deprecated 迁移进 {@code channels.video.target} */
+            @Deprecated
             private String videoUrl;
-            /** 视频名（角标显示用） */
+            /** @deprecated 迁移进 {@code channels.video.name} */
+            @Deprecated
             private String videoName;
-            /** 展示方式（旧字段，兼容保留） */
+            /** @deprecated 兼容保留 */
+            @Deprecated
             private String display = "loop";
-            /** 全屏轮播每张停留秒数（旧字段，兼容保留） */
+            /** @deprecated 兼容保留 */
+            @Deprecated
             private int loopSeconds = 6;
-            /** 环节图片动作：空 / pause / stop */
+            /** @deprecated 迁移进 {@code channels.image.startAction} */
+            @Deprecated
             private String imageAction = "";
-            /** 图片展示模式：loop / hold（空回落旧字段 display） */
+            /** @deprecated 兼容保留 */
+            @Deprecated
             private String imageDisplay = "";
-            /** 全屏轮播每张停留秒数（0 回落旧字段 loopSeconds） */
+            /** @deprecated 兼容保留 */
+            @Deprecated
             private int imageLoopSeconds = 0;
-            /** 环节视频动作：空 / pause / stop */
+            /** @deprecated 迁移进 {@code channels.video.startAction} */
+            @Deprecated
             private String videoAction = "";
-            /** 视频展示方式：full / window（空回落旧字段 display） */
+            /** @deprecated 兼容保留 */
+            @Deprecated
             private String videoDisplay = "";
-            /** 环节背景样式（空 = 不改变背景） */
+            /** @deprecated 迁移进 {@code channels.background.target} */
+            @Deprecated
             private String background = "";
         }
     }

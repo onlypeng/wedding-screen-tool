@@ -14,6 +14,7 @@ import vip.maosi.weddingServer.meta.SiteRuntimeState;
 import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.util.SessionManagerUtils;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.HashMap;
 
@@ -117,6 +118,19 @@ class WeddingShowBulletHandlerTest {
 
         verify(sessionManagerUtils).removeSession(eq(SessionKeys.ADMIN_WATCH.name()), eq(session));
         verify(sessionManagerUtils, never()).removeSession(eq(SessionKeys.WEDDING_SHOW.name()), any());
+    }
+
+    @Test
+    @DisplayName("传输异常（对端已死）同样摘除会话：否则在线数一直虚高、广播白投")
+    void transportError_removesSession() throws Exception {
+        WebSocketSession session = session("");
+        handler.afterConnectionEstablished(session);
+
+        // 这曾是空实现：信号被直接丢掉，掉线的屏一直占着在线数，
+        // 只能等容器的会话空闲上限兜底（控制台白报一两分钟「有屏在线」）
+        handler.handleTransportError(session, new IOException("broken pipe"));
+
+        verify(sessionManagerUtils).removeSession(eq(SessionKeys.WEDDING_SHOW.name()), eq(session));
     }
 
     // ------------------------------------------------------------------

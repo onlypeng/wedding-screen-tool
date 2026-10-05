@@ -199,7 +199,7 @@ export default function UsersTab({ showToast }: UsersTabProps) {
           confirmText="封禁"
           danger
           onCancel={() => setConfirmBan(null)}
-          onConfirm={() => void applyBan(confirmBan, true)}
+          onConfirm={() => applyBan(confirmBan, true)}
         />
       )}
     </section>

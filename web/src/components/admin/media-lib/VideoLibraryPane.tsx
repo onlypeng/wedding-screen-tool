@@ -1,16 +1,19 @@
 'use client';
 
 /**
- * 视频子 Tab（docs/11 §3.3）：网格 + 首帧预览，点击播放。
+ * 视频子 Tab：网格 + 首帧预览，点击播放。
  *
- * 缩略用 `<video src={url}#t=0.5 preload="metadata" muted>` 取首帧（零依赖）；
- * 点击卡片打开预览弹层播放（`/media/raw/{id}` 支持 Range，可拖动）。
- * 卡片展示时长、分组/标签、大屏可用角标与 下载/编辑/删除 操作。
+ * <p>缩略用 `<video src={url}#t=0.5 preload="metadata" muted>` 取首帧（零依赖，只要一小段 Range）；
+ * 点击卡片打开放大层播放（`/media/raw/{id}` 支持 Range，可拖动）。
+ *
+ * <p>本页只管文件（播放 / 下载 / 编辑 / 删除）。「哪段进大屏视频库」在「大屏控制」
+ * 的视频控制台里选。
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { mediaRawSrc } from '@/lib/adminApi';
 import { ListEmpty } from '../ListStates';
+import { useDragSelect } from './useDragSelect';
 import type { MediaRow } from './mediaLibraryTypes';
 
 interface VideoLibraryPaneProps {
@@ -22,7 +25,6 @@ interface VideoLibraryPaneProps {
   onEdit: (row: MediaRow) => void;
   onDelete: (row: MediaRow) => void;
   onDownload: (row: MediaRow) => void;
-  onToggleScreen: (row: MediaRow) => void;
 }
 
 /** 毫秒 → `m:ss`（未知返回空串） */
@@ -41,9 +43,28 @@ export default function VideoLibraryPane({
   onEdit,
   onDelete,
   onDownload,
-  onToggleScreen,
 }: VideoLibraryPaneProps) {
   const [preview, setPreview] = useState<MediaRow | null>(null);
+  const previewRef = useRef<HTMLVideoElement>(null);
+
+  /** 拖拉多选（仅批量模式） */
+  const drag = useDragSelect({
+    enabled: batchMode,
+    isSelected: (id) => selection.has(id),
+    toggle: onToggleSelect,
+  });
+
+  /**
+   * 关闭放大层：先把声音停掉再卸载。
+   *
+   * <p>不用「effect 清理里 removeAttribute('src')」那种写法——{@code reactStrictMode}
+   * 会把 effect 跑两遍，而 src 这个 prop 前后没变，React 不会再写回去，
+   * 元素就永久失去 src（预览打不开）。在关闭回调里 pause 覆盖所有关闭路径，且与双跑无关。
+   */
+  function closePreview() {
+    previewRef.current?.pause();
+    setPreview(null);
+  }
 
   if (rows.length === 0) {
     return <ListEmpty text="没有匹配的视频，试试重置筛选或点击「上传」添加视频。" />;
@@ -51,22 +72,40 @@ export default function VideoLibraryPane({
 
   return (
     <div>
+      {batchMode ? (
+        <p className="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-[11px] text-gray-500">
+          按住鼠标拖过一片可批量勾选（起点未选中 = 整趟加选，起点已选中 = 整趟减选）。
+        </p>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {rows.map((row) => {
           const src = mediaRawSrc(row.url, row.id);
+          const selected = selection.has(row.id);
           return (
             <div
               key={row.id}
+              onPointerDown={drag.onItemPointerDown(row.id)}
+              onPointerEnter={drag.onItemPointerEnter(row.id)}
               className={
-                'group overflow-hidden rounded-md border bg-white ' +
-                (selection.has(row.id) ? 'border-rose-500' : 'border-gray-200')
+                'group flex flex-col overflow-hidden rounded-xl border bg-white transition-all ' +
+                (selected
+                  ? 'border-rose-400 ring-2 ring-rose-100'
+                  : 'border-gray-200 hover:-translate-y-0.5 hover:border-rose-200 hover:shadow-md')
               }
             >
-              <div className="relative">
+              <div className="relative bg-black">
                 <button
                   type="button"
-                  onClick={() => (batchMode ? onToggleSelect(row.id) : setPreview(row))}
-                  className="block aspect-video w-full bg-black"
+                  onClick={() => {
+                    if (batchMode) {
+                      if (drag.consumeClick()) return;
+                      onToggleSelect(row.id);
+                      return;
+                    }
+                    setPreview(row);
+                  }}
+                  className="relative block aspect-video w-full"
                   title={batchMode ? '点击勾选' : '点击播放'}
                 >
                   {/* eslint-disable-next-line jsx-a11y/media-has-caption -- 首帧静音预览 */}
@@ -74,10 +113,10 @@ export default function VideoLibraryPane({
                     src={`${src}#t=0.5`}
                     preload="metadata"
                     muted
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
                   />
                   <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-sm text-white backdrop-blur-sm transition-transform group-hover:scale-110">
                       ▶
                     </span>
                   </span>
@@ -86,72 +125,62 @@ export default function VideoLibraryPane({
                   <span
                     aria-hidden="true"
                     className={
-                      'absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full text-xs ' +
-                      (selection.has(row.id) ? 'bg-rose-600 text-white' : 'bg-black/40 text-white')
+                      'absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full text-[11px] shadow ' +
+                      (selected ? 'bg-rose-600 text-white' : 'bg-black/35 text-white')
                     }
                   >
-                    {selection.has(row.id) ? '✓' : ''}
-                  </span>
-                ) : null}
-                {row.screenEnabled ? (
-                  <span className="absolute left-1 top-1 rounded bg-rose-600 px-1 text-[10px] text-white">
-                    大屏库
+                    {selected ? '✓' : ''}
                   </span>
                 ) : null}
               </div>
-              <div className="p-2">
-                <p className="truncate text-xs text-gray-700" title={row.filename}>
+
+              <div className="flex flex-1 flex-col gap-1.5 p-2.5">
+                <p className="truncate text-[13px] font-medium text-gray-800" title={row.filename}>
                   {row.displayName}
                 </p>
                 <p className="text-[11px] text-gray-400">
                   {formatDuration(row.meta) || '时长未知'} · #{row.id}
                 </p>
+
                 {row.groupName || row.tags.length > 0 ? (
-                  <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1">
                     {row.groupName ? (
-                      <span className="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">
+                      <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">
                         {row.groupName}
                       </span>
                     ) : null}
                     {row.tags.map((tag) => (
-                      <span key={tag} className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-600">
+                      <span key={tag} className="rounded-md bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-600">
                         {tag}
                       </span>
                     ))}
                   </div>
                 ) : null}
-                <div className="mt-2 flex flex-wrap items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onToggleScreen(row)}
-                    disabled={busy}
-                    className={
-                      'rounded border px-1.5 py-0.5 text-[11px] transition-colors disabled:opacity-60 ' +
-                      (row.screenEnabled
-                        ? 'border-rose-300 bg-rose-50 text-rose-700'
-                        : 'border-gray-300 text-gray-600 hover:bg-gray-100')
-                    }
-                  >
-                    {row.screenEnabled ? '移出大屏' : '加入大屏'}
-                  </button>
+
+                {/* 按操作按钮不该起拖选：掐断冒泡 */}
+                <div
+                  className="mt-auto flex flex-wrap items-center gap-1 pt-1"
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
                   <button
                     type="button"
                     onClick={() => onDownload(row)}
-                    className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-100"
+                    className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50"
                   >
                     下载
                   </button>
                   <button
                     type="button"
                     onClick={() => onEdit(row)}
-                    className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-100"
+                    className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50"
                   >
                     编辑
                   </button>
                   <button
                     type="button"
                     onClick={() => onDelete(row)}
-                    className="rounded border border-red-200 px-1.5 py-0.5 text-[11px] text-red-600 transition-colors hover:bg-red-50"
+                    disabled={busy}
+                    className="rounded-md border border-red-200 px-1.5 py-0.5 text-[11px] text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60"
                   >
                     删除
                   </button>
@@ -164,24 +193,25 @@ export default function VideoLibraryPane({
 
       {preview ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
-          onClick={() => setPreview(null)}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={closePreview}
           role="dialog"
           aria-modal="true"
           aria-label={preview.filename}
         >
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <video
+            ref={previewRef}
             src={mediaRawSrc(preview.url, preview.id)}
             controls
             autoPlay
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[80vh] max-w-[80vw] rounded-md bg-black"
+            className="max-h-[80vh] max-w-[80vw] rounded-lg bg-black shadow-2xl"
           />
           <button
             type="button"
-            onClick={() => setPreview(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-sm text-gray-700 hover:bg-white"
+            onClick={closePreview}
+            className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-sm text-gray-700 transition-colors hover:bg-white"
           >
             关闭
           </button>

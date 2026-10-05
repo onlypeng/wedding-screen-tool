@@ -314,7 +314,7 @@ export default function BulletsTab({ showToast }: BulletsTabProps) {
           confirmText="封禁"
           danger
           onCancel={() => setConfirmBan(null)}
-          onConfirm={() => void applyBan(confirmBan, true)}
+          onConfirm={() => applyBan(confirmBan, true)}
         />
       )}
 
@@ -329,7 +329,7 @@ export default function BulletsTab({ showToast }: BulletsTabProps) {
           confirmText="清理"
           danger
           onCancel={() => setConfirmClear(false)}
-          onConfirm={() => void doClear()}
+          onConfirm={() => doClear()}
         />
       )}
     </section>

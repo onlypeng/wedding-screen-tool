@@ -7,7 +7,9 @@
  *   ① 状态源 —— {@link useScreenConsole}：WS code 20 为主 + 轮询降级（§1.3 / §10 R6）；
  *   ② 配置源 —— `GET /admin/api/setting/public` → `config.screen`，经
  *      {@link patchScreenCfg} 打补丁（默认 300ms 防抖，`immediate` 立即下发）；
- *   ③ 页头快捷 —— ⟳刷新状态 / 📋复制大屏地址 / 📦缓存大屏资源 / 🧹清理缓存 / 🔒大屏密码；
+ *   ③ 运维工具 —— ⟳刷新状态 / 📋复制大屏地址 / 📦缓存大屏资源 / 🧹清理缓存 / 🔒大屏密码；
+ *      **已下放到「现场快捷」卡内**（原在页头独占一行，占约 34px 垂直空间）；
+ *      弹层（密码 / 清理二次确认）仍由本组件持有并渲染在缩放容器之外；
  *   ④ 网格（6 张真实卡）—— 预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频。
  *
  * 组装 {@link ConsoleCtx} 下发各卡片，避免每张卡片各带一长串 props。
@@ -19,13 +21,14 @@ import {
   screenCacheClear,
   screenCacheSync,
 } from '@/lib/adminApi';
-import { patchScreenCfg, type ScreenCfgPatch } from '@/lib/screenConsole';
+import { patchScreenCfg, flushPendingScreenCfg, type ScreenCfgPatch } from '@/lib/screenConsole';
 import { clearLocalCache } from '@/lib/screenCache';
 import ConfirmDialog from './ConfirmDialog';
 import { ListError, ListLoading } from './ListStates';
 import type { ShowToast } from './useToast';
 import type { PublicScreen, ScreenCacheProgress } from '@/types/models';
 import { useScreenConsole } from './screen/useScreenConsole';
+import ConsoleFitScale from './screen/ConsoleFitScale';
 import ScreenConsoleGrid from './screen/ScreenConsoleGrid';
 import PreviewCard from './screen/PreviewCard';
 import QuickDeckCard from './screen/QuickDeckCard';
@@ -52,7 +55,7 @@ function parseCacheState(raw?: string): ScreenCacheProgress | null {
 }
 
 export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
-  const { status, live, liveAt, photoIndex, loading, error, polling, refresh, busy, run } =
+  const { status, live, liveAt, photoIndex, photoPaused, photoHidden, musicPushed, loading, error, polling, refresh, busy, run } =
     useScreenConsole();
 
   const [screenCfg, setScreenCfg] = useState<PublicScreen | null>(null);
@@ -100,6 +103,15 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
   useEffect(() => {
     void loadCfg();
   }, [loadCfg]);
+
+  /**
+   * 切走本 Tab 时把「还没下发的配置补丁」立刻冲刷掉。
+   *
+   * 音量这类高频操作走 300ms 防抖，用户拖完滑杆马上切 Tab 的话，补丁还挂在防抖窗口里；
+   * 虽然模块级定时器最终也会发，但「我明明调了却没生效」的观感就出在这一瞬间。
+   * 卸载即冲刷（幂等：没有挂起补丁时什么都不做），重开时读到的必然是已落库的值。
+   */
+  useEffect(() => () => void flushPendingScreenCfg(), []);
 
   /** 下发 `screen` 段补丁并回填生效配置 */
   const applyPatch = useCallback(async (patch: ScreenCfgPatch, immediate = false) => {
@@ -193,7 +205,7 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
       try {
         await run('masterMute', async () => {
           await applyPatch({ masterMute: next }, true);
-          showToast(next ? '大屏音乐已静默' : '大屏音乐已恢复出声');
+          showToast(next ? '大屏已静音（所有声音）' : '大屏已恢复出声');
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : '操作失败，请重试', 'error');
@@ -235,111 +247,56 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
     live,
     liveAt,
     photoIndex,
+    photoPaused,
+    photoHidden,
+    musicPushed,
     screenCfg,
     busy,
     run,
     refresh,
     applyPatch,
     showToast,
+    // 原「页头快捷」下放进现场快捷卡（省掉整条页头的垂直空间）；
+    // 弹层开关仍在父级，避免被 ConsoleFitScale 的 transform 变成 fixed 包含块
+    tools: {
+      cacheBusy,
+      cacheText,
+      clearLocal,
+      setClearLocal,
+      onRefresh: () => void doRefresh(),
+      onCopyUrl: () => void copyScreenUrl(),
+      onCacheSync: () => void doCacheSync(),
+      onRequestClear: () => setConfirmClear(true),
+      onOpenPassword: () => setPasswordOpen(true),
+      passwordSet: Boolean(status?.screenPasswordSet),
+    },
   };
 
   return (
-    <section className="flex flex-col gap-4" data-testid="screen-control-tab">
-      {/* 页头快捷 */}
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-2 text-base font-semibold text-gray-900">大屏控制台</h2>
-        <button
-          type="button"
-          onClick={() => void doRefresh()}
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100"
-        >
-          ⟳ 刷新状态
-        </button>
-        <button
-          type="button"
-          onClick={() => void copyScreenUrl()}
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100"
-        >
-          📋 复制大屏地址
-        </button>
-        <button
-          type="button"
-          onClick={() => void doCacheSync()}
-          disabled={cacheBusy === 'sync'}
-          title="通知在线大屏把照片墙 / 音乐 / 视频等资源预取进浏览器缓存（幂等，只补差额）"
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-          data-testid="cache-sync-btn"
-        >
-          📦 缓存大屏资源
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirmClear(true)}
-          disabled={cacheBusy === 'clear'}
-          title="清空所有在线大屏的本地资源缓存"
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-60"
-          data-testid="cache-clear-btn"
-        >
-          🧹 清理缓存
-        </button>
-        <label
-          className="flex items-center gap-1.5 text-sm text-gray-600"
-          title="清单按「大屏专用库 + 当前歌单 + 环节绑定资源」取；本机与大屏同源、缓存是同一份"
-        >
-          <input
-            type="checkbox"
-            checked={clearLocal}
-            onChange={(event) => setClearLocal(event.target.checked)}
-            data-testid="cache-clear-local"
+    <section className="console-dense flex flex-col gap-2" data-testid="screen-control-tab">
+      {/*
+        等比自适应：卡片网格整体按视口剩余高度缩放，版式比例不随屏幕改变。
+        弹层（密码 / 二次确认）刻意留在本容器之外 —— transform 会成为 fixed 的
+        包含块，放进来会导致弹层定位错乱。
+      */}
+      <ConsoleFitScale>
+        {/* 3 列卡片网格：预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频 */}
+        <ScreenConsoleGrid>
+          <PreviewCard
+            status={status}
+            polling={polling}
+            photoIndex={photoIndex}
+            masterMute={Boolean(screenCfg?.masterMute)}
+            onToggleMasterMute={(next) => void toggleMasterMute(next)}
+            busy={busy === 'masterMute'}
           />
-          连本机一起清理
-        </label>
-        {cacheText ? (
-          <span
-            className={
-              'rounded-full px-2 py-1 text-xs ' +
-              (cacheText.startsWith('同步中')
-                ? 'bg-amber-100 text-amber-700'
-                : 'bg-emerald-100 text-emerald-700')
-            }
-            data-testid="cache-state"
-          >
-            {cacheText}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => setPasswordOpen(true)}
-          className={
-            'rounded-md border px-3 py-1.5 text-sm transition-colors ' +
-            (status?.screenPasswordSet
-              ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-              : 'border-gray-300 text-gray-600 hover:bg-gray-100')
-          }
-        >
-          🔒 大屏密码{status?.screenPasswordSet ? ' · 已启用' : ''}
-        </button>
-        <span className="ml-auto text-xs text-gray-400">
-          {polling ? '实时通道异常 · 5s 轮询中' : '实时通道正常'}
-        </span>
-      </div>
-
-      {/* 3 列卡片网格：预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频 */}
-      <ScreenConsoleGrid>
-        <PreviewCard
-          status={status}
-          polling={polling}
-          photoIndex={photoIndex}
-          masterMute={Boolean(screenCfg?.masterMute)}
-          onToggleMasterMute={(next) => void toggleMasterMute(next)}
-          busy={busy === 'masterMute'}
-        />
-        <QuickDeckCard ctx={ctx} />
-        <CueDeckCard ctx={ctx} />
-        <ImageConsoleCard ctx={ctx} />
-        <MusicConsoleCard ctx={ctx} />
-        <VideoConsoleCard ctx={ctx} />
-      </ScreenConsoleGrid>
+          <QuickDeckCard ctx={ctx} />
+          <CueDeckCard ctx={ctx} />
+          <ImageConsoleCard ctx={ctx} />
+          <MusicConsoleCard ctx={ctx} />
+          <VideoConsoleCard ctx={ctx} />
+        </ScreenConsoleGrid>
+      </ConsoleFitScale>
 
       {passwordOpen ? (
         <ScreenPasswordModal
@@ -363,7 +320,8 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => {
             setConfirmClear(false);
-            void doCacheClear();
+            // 返回 Promise：弹窗的防连点守卫据此判断「处理中」何时结束
+            return doCacheClear();
           }}
         />
       ) : null}

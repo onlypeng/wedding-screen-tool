@@ -358,6 +358,23 @@ export function imageRawSrc(url: string, id: number): string {
   return /^https?:\/\//.test(path) ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+/**
+ * 图片**缩略图**绝对地址（列表页专用）。
+ *
+ * <p>为什么列表不能直连原图：现场 25 张照片里就有 21 MB 的 PNG，而三联缩略、照片列表、
+ * 媒体库格子都只有一两百像素——一张列表要下几十 MB，表现是「半天出不来、个别格子一直空着」。
+ * 服务端按需缩放并缓存；缩不了（如 HEIC）会自动退回原图，不会出现裂图。
+ *
+ * <p>**全屏位置仍然用原图**：大屏轮播、本机预览（{@link imageRawSrc}）。
+ *
+ * @param id 图片 id
+ * @param w  期望最长边像素（服务端夹到 64–1280）
+ */
+export function imageThumbSrc(id: number, w = 480): string {
+  const base = API_BASE_URL.replace(/\/+$/, '');
+  return `${base}/image/thumb/${id}?w=${w}`;
+}
+
 /** 字节数格式化为可读大小（`1024 → '1.0 KB'`） */
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '-';
@@ -587,10 +604,15 @@ export function screenMusicPush(url: string, name = '') {
   });
 }
 
-/** 照片墙走带动作：暂停 / 恢复自动轮播 */
-export type ScreenPhotoAction = 'pause' | 'resume';
+/**
+ * 照片墙走带动作：暂停 / 恢复自动轮播 / 停止（隐藏照片层）/ 恢复显示。
+ *
+ * `hide` 与 `pause` 的区别：pause 只停住翻页节拍、画面仍停在当前张；
+ * `hide` 是把大屏照片整层收起（背景 / 弹幕 / 公告照常）。
+ */
+export type ScreenPhotoAction = 'pause' | 'resume' | 'hide' | 'show';
 
-/** POST /admin/api/screen/photo-ctrl?action= —— 照片墙暂停/恢复（广播 code 14） */
+/** POST /admin/api/screen/photo-ctrl?action= —— 照片墙暂停/恢复/隐藏/显示（广播 code 14） */
 export function screenPhotoCtrl(action: ScreenPhotoAction) {
   return request<string>('/admin/api/screen/photo-ctrl', {
     method: 'POST',
@@ -634,6 +656,17 @@ export function mediaRawSrc(url: string, id: number): string {
   const base = API_BASE_URL.replace(/\/+$/, '');
   const path = url && url.trim() ? url : `/media/raw/${id}`;
   return /^https?:\/\//.test(path) ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/**
+ * GET /admin/api/image/screen-list —— **与大屏同一份照片墙清单**（同库同序，且已按
+ * 「标记优先、无标记则退回全部」收敛）。
+ *
+ * <p>为什么不用 {@link getImagePage}：那是图片库分页（含未标记的照片、集合不同），
+ * 控制台按它的下标高亮「当前张」就会与大屏正在放的那张对不上。
+ */
+export function getScreenPhotoWall() {
+  return request<ImageMetaDto[]>('/admin/api/image/screen-list', { useAdminToken: true });
 }
 
 // ======================================================================

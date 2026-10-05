@@ -1,13 +1,17 @@
 /**
  * 统一媒体库 · 前端类型（docs/11 §3.2 / §3.4）。
  *
- * 把「音乐 / 图片 / 视频」三类资源归一为同一行视图 {@link MediaRow}，
+ * <p>把「音乐 / 图片 / 视频」三类资源归一为同一行视图 {@link MediaRow}，
  * 让三个子 Tab 与挑选弹窗共用同一套筛选/池/选择内核，杜绝逻辑漂移。
  *
- * 唯一真源是后端两张表：
+ * <p>唯一真源是后端两张表：
  * - 音乐、视频 → `media` 表（走 `/media/list`）；
  * - 图片 → `image` 表（走 `/admin/api/image/list`）。
- * 二者元信息列同名同义（`group_name`/`tags`/`screen_enabled`）。
+ *
+ * <p><b>本模块（媒体库）只做文件管理</b>：上传、分组、标签、筛选、改名、下载、删除。
+ * 「哪个资源进大屏照片墙 / 大屏专用库」「哪首当背景音乐」属于**大屏控制台**的职责，
+ * 早先那批 `screenEnabled` 开关与「设为邀请函 / 大屏音乐」按钮已从这里移除——
+ * 同一件事有两个入口，现场最容易点错且没人知道以哪个为准。
  */
 
 /** 三个子 Tab 的类别。audio/video 走 media，image 走 image（严格分离，不混排）。 */
@@ -32,8 +36,6 @@ export interface MediaRow {
   groupName: string;
   /** 标签（已 split / trim / 去重） */
   tags: string[];
-  /** 是否加入大屏（图片=照片墙轮播；音视频=大屏专用库） */
-  screenEnabled: boolean;
   /** 直链（相对路径；渲染时拼 API_BASE_URL） */
   url: string;
   /** 卡片副信息：audio/video = 时长毫秒；image = 文件字节数（未知为 null） */
@@ -71,7 +73,6 @@ export interface MediaEditPayload {
   groupName: string;
   /** 逗号分隔标签串 */
   tags: string;
-  screenEnabled: boolean;
 }
 
 /** 批量设置载荷（留空字段不下发，防误抹，docs/11 §3.4 Q4/C19） */
@@ -82,8 +83,6 @@ export interface MediaBatchPayload {
   tags?: string;
   /** 标签写入模式（append 追加 / replace 覆盖） */
   tagsMode: TagsMode;
-  /** 大屏可用三态：true 设 / false 取消 / undefined 不改 */
-  screenEnabled?: boolean;
 }
 
 /** 把后端「逗号分隔标签串」拆为去空去重数组 */

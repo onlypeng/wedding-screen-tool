@@ -88,10 +88,32 @@ public enum DefinedCode {
      */
     MEDIA_STATE(17, "媒体状态上报"),
     /**
+     * 心跳（客户端 → 后端，上行；任何角色都发，后端<b>不回</b>）。
+     *
+     * <p>服务端不处理它的内容，只在收到**任何一帧**时续期「这块连接还活着」
+     * （见 {@code SessionManagerUtils} 的活跃窗口）。掉线的屏不会发 WebSocket 关闭帧，
+     * 只能靠「多久没听到它说话」把它从在线台数里剔掉；而判断必须只看上行——
+     * 服务端自己的广播不算数，否则「一直在给它发消息」就等于「它一直活着」，
+     * 掉线的屏永远出不了在线列表（实测踩过）。
+     */
+    PING(18, "心跳"),
+    /**
      * 管理台状态推送（后端 → 管理台，data 为 ScreenStatusDto 的 JSON）。
      * 管理台在 WS 通道（role=admin）上订阅本 code，刷新状态带 / 按钮文案 / 开关态。
      */
-    CONSOLE_STATUS(20, "控制台状态");
+    CONSOLE_STATUS(20, "控制台状态"),
+    /**
+     * <b>大屏状态快照</b>（后端 → 所有大屏与预览窗，data 为 {@code ScreenSnapshotDto} 的 JSON）。
+     *
+     * <p>这是「大屏服务持有唯一权威状态」的落地通道：广播的对象是<b>状态本身</b>而不是「动作」。
+     * 现场大屏与控制台预览窗收到的是<b>同一份</b>快照（{@code SessionManagerUtils} 在大屏广播时
+     * 会镜像一份给 {@code SCREEN_PREVIEW}），因此两者逐帧一致；任何一块屏刷新 / 重连后，
+     * 只要拿到最新快照就能对齐，不再出现「瞬时指令丢失、画面回到默认态」。
+     *
+     * <p>与既有 code 的关系：1~17 的语义<b>一个未改</b>（旧大屏照常工作），本 code 是新增通道；
+     * 旧大屏对未知 code 静默忽略，不会被打挂。
+     */
+    SCREEN_SNAPSHOT(21, "大屏状态快照");
 
     private int code;
     private String msg;

@@ -1,18 +1,22 @@
 'use client';
 
 /**
- * 活动与奖品 Tab（P2-02）：
- * - 活动 CRUD（名称 / code / 开奖时间 / 描述 / 中奖人数），删除连带清奖品/参与/中奖记录；
- * - 选中活动后内联维护奖品（名称 / 数量 / 排序），被中奖记录占用的奖品拒绝删除；
- * - 参与名单只读弹层（谁参加了、有没有中奖），供现场核对。
- * 删除类操作统一走 ConfirmDialog 二次确认，结果走 Toast。
+ * 「抽奖活动」①活动与奖品区（三合一重构：由原 ActivityPrizeTab 逐行搬入）。
+ *
+ * 变化点（仅共享状态与外壳，业务逻辑不变）：
+ * - 活动列表改由父容器 `ActivityTab` **只拉一次** 并下发（props.activities / loading / error）；
+ * - 刷新改调父容器下发的 `reloadActivities`；
+ * - 顶部标题与活动选择器移到容器，本区只保留「新建活动」入口。
+ *
+ * 原有能力全部保留：活动 CRUD（名称 / code / 开奖时间 / 描述 / 中奖人数），
+ * 选中活动后内联维护奖品（名称 / 数量 / 排序），被中奖记录占用的奖品拒绝删除；
+ * 参与名单只读弹层；删除类操作统一走 ConfirmDialog 二次确认，结果走 Toast。
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
   deleteActivity,
   deletePrize,
   formatDateTime,
-  getActivityList,
   getJoinList,
   getPrizeList,
   saveActivity,
@@ -21,11 +25,19 @@ import {
   type SaveActivityPayload,
 } from '@/lib/adminApi';
 import type { ActivityAdminDto, ActivityPrize, JoinAdminDto } from '@/types/models';
-import ConfirmDialog from './ConfirmDialog';
-import { ListEmpty, ListError, ListLoading } from './ListStates';
-import type { ShowToast } from './useToast';
+import ConfirmDialog from '../ConfirmDialog';
+import { ListEmpty, ListError, ListLoading } from '../ListStates';
+import type { ShowToast } from '../useToast';
 
-interface ActivityPrizeTabProps {
+interface ActivityPrizeSectionProps {
+  /** 由容器共享的活动列表（只拉一次） */
+  activities: ActivityAdminDto[];
+  /** 容器加载态 */
+  loading: boolean;
+  /** 容器加载错误 */
+  error: string | null;
+  /** 通知容器重新拉取活动列表 */
+  reloadActivities: () => Promise<void>;
   showToast: ShowToast;
 }
 
@@ -40,11 +52,13 @@ interface ActivityForm {
 
 const EMPTY_FORM: ActivityForm = { name: '', code: '', endDate: '', winNum: '', desc: '' };
 
-export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
-  const [activities, setActivities] = useState<ActivityAdminDto[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
+export default function ActivityPrizeSection({
+  activities,
+  loading,
+  error,
+  reloadActivities,
+  showToast,
+}: ActivityPrizeSectionProps) {
   /** 弹窗状态：null=关闭；0=新建；>0=编辑对应活动 id */
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<ActivityForm>(EMPTY_FORM);
@@ -65,21 +79,8 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
   const [joinLoading, setJoinLoading] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getActivityList();
-      if (res.code !== 200) {
-        setError(res.msg || '加载失败，请稍后重试');
-        return;
-      }
-      setActivities(res.data ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载失败，请稍后重试');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    await reloadActivities();
+  }, [reloadActivities]);
 
   const loadPrizes = useCallback(
     async (activityId: number) => {
@@ -97,8 +98,9 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
   );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // 弹窗关闭时无需保留旧奖品，避免误用其它活动的数据
+    if (editingId === null) setPrizes([]);
+  }, [editingId]);
 
   const modalOpen = editingId !== null;
 
@@ -295,14 +297,8 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
   }
 
   return (
-    <section>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-gray-900">
-          活动与奖品
-          {!loading && (
-            <span className="ml-2 text-sm font-normal text-gray-500">共 {activities.length} 个活动</span>
-          )}
-        </h2>
+    <div>
+      <div className="mb-4 flex items-center justify-end gap-3">
         <button
           type="button"
           onClick={openCreate}
@@ -473,7 +469,7 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
 
             <div className="mt-6 border-t border-gray-100 pt-4">
               <div className="mb-2 flex items-center justify-between">
-                <p className="text-sm font-medium text-gray-900">奖品</p>
+                <p className="text-sm font-semibold text-gray-900">奖品</p>
                 {!editingId && (
                   <span className="text-xs text-gray-400">保存活动后即可添加奖品</span>
                 )}
@@ -654,7 +650,7 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
           confirmText="删除"
           danger
           onCancel={() => setConfirmDeleteActivity(null)}
-          onConfirm={() => void handleDeleteActivity(confirmDeleteActivity)}
+          onConfirm={() => handleDeleteActivity(confirmDeleteActivity)}
         />
       )}
 
@@ -665,9 +661,9 @@ export default function ActivityPrizeTab({ showToast }: ActivityPrizeTabProps) {
           confirmText="删除"
           danger
           onCancel={() => setConfirmDeletePrize(null)}
-          onConfirm={() => void handleDeletePrize(confirmDeletePrize)}
+          onConfirm={() => handleDeletePrize(confirmDeletePrize)}
         />
       )}
-    </section>
+    </div>
   );
 }

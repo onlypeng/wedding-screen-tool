@@ -15,3 +15,9 @@
 
 # 运行期日志
 *.log
+
+# 验收/探针脚本产出的调试截图（可再生产物：跑一遍 shot-fx.mjs / verify-*.mjs 就会回来）
+#   曾经累计到 72MB（shots/ 28M + web/shots/ 43M + web/fix-*.png），务必不要提交
+/shots/
+/web/shots/
+/web/fix-*.png

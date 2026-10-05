@@ -1,17 +1,39 @@
 'use client';
 
 /**
- * 开奖 Tab（P2-03）：活动选择 → 手动开奖 / 重新开奖（清空重抽）/ 重置（可选清参与记录）。
- * 全部高危操作走 ConfirmDialog 二次确认；开奖后同步刷新活动列表与中奖名单。
+ * 「抽奖活动」②开奖区（三合一重构：由原 DrawTab 逐行搬入）。
+ *
+ * 变化点（仅共享状态与外壳，业务逻辑不变）：
+ * - 活动列表 / 当前选中活动改由父容器下发（props.activities / selectedId），
+ *   本区**不再**自拉活动列表、**不再**渲染活动选择器；
+ * - 折叠期不挂载 → `getWinnerList` 不发；展开后才拉取当前活动的中奖预览；
+ * - 开奖 / 重新开奖 / 重置成功后：`reloadActivities()` 刷新活动列表，
+ *   并 `notifyWinnersChanged()` 触发 ③中奖名单（若已展开）同步刷新。
+ *
+ * 全部高危操作走 ConfirmDialog 二次确认（文案语义不变）。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { drawActivity, getActivityList, getWinnerList, resetActivity } from '@/lib/adminApi';
+import { drawActivity, getWinnerList, resetActivity } from '@/lib/adminApi';
 import type { ActivityAdminDto, WinnerAdminDto } from '@/types/models';
-import ConfirmDialog from './ConfirmDialog';
-import { ListEmpty, ListError, ListLoading } from './ListStates';
-import type { ShowToast } from './useToast';
+import ConfirmDialog from '../ConfirmDialog';
+import { ListEmpty, ListError, ListLoading } from '../ListStates';
+import type { ShowToast } from '../useToast';
 
-interface DrawTabProps {
+interface DrawSectionProps {
+  /** 由容器共享的活动列表 */
+  activities: ActivityAdminDto[];
+  /** 容器加载态 */
+  loading: boolean;
+  /** 容器加载错误 */
+  error: string | null;
+  /** 容器共享的当前选中活动 id */
+  selectedId: number | null;
+  /** 通知容器重新拉取活动列表 */
+  reloadActivities: () => Promise<void>;
+  /** 中奖数据版本号：变化即触发本区预览刷新（跨区联动） */
+  winnersVersion: number;
+  /** 通知 ③中奖名单等其它区「中奖数据已变更」 */
+  notifyWinnersChanged: () => void;
   showToast: ShowToast;
 }
 
@@ -37,58 +59,40 @@ const CONFIRM_TEXT: Record<PendingAction, { title: string; message: string; conf
   },
 };
 
-export default function DrawTab({ showToast }: DrawTabProps) {
-  const [activities, setActivities] = useState<ActivityAdminDto[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+export default function DrawSection({
+  activities,
+  loading,
+  error,
+  selectedId,
+  reloadActivities,
+  winnersVersion,
+  notifyWinnersChanged,
+  showToast,
+}: DrawSectionProps) {
   const [winners, setWinners] = useState<WinnerAdminDto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [winnersLoading, setWinnersLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [acting, setActing] = useState(false);
 
-  const loadWinners = useCallback(async (activityId: number) => {
-    setWinnersLoading(true);
-    try {
-      const res = await getWinnerList(activityId, 1, 200);
-      setWinners(res.code === 200 ? res.data?.records ?? [] : []);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '中奖名单加载失败', 'error');
-    } finally {
-      setWinnersLoading(false);
-    }
-  }, [showToast]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getActivityList();
-      if (res.code !== 200) {
-        setError(res.msg || '加载失败，请稍后重试');
-        return;
+  const loadWinners = useCallback(
+    async (activityId: number) => {
+      setWinnersLoading(true);
+      try {
+        const res = await getWinnerList(activityId, 1, 200);
+        setWinners(res.code === 200 ? res.data?.records ?? [] : []);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '中奖名单加载失败', 'error');
+      } finally {
+        setWinnersLoading(false);
       }
-      const list = res.data ?? [];
-      setActivities(list);
-      setSelectedId((cur) => {
-        const next = cur !== null && list.some((a) => a.id === cur) ? cur : list[0]?.id ?? null;
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载失败，请稍后重试');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+    },
+    [showToast],
+  );
 
   useEffect(() => {
     if (selectedId !== null) void loadWinners(selectedId);
     else setWinners([]);
-  }, [selectedId, loadWinners]);
+  }, [selectedId, winnersVersion, loadWinners]);
 
   const current = activities.find((a) => a.id === selectedId) ?? null;
 
@@ -106,8 +110,8 @@ export default function DrawTab({ showToast }: DrawTabProps) {
         showToast(res.msg || '操作失败', 'error');
       } else {
         showToast(res.msg || '操作成功');
-        await load();
-        await loadWinners(current.id);
+        await reloadActivities();
+        notifyWinnersChanged();
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '操作失败，请重试', 'error');
@@ -118,28 +122,11 @@ export default function DrawTab({ showToast }: DrawTabProps) {
   }
 
   return (
-    <section>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-gray-900">开奖</h2>
-        <select
-          value={selectedId ?? ''}
-          onChange={(e) => setSelectedId(e.target.value ? Number(e.target.value) : null)}
-          disabled={loading || activities.length === 0}
-          className="w-64 rounded-md border border-gray-300 px-3 py-1.5 text-sm outline-none focus:border-rose-400 disabled:bg-gray-50"
-        >
-          {activities.length === 0 && <option value="">（暂无活动）</option>}
-          {activities.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.activityName}（{a.code}）
-            </option>
-          ))}
-        </select>
-      </div>
-
+    <div>
       {loading && <ListLoading rows={3} />}
-      {!loading && error && <ListError message={error} onRetry={() => void load()} />}
+      {!loading && error && <ListError message={error} onRetry={() => void reloadActivities()} />}
       {!loading && !error && !current && (
-        <ListEmpty text="还没有活动，请先在「活动与奖品」创建。" />
+        <ListEmpty text="还没有活动（或在顶部选择「全部活动」），请先在①「活动与奖品」创建 / 选择。" />
       )}
 
       {!loading && !error && current && (
@@ -204,7 +191,7 @@ export default function DrawTab({ showToast }: DrawTabProps) {
           </div>
 
           <div className="mt-5">
-            <p className="mb-2 text-sm font-medium text-gray-900">
+            <p className="mb-2 text-sm font-semibold text-gray-900">
               当前中奖名单
               {!winnersLoading && (
                 <span className="ml-2 text-sm font-normal text-gray-500">共 {winners.length} 人</span>
@@ -253,9 +240,9 @@ export default function DrawTab({ showToast }: DrawTabProps) {
           confirmText={CONFIRM_TEXT[pending].confirmText}
           danger
           onCancel={() => setPending(null)}
-          onConfirm={() => void perform(pending)}
+          onConfirm={() => perform(pending)}
         />
       )}
-    </section>
+    </div>
   );
 }

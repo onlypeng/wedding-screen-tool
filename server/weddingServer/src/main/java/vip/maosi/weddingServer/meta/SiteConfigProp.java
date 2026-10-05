@@ -117,10 +117,16 @@ public class SiteConfigProp {
         private String effect = "fade";
         /** 每张图停留秒数 */
         private int intervalSeconds = 5;
-        /** 两张图之间「切换动画」的时长（毫秒）；大屏端夹取 200–5000 */
+        /** 两张图之间「切换动画」的时长（毫秒）；大屏端夹取 0–2000（0 = 直接切换） */
         private int transitionMs = 1000;
-        /** 照片填充方式：auto / cover / contain / blur */
+        /** 显示方式：face 智能聚焦（铺满 + 主体/人脸定位）/ contain 完整显示（不裁切） */
         private String fit = "auto";
+        /** 照片与背景之间的遮罩：off / solid / frost / gradient / blur / mirror / tile */
+        private String mask = "blur";
+        /** 遮罩不透明度 0–100 */
+        private int maskOpacity = 60;
+        /** 纯色遮罩颜色（mask=solid 时有效） */
+        private String maskColor = "#101018";
         /** 背景样式：none / stars / hearts / petals / bokeh / snow */
         private String background = "stars";
         /** 纯色底 / background=none 时的底色 */
@@ -135,8 +141,17 @@ public class SiteConfigProp {
         private int musicVolume = 60;
         /** 播放模式：single / sequence / random / once（旧值 loop / order 读取时归一为 sequence） */
         private String musicMode = "sequence";
-        /** 大屏音乐 / 视频总开关（true = 全场静默，只改 muted，不打断播放） */
+        /**
+         * 大屏声音总开关（true = 全场静音：音乐 / 视频 / 任何音源一律不出声）。
+         * 只改 muted，不打断播放（保留 currentTime）。命名是历史遗留，语义不限于音乐。
+         */
         private boolean masterMute;
+        /**
+         * 背景音乐静音（true = 只静音音乐，视频照常出声）。
+         * 与 masterMute（总闸）是两个东西：前者只针对背景音乐，后者让全场没声音。
+         * 音乐的实际静音判定是「masterMute || musicMute」，视频只看 masterMute。
+         */
+        private boolean musicMute;
         /** 背景音乐播放列表；为空时回落到单曲 musicUrl */
         private List<Track> musicPlaylist = new ArrayList<>();
         /** 推送视频的音量 0–100 */
@@ -183,13 +198,50 @@ public class SiteConfigProp {
         /** 仪式模式设置 */
         private Ceremony ceremony = new Ceremony();
 
-        /** 仪式模式设置（四字段） */
+        /** 仪式模式设置：与环节同样的五个设置项 + 每项结束侧多一档「恢复仪式前」 */
         @Data
         public static class Ceremony {
-            private String announce = "";
             private boolean silenceBullet = true;
+            private Channels channels = new Channels();
+            /** @deprecated 旧字段，读旧配置时迁移进 channels，不再写入 */
+            @Deprecated
+            private String announce = "";
+            /** @deprecated 见 {@link #announce} */
+            @Deprecated
+            private boolean restore = true;
+            /** @deprecated 见 {@link #announce} */
+            @Deprecated
             private String musicAction = "";
+            /** @deprecated 见 {@link #announce} */
+            @Deprecated
             private String background = "";
+        }
+
+        /** 五个设置项（与 {@link vip.maosi.weddingServer.dto.PublicConfigDto.Cue.Channels} 同形状） */
+        @Data
+        public static class Channels {
+            private Channel music = new Channel();
+            private Channel video = new Channel();
+            private Channel image = new Channel();
+            private Channel background = new Channel();
+            private Channel announce = new Channel();
+        }
+
+        /** 一个设置项：开始 + 结束（两侧同形，结束侧同样可「选择资源」） */
+        @Data
+        public static class Channel {
+            private Start start = new Start();
+            private Start end = new Start();
+        }
+
+        /** 一侧设置：""=不干预 / pause / stop / resource；restore 仅仪式结束侧 */
+        @Data
+        public static class Start {
+            private String mode = "";
+            private List<String> targets = new ArrayList<>();
+            private boolean loop = true;
+            private boolean persist = true;
+            private int durationSec = 30;
         }
 
         /** 单个环节（四通道绑定） */
@@ -197,10 +249,17 @@ public class SiteConfigProp {
         public static class Item {
             private String id;
             private String name;
-            private Integer musicId;
-            private String musicAction = "";
             private String announce;
             private boolean keepBullet = true;
+            /** @deprecated 已由各项自己的结束档取代（环节不提供「恢复」档） */
+            @Deprecated
+            private boolean restore = true;
+            /** 五个设置项（新结构的真源） */
+            private Channels channels = new Channels();
+
+            // 以下旧字段仅供历史配置反序列化 / 迁移，管理台不再写入
+            private Integer musicId;
+            private String musicAction = "";
             private String mediaType = "none";
             private List<String> imageUrls = new ArrayList<>();
             private String videoUrl;

@@ -102,6 +102,26 @@
 			<artifactId>h2</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!--
+		  SQLite（test，本机调试用文件库：数据跨重启保留；生产仍走 MySQL）。
+
+		  ⚠️ 版本下限 3.45.0.0，**不要降级到 3.43.x / 3.44.x**：
+		  sqlite-jdbc 3.43.0.0 移除了 Statement#getGeneratedKeys 的实现
+		  （JDBC3Statement.getGeneratedKeys() 直接 throw SQLFeatureNotSupportedException），
+		  3.45.0.0 才恢复。而 MyBatis-Plus 的 @TableId(type = IdType.AUTO) 正是靠
+		  getGeneratedKeys 回填自增主键，落在该区间会表现为「INSERT 已写入、接口却报失败」：
+		  Error getting generated key ... java.sql.SQLFeatureNotSupportedException:
+		  not implemented by SQLite JDBC driver —— 上传图片/音视频、发弹幕、参与抽奖
+		  等所有自增主键写入全部挂掉。
+		  另注：3.45.x 额外依赖 slf4j-api，3.46+ 不再需要，故取 3.47.1.0。
+		  升级/降级前请用 GkProbe 式最小用例实测一次 getGeneratedKeys。
+		-->
+		<dependency>
+			<groupId>org.xerial</groupId>
+			<artifactId>sqlite-jdbc</artifactId>
+			<version>3.47.1.0</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>

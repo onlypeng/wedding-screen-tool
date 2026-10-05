@@ -13,9 +13,10 @@
 
 ## 目录
 
+0. [**实现口径（2026-10-02 收口，与下文冲突处以本节为准）**](#0-实现口径2026-10-02-收口与下文冲突处以本节为准)
 1. [总体方案](#1-总体方案)
 2. [17+1 个端点契约](#2-端点契约)
-3. [WS 协议扩展（code 7~17 + 20）](#3-ws-协议扩展)
+3. [WS 协议扩展（code 7~18 + 20 + 21）](#3-ws-协议扩展)
 4. [配置与存储变更](#4-配置与存储变更)
 5. [DB 变更](#5-db-变更)
 6. [大屏侧（/screen）设计](#6-大屏侧-design)
@@ -24,6 +25,72 @@
 9. [依赖与配置变更](#9-依赖与配置变更)
 10. [风险与验证手段](#10-风险与验证手段)
 11. [待明确事项](#11-待明确事项)
+
+---
+
+## 0. 实现口径（2026-10-02 收口；**与下文冲突处以本节为准**）
+
+本文档初稿定稿时，服务端只做「指令广播」，展示状态散落在每块屏的本地。此后架构改为
+**服务端持有唯一权威展示状态**（`ScreenService`）。下文凡与此冲突的表述——
+尤其「预览即真身，天然同步」「瞬时指令不记状态」「节拍由大屏本地计时」——**均已作废**。
+
+| 主题 | 初稿口径（已作废） | 现行实现 | 代码位置 |
+| --- | --- | --- | --- |
+| 状态归属 | 各屏各自维护，服务端只转发指令 | 服务端 `ScreenService` 持有唯一权威状态，屏一律**纯渲染**、不做任何决策 | `service/ScreenService.java`、`dto/ScreenSnapshotDto.java` |
+| 下行通道 | code 7~14 逐条「动作」 | 新增 **code 21 全量快照**：现场大屏 + 预览窗 + 控制台收到**同一份** | `DefinedCode#SCREEN_SNAPSHOT` |
+| 旧 code 7~14 | 唯一通道 | **降级为兼容广播**：新客户端只认快照、显式忽略旧动作码（否则同一件事做两遍） | `web/src/app/screen/page.tsx` |
+| 预览窗 | 「预览即真身，天然同步」 | 预览窗是**独立客户端**（自己的 audio/状态），靠「收到**同一份快照**」才一致；其上行被后端丢弃（只是镜子） | `components/admin/screen/PreviewCard.tsx`、`WeddingShowBulletHandler#isPreviewSession` |
+| 走带类指令 | 「瞬时指令不记状态」 | **全部落进权威状态**（seek / ctrl / jump / push / video），刷新与重连不再回到默认态 | `ScreenController`（每条指令镜像进 `ScreenService`） |
+| 照片轮播节拍 | 「大屏本地计时」 | **服务端 500ms tick 推进**（`photo{index,enteredAt,intervalSec}`）；**大屏端不得再加计时器** | `ScreenService#tick` |
+| 媒体「播完」 | 各屏自己按 `musicMode` 切片 | **服务端判定**：时长取自媒体库 `media.duration_ms`，**一块屏都不在线也能自己走完**；客户端上报降级为「加速信号」 | `ScreenService#advanceMedia` |
+| 「播完」幂等 | 无（多屏会上报多次） | 去重窗口 1.5s + 位置守卫；**上报型容差 +2s / 时间轴型 −1.5s（两档刻意不同）** | `ScreenService#endedAccepted` |
+| 上行上报 | 原样采纳 | 必须**认领曲目**（带 `url`+`seq`，字段可选以兼容旧屏）+ 自称「在播」+ 切片后 2.5s 稳定期；否则整条忽略 | `ScreenService#reportMatchesTrack` |
+| 控制台状态源 | 「最后上报者的原样 JSON」 | 控制台读**权威快照**（`/config/screen-state` 的 `snapshot` 段 + code 21 本地插值，零额外请求） | `components/admin/screen/useScreenConsole.ts` |
+| 在线台数 | 会话集合大小 | 只数**窗口内说过话**的连接（**只统计上行**；客户端 20s 心跳 code 18） | `util/SessionManagerUtils.java`、`web/src/lib/ws.ts` |
+| 广播投递 | 一条失败即中断 | 失败**就地摘除并继续**；全失败如实上报（不再假报「已推送（1 台大屏）」） | `SessionManagerUtils#deliver` |
+| 掉线清理 | 依赖客户端关闭帧 | 三层：投递失败摘除 / `handleTransportError` / 120s 活跃窗口（**权威判定是活跃窗口**，服务端自己的广播不算证据） | `WeddingShowBulletHandler`、`WebSocketConfig` |
+| **仪式基线**（环节起点） | 无（每条环节各记各的快照） | **媒体取「点开始仪式那一刻」、环境（背景/公告/弹幕）取仪式开始动作生效之后**；普通环节切入 / 结束都先回到它，退出仪式清空 | `CueController#baselineSnapshot`、`SiteRuntimeState#cueBaseline` |
+| 大屏尺寸 | 各处写死 px | **一个设计单位 `--u = min(1vw, 1.7778vh)`**（1920×1080 = 19.2px）：CSS 里覆盖层尺寸一律 `calc(N * var(--u, 19.2px))`；JS 里算的（弹幕轨道 / 速度）用探针量同一个 `--u`，不重抄公式 | `.screen-root`、`components/screen/BulletLayer.tsx` |
+| 大屏文字 | 文字一长浮层就变尺寸（公告条 68→143px、中奖卡片 214→334px） | **给可能出现的文字预留空间**：公告条预留两行（超出继续换行、不截断）、中奖卡片同排等高且名字预留两行、弹幕昵称限宽省略 | `globals.css`（`.announce-text` / `.winner-*` / `.bullet-nick`） |
+| 照片相框（原「模板」） | 4 个（full / frame / polaroid / kenburns） | **12 个**：基础 4 + 装饰 8（film 胶片 / magazine 杂志 / shadow 悬浮投影 / gold 金框 / neon 霓虹 / vintage 复古 / heart 爱心 / circle 圆形）。除 heart、circle 是**形状蒙版**（按装饰意图裁掉四角）外，其余 10 个都不裁切前景。后台下拉名改为「相框」 | `globals.css`（`.tpl-*`）、`ImageCfgModal#TEMPLATE_GROUPS` |
+| 显示方式（原「照片填充」） | 只有 blur / contain（`cover` 被禁用） | **两种**：`face` **智能聚焦**（照片铺满；比例与屏幕不一致时先识别主体，主体是人则按人脸定位，识别不到就退回居中）/ `contain` **完整显示**（不裁剪）。历史值（auto/blur/cover/gradient/mirror/tiled/solid/crop）由 `decideDisplay` 归一：`crop`→face，其余→contain | `ImagesCarousel#decideDisplay`、`globals.css`（`.fill-contain` / `.fill-face`） |
+| 遮罩（照片与背景之间） | 无（只有写死样式的「铺底」） | **可配置一层**：关闭 / 纯色（色可调）/ 磨砂玻璃 / 图片主色渐变 / 照片模糊 / 镜像反射 / 平铺马赛克 + **透明度 0–100**。独立于照片层，只做交叉淡变、不参与切换动画；选「关闭」或显示方式为智能聚焦时不装配。配置字段 `mask` / `maskOpacity` / `maskColor`。**点「停止」时遮罩随画面一起淡出**（`is-closing` + `--bed-close-ms` 默认 420ms，淡完才卸载并给整层加 `photo-hidden`）；**只有「停止」走淡出**，因改配置（选关闭 / 全屏相框 / 铺满）而消失的仍瞬时卸载——否则慢淡出的旧遮罩会与新画面重叠 | `ImagesCarousel#PhotoMask`、`globals.css`（`.carousel-bed` / `.carousel-frost` / `.carousel-bed.is-closing`）、`ImageCfgModal`、`verify-bed-close-on-stop.mjs` |
+| 随机切换动画 | 文案写「每组不同」，易被理解成一组一个 | **「每张图片各自随机」**：随机源是服务端走带号 `photo.seq`，每换一张就换一个动画；所有屏读同一个 seq ⇒ 同一帧动画一致。随机池 16 种，**不含 fade**（混进来会像「没切换」）。防重样**禁用 `seq-1..seq-4` 四档**而非只禁上一档——`seq` 的步长不保证恒为 1（跳转后再跟一次 tick 就是 2），只比 `seq-1` 会漏掉「上一张真正用过的动画」 | `ImagesCarousel#randomFx`、`ImageCfgModal#EFFECT_OPTIONS` |
+| 图片大于屏幕 | 只能 contain 缩到整幅可见 / cover 硬切 | **智能聚焦 `fit=face`**：铺满 + 按主体位置裁。主体检测**三级回退**——原生 `FaceDetector` → canvas 肤色质心（YCbCr）→ 显著性（局部对比度×饱和度×中心先验）质心；读到像素都失败才回落正中。**零新增依赖**，纯前端，结果按 `src` 缓存 | `web/src/lib/smartFocus.ts`、`ImagesCarousel`（`--focus-x/--focus-y`） |
+| 动画时长（原「过渡时长」） | 夹取 200–5000ms | **0–2000ms 预设下拉**：0 = 不做过渡直接切换（现场要「立刻切」时不必被迫留 200ms 拖影）。不做数值输入，越界问题由预设天然规避；存的若是非预设值（旧配置）会补一个同名选项，不会一打开就被改掉 | `screenConsole#clampTransitionMs`、`ImagesCarousel#clampTransitionMs`、`ImageCfgModal` |
+| 切换动画连贯性 | 叠影 + 卡顿：滑入类「新图 0.2→1、旧图 1→0」两条曲线交叠成**重影**；遮罩那记 78px 模糊让切换期间最差一帧 **697ms**（纯色遮罩只要 98ms） | 三处修：① **滑入类改成实心推挤**（两张全程 opacity 1，新图从 +102% 进、旧图向 -102% 出，用 `%` 而非 `vw` 才能真正推出可视区）；② 去掉 slide 上的 `transition: opacity`——它让「擦除 / 光圈 / 百叶窗」在掀开的同时还在淡入，掀到哪儿都是半透明的；③ **图层提升 + 模糊半径 78→26px**（`will-change` 让遮罩只栅格化一次，并去掉挡提升的 `transform-style: preserve-3d`）。实测帧数 142→189（fade）/ 158→229（slide），最差帧 904→159ms | `globals.css`（`.carousel-slide` / `.carousel-bed-item` / `.carousel-bg` / `.fx-*` / `.lv-*`） |
+| 遮罩联动 | 无 | **铺满（智能聚焦）与全屏相框自动关闭遮罩**：两种情况下照片/卡片已占满，遮罩没有可见空间。后台只**锁定**（置灰并显示「关闭」），解锁后回到用户原选；大屏端 `needsMask(mask, display, template)` 也硬判一道，旧配置不会露出遮罩 | `ImageCfgModal`（`maskLocked`）、`ImagesCarousel#needsMask` |
+| 样式弹窗版式 | 字段各行其是，过渡时长独占一行，控件高度不一，带一堆灰色备注 | **2 列 × 4 行，每格「标题 + 控件」，控件一律 `h-9` 等高满宽**，备注全部删除。顺序：显示方式·相框 / 切换动画·动画时长 / 切换节奏·遮罩 / 遮罩颜色·遮罩透明度 | `ImageCfgModal` |
+| 切图闪烁 | 换张瞬间整屏闪一下 | **成因**：`leavingIndex` 原先在 `useEffect` 里设置，而 effect 跑在提交**之后** —— 「index 变了」的那一次提交里，刚被换下的那张既没有 `active`（已不是当前张）也没有 `leaving`，按 base 规则落到 `opacity: 0`；遮罩层的 `is-out` 同时缺席 ⇒ **一帧空白**。（修掉 slide 级 opacity 过渡后这帧更藏不住。）**改法**：改成 React 官方的「渲染期修正 state」——渲染中 setState 会立刻重算本次渲染、不提交中间态，新张与旧张永远在同一次提交里就位。回归用 **MutationObserver 按批比对**（不受机器卡顿影响）**3/3** | `ImagesCarousel`（`renderedIndex` / `leavingIndex`）、`verify-photo-switch-no-flash.mjs` |
+| 相框选项 | 分「基础 / 装饰」两组，且名单里有个选项也叫「相框」 | **合成一条平铺列表**（现场只关心照片长什么样，不关心实现分组），命名避开字段名：`frame`→白边相框、`full`→全屏（无边框），顺序按「从简到繁」。另外把 5 个带 `border` 的相框改成 **`box-shadow` ring**（画在盒外、不占布局）——边框不再挤小照片，换相框时照片尺寸一致（极差 48px → ≤3px） | `ImageCfgModal#TEMPLATE_OPTIONS`、`globals.css`（`--ring` / `--ring-color`） |
+| 相框底色挡住背景 | `.carousel-card` 既撑满 `stage-pad`（`flex: 1 1 auto` + `align-self: stretch`）**又自己铺 `--card-bg`** —— 照片按 `contain` 居中只占中间一块（实测 vintage 卡片 1613px 宽 vs 照片 1080px，左右各留 266px），那圈"空出来的卡片"被铺上颜色就成了一整块挡死动态背景的色块 | **底色层搬到独立的 `.carousel-card-bg`**：`.carousel-card` 只留布局、`background: none`，新增一层 `.carousel-frame` 撑满卡片给照片确定基准，底色层尺寸 = **照片 rect + 2×环厚**（由 JS 量出写进根节点 `--frame-w/h`）。纯 CSS 表达不出来——`contain` 后照片的真实尺寸是浏览器算出来的，`background-clip` 会连照片一起挤小、`width: max-content` 让照片退回原图像素（实测 4423×2480）、`fit-content` 则让照片溢出相框（相框 950 高 / 照片 2013 高），三条路逐一证伪后改用 **ResizeObserver + MutationObserver（rAF 节流）量 `getBoundingClientRect` 写 CSS 变量**。film 齿孔与 magazine 金线跟着搬到新基准（它们原本挂 `.carousel-card::before/::after`，会量到照片外很远）。回归 **12/12 模板底色贴合**（`verify-card-bg-tight.mjs`） | `ImagesCarousel`（`.carousel-frame` / `.carousel-card-bg` / 测量 effect）、`globals.css`、`verify-card-bg-tight.mjs` |
+| 背景特效 | 10 种但「单调难看」：每套只有一块死平深色；星光更是 **300 颗完全同质**（半径固定 32px、12 色随机、180px/s 匀速下落） | **星光重写**：景深三层（60/30/10，远近速度不同 = 视差）、统一色板（冷白 / 冰蓝 / 香槟）、预渲染**辉光精灵** + `lighter` 加色、3 团银河洗色、极慢纵向漂移、流星间隔拉到 6~14s；画布底色从纯黑换成深空渐变。**粒子类**：统一叠「同色系氛围光晕 + 7% 胶片颗粒 + 暗角」，并按 `nth-child(3n)` 给 1/3 粒子做**散景模糊**（景深）。**极光**＝**两层光帘（内外分离）+ 4 团渐变光雾**：光帘是 `.aurora-veilN`（外层，只 `overflow: hidden`）套 `.aurora-veilN > i`（内层，多段 `repeating-linear-gradient` 自带宽软边，只动 `transform`），光雾是 `.aurora-blob`（外层，只带 `will-change: opacity`）的 `::before`（内层，多段径向渐变 + `auroraDrift1..4`，只动 transform）。**这一族严禁加 `filter: blur()` 与 `mix-blend-mode`**——见下条「背景动效四周暗 / 效果少」，它同时也是性能命门 | `StarBackground.tsx`、`globals.css`（`.bgfx` / `--bgfx-tint` / `.bgfx::after` / `.aurora-veil*` / `.aurora-blob`） |
+| 背景动效「四周暗 / 边缘效果少」+ 极光「看不见」 | ① 全局暗角清晰椭圆只有 `76%×60%`、边缘压到 `0.58` ⇒ 16:9 屏上四角与上下两边全被压暗；② 极光亮带宽度 < 模糊半径 ⇒ 竖条被抹平成均匀雾（分区峰值差 36.9、全场最低 = **「不是暗，是平」**） | ① 暗角放宽到 **`ellipse 104% 92% at 50% 48%` / 边缘 `0.34`**（`.bgfx::after`）；② 极光**彻底去掉 `filter` 与 `mix-blend-mode`**，柔光改由渐变自带的软停靠点提供。**归因实测**：原样 274ms/帧 → 只去 blend 261ms → **停掉全部 6 个动画 16.8ms** → **去掉 `filter: blur` 17.9ms**（`blur(4px)` 241ms / `blur(34px)` 283ms ⇒ **半径几乎无关，是「有没有模糊」的开关**）→ 连 `mix-blend-mode` 也去掉后 `mix-blend` 实测 36.4ms vs 16.6ms（关掉彩度反而从 72.4% 升到 75.1%，肉眼几乎无差）。结果：**p50 274ms → 16.8ms（16 倍）/ 帧数 8 → 147 / 掉帧 1.4%**，与 `none` 同档；视觉更亮更有色（均值亮度 35.5→56.8、彩色 30.09%→75.14%） | `globals.css`（`.bgfx::after` 暗角、`.aurora-*` 去 filter/blend）、`probe-bg-perf.mjs` |
+| 樱花「不是花瓣，是贴纸」 | 原先 `glyph: '🌸'` 交给字体渲染彩色 emoji。体检（`shot-fx.mjs`）里 petals 的**彩色像素占比只有 0.6%**（其它样式 2%~78%）—— emoji 在无彩色字体的环境里被渲成**近似灰白的五瓣小花贴图**，缩到 8~20px 就是一颗颗「贴纸」 | 改成**纯 CSS 画单枚花瓣**：`.bgfx-petals .bgfx-s` 用 `border-radius: 58% 58% 24% 24% / 76% 76% 30% 30%` 做**水滴形**（上圆润花头 / 下收成花柄），`radial-gradient` 做「根部深、边缘透」的透光感（白高光收窄到 22% 以内，本色占 46% 主导），`::after` 拉一条中脉，`box-shadow` 做同色柔光。**两个坑**：① 花瓣**排除 3n 景深模糊**（形状辨识度全在轮廓上，3.6px 模糊就糊成白点）——见 `.bgfx-petals .bgfx-p:nth-child(3n) { filter: none; opacity: 0.42 }`；② 近景提亮**不能用 `text-shadow`**（它已不是文字形状，`text-shadow` 会静默失效），必须改 `box-shadow`。实测彩色 0.6%→4.09%、均值亮度 25.6→32.6 | `globals.css`（`.bgfx-petals .bgfx-s` / `::after` / 3n 排除 / 5n 近景 box-shadow）、`shot-fx.mjs` |
+
+**回归脚本**（除注明外都需 8899 后端 + 3000 前端在跑）：
+
+| 脚本 | 验什么 |
+| --- | --- |
+| `web/scripts/verify-screen-authority.mjs` | 大屏与预览窗逐帧一致、**刷新预览窗不归零**（13 项） |
+| `web/scripts/verify-screen-timeline.mjs` | 无人上报也能自己走完 / 过期上报不带偏 / 同曲重播后大屏跟着重播 |
+| `web/scripts/verify-ghost-session-cleanup.mjs` | 掉线的屏会被清出在线列表（需先记基线，面板本身也是真实大屏） |
+| `web/scripts/verify-double-click-guard.mjs` | 按钮连点不重复触发 |
+| `web/scripts/verify-cue-editor-and-screen-scale.mjs` | 编辑环节（改 id 不退出 / 无「结束时」列）+ 仪式结束侧「选择资源」真的生效 + 大屏等比 1.3333（19 项） |
+| `web/scripts/verify-screen-text-space-and-cue-baseline.mjs` | 大屏文字预留（公告两行 / 中奖同排等高）+ 现场快捷左边缘对齐 + 音量并入走带行 + 仪式基线媒体口径（17 项） |
+| `web/scripts/verify-screen-photo-styles.mjs` | 12 个相框逐个装配到位（读特征样式，不只判类名）+ 2 种显示方式（完整显示不裁 / 智能聚焦铺满且算出焦点）+ 7 种遮罩与其透明度 + 动画时长 0–2000ms + 随机动画（种类 ≥3 且全部可识别）+ 历史显示方式值兜底 + 铺满/全屏自动关闭遮罩 + 换相框照片尺寸一致（**33 项**）。**全程先停住轮播**：脚本要跑 ~3 分钟，中途自动翻页会让「尺寸」类判据假红。注意 **⑥ 的判据刻意不含「相邻不重样」**：`randomFx` 是 `seq` 的纯函数、只禁 `seq-1..4` 四档，而脚本 `jump(i)` 产生的 seq 步长可能 >4，此时相邻同款是合法结果（按「相邻不重样」判会假红）。⚠ **本脚本跨 run 会波动**（实测同一份代码 25/33 · 32/33 · 33/33）：`openScreen(wantTpl)` 只等 `tpl-X` 类名出现，而「类名变了」与「计算样式重算完」是两次 paint，dev 模式抖动大时会采样早一帧、拿上一个模板的样式比对。看到「装配类名/特征样式」类判据成批变红先重跑一次再下结论 |
+| `web/scripts/verify-card-bg-tight.mjs` | **相框底色紧贴照片**（12 模板）：① 相框层撑满卡片 ② **底色 == 照片 rect + 2×环厚**（±2px）③ 卡片自己必须不铺底色（铺了就会挡死动态背景）④ 无底色模板不赘色（**1 项 / 12 模板**）。环厚用**临时探针元素**让浏览器算 `calc()`——CSS 自定义属性的 `getPropertyValue` 返回未计算 token，`parseFloat` 得 0；kenburns 动画中容差不可控，跳过 ② |
+| `web/scripts/diagnose-photo-switch.mjs` | **切换动画的逐帧时间线**（页面内 hook rAF，不是 CDP 轮询采样）：帧间隔 / 掉帧、当前张与上一张的 opacity、遮罩层的 `is-in`/`is-out`。查「切换卡顿或发虚」用它。`MASK=` / `EFFECTS=` / `USE_GPU=1` 可换条件 |
+| `web/scripts/verify-image-cfg-modal.mjs` | 「图片样式」弹窗版式与联动：8 格顺序、控件全部 36px 等高满宽、弹窗内 0 条备注小字、全屏/铺满各自锁遮罩且解锁后恢复原值、取色器只对「纯色」开放、点取消不下发（8 项） |
+| `web/scripts/verify-photo-switch-no-flash.mjs` | **切图不闪烁**（结构性判定，不看时序）：MutationObserver 按批记录 class 变更，断言「换张那一批旧张必须已带 `leaving`」「照片层从不交空」「遮罩层同批就位」（3 项）。查「换张闪一下」用它 —— 比按帧采样稳，不受机器卡顿影响 |
+| `web/scripts/verify-screen-audio-gate.mjs` | **大屏声音两层静音**（10 项）：音乐随总开关静音 / **视频也随总开关静音** / 静音期间播放头不回退（不打断）/ 静音不卸载音源 / 总开关关闭态稳定 / **预览卡总开关与音乐控制台喇叭两个入口都在** / 喇叭语义与总开关区分 / **只开音乐静音时视频不哑（不串味）**。查「关了总开关还有声音」「音乐静音把视频也掐了」用它 |
+| `web/scripts/verify-frame-follows-photo.mjs` | **相框跟随照片动画**：逐帧量 `Δcx`（相框中心 vs 照片中心）与稳态 `Δw`（= 2×环厚），判 12 个 template×effect 组合在切换期间「框和照片同进同退」。查「框里面图片自己动、框纹丝不动」用它。**`film/cube` 是已知的时序残留**（`Δcx` 极差跨 run 波动 1.4~91.7）：换张瞬间写 `--frame-w` 的窗口与 cube 的 `rotateY` 窗口重叠，属采样时机相关、非稳定产品行为。判据已加「取 `Δw` 众数桶 + 末帧必须收敛 + 稳态帧占比 ≥ 40%」来剔掉过渡帧 || `ScreenServiceTest`（`server/.../service/`） | 播完/起播/上报认领的单测（不 sleep，改写定位时刻模拟时间） |
+| `web/scripts/verify-photo-composite.mjs` | 三层合成契约（背景 × 相框 × 显示方式 × 动画）：铺底独立成层且与卡片对齐、铺底半透明、切换期间铺底不跟着动、**相框底色挂在 `.carousel-card-bg` 且 `.carousel-card` 必须不铺色**（铺了就会挡死动态背景）、「换相框照片不跳变」、模板四周留背景（**9 项**）。判定「照片尺寸」一律量**内容盒**，且只对**画框类**要求一致（film/magazine/polaroid 是有意的画布留白，不参与） |
+| `web/scripts/verify-screen-fx.mjs` | 背景 9 种装配 + 切换动效 12 种配对 + 出场动画。**出场判定读样式表里 `@keyframes` 的 `from` 帧**（`window.__readKeyframeStart`，每次导航后重新注入）—— 实时 `opacity` 与 `getAnimations()` 都随采样时机变化，是长期假红的来源。⚠ **⑤「kenburns 生效」恒红**：脚本前面几步改了 `fit`/`mask` 把 template 顶掉，属用例顺序问题（已用 curl 验证 kenburns 落库/回读正常），非产品缺陷 |
+| `web/scripts/probe-bg-perf.mjs` | **背景逐样式帧预算**：每种样式采样 2.5s，报帧数 / p50 / p95 / 掉帧(>33ms) / `document.getAnimations().length`。条件轮询等 `data-bg-kind` 落定（不用固定 sleep）。查「背景卡顿」用它。⚠ `USE_GPU=1` 未真正接线（`--disable-gpu` 恒开） |
+| `web/scripts/shot-fx.mjs` | 背景像素体检（均值亮度 / 彩色像素占比 / DOM 尺寸），用于判断「改完到底亮没亮、有没有色」。已用条件轮询等目标样式装配 |
+| `web/scripts/verify-bed-close-on-stop.mjs` | **遮罩随停止关闭**（12 项）：显示时在 DOM 且无 `is-closing` / 停止后带上 `is-closing`（**状态到达后没有「先渲一次未关闭」的中间态**，且与该批同帧生效）/ 淡出期间 ≥3 个采样点且 opacity 由高到低（1.000 → 0.000）/ 淡完卸载 + 整层 `photo-hidden` / 恢复后重新装配且无 `is-closing`。关键：**先在页面内起 rAF 采样器，再从 Node 侧发停止请求**（跨域 fetch 会静默失败、且会漏掉最早几帧）；时间以 `hideSentAt` 为原点换算，不信采样器自己的 t。不能用 MutationObserver 判「无中间态」——它只看 class 变更批次，看不到「渲染了但 class 未变」的帧 |
+| `web/scripts/kill-my-headless.mjs` | 清理**本工作流自己的**无头 Edge 孤儿（按命令行里的 `--user-data-dir` 反查 PID，绝不按进程名杀；`--dry` 只列出）。脚本被硬杀时 `killTree` 不执行 → 孤儿累积会拖垮整机 |
 
 ---
 
@@ -39,7 +106,7 @@
 │ ① 预览卡 previewCard      │ ② 现场快捷 quickDeckCard    │ ③ 环节编排 cueDeckCard(二期)│
 │  iframe /screen + 声音     │  弹幕 开关/清空/恢复默认      │  说明行(定高)             │
 │  浮动 + 尺寸 小/中/大       │  公告 推送/关闭/位置         │  环节按钮组               │
-│  音乐总开关 masterMute     │  中奖 展示/关闭(换字)        │  仪式模式(三态)           │
+│  大屏声音总开关 masterMute │  中奖 展示/关闭(换字)        │  仪式模式(三态)           │
 │  状态带 2×2                │  背景 6 种 + 取色 + 应用     │  仪式设置(弹窗,二期)      │
 │                           │                            │  编辑环节(弹窗,二期)      │
 ├──────────────────────────┼────────────────────────────┼──────────────────────────┤
@@ -55,10 +122,10 @@
 
 | 语义 | 覆盖操作 | 通道 | 是否持久化 |
 | --- | --- | --- | --- |
-| **直控大屏**（即时下发） | 音乐/视频/图片走带、进度跳转、音量、静音、总开关、背景、公告位置、视频联动开关 | 走带类 → 专用端点（`media-seek`/`music-ctrl`/`photo-jump`…）广播瞬时指令；样式类 → `POST /admin/api/setting/public` 保存覆盖值（触发广播 code 2） | 走带类**不落库**；样式类**落库**（换场/重启不丢） |
+| **直控大屏**（即时下发） | 音乐/视频/图片走带、进度跳转、音量、静音、总开关、背景、公告位置、视频联动开关 | 走带类 → 专用端点（`media-seek`/`music-ctrl`/`photo-jump`…），服务端**改权威状态 + 广播 code 21 快照**（旧指令码保留作兼容广播）；样式类 → `POST /admin/api/setting/public` 保存覆盖值（触发广播 code 2） | 走带类**落权威状态**（内存态而非落库，但刷新/重连不回退，见 §0）；样式类**落库**（换场/重启不丢） |
 | **环节推送** | 环节切换、仪式模式 | `POST /admin/api/cue/start|stop` → 写运行态 + 广播 code 8 | **落运行态**（重启不丢，见 §4.4） |
 
-**即时下发实现（Q4 定案）**：统一走 `POST /admin/api/setting/public` 的 `screen` 补丁；前端 `patchScreenCfg(patch, immediate)` 做 **300ms 防抖**（音量拖动）；后端沿用既有深合并 + 广播判定。走带类（seek/ctrl/jump）**不走** setting，直接打瞬时指令端点。
+**即时下发实现（Q4 定案）**：统一走 `POST /admin/api/setting/public` 的 `screen` 补丁；前端 `patchScreenCfg(patch, immediate)` 做 **300ms 防抖**（音量拖动）；后端沿用既有深合并 + 广播判定。走带类（seek/ctrl/jump）**不走** setting，直接打走带端点——其终态由「大屏服务」持有（§0），因此**不再是「瞬时指令」**。
 
 ### 1.3 状态来源（Q2 定案：WS 推送为主 + 5s 轮询降级）
 
@@ -70,20 +137,23 @@
 管理台状态刷新：
   主通道  ← WS code 20（后端 → 管理台，data=ScreenStatusDto，事件驱动）
   降级    ← WS closed / code 20 超时 8s → 每 5s 轮询 GET /admin/api/screen/status
-  进度条  ← WS code 17（大屏上报音乐/视频状态，后端转发给 ADMIN_WATCH）；6s 无更新隐藏
+  进度条  ← WS code 21（权威快照的 {position, positionedAt, duration}，控制台本地插值顺滑推进，
+            零额外请求）；**不再依赖「某块屏是否在线上报」**——现场没开大屏时进度照样走
+  兜底    ← code 17（大屏上报音乐/视频实时态，后端转发 ADMIN_WATCH）：仅作**纠偏输入**，不再当状态源
 ```
 > **期归属**：上行通道（§3 的 code 9/17 + ADMIN_WATCH）**一期建**（音乐走带进度 P0 依赖）；状态推送 code 20 + 5s 轮询降级按 PRD §6 置**二期**（见 §11 待明确 #1）。
+> **后续演进（见 §0）**：进度条的状态源已从「转发上行的原样 JSON」改为**权威快照 code 21**，上行降级为纠偏输入；控制台状态推送仍由 code 20 承担（`ScreenService#publish()` 一次发出快照 + 状态两份）。
 
 ### 1.4 与大屏（/screen）的协议边界：Vue3 → React 行为等价映射表
 
 | 参考实现（Vue3 组件/行为） | 本工程（React） | 行为等价要求 |
 | --- | --- | --- |
 | `VideoOverlay.vue`（code 7/13 视频层，整屏 z30 / 窗口 z20） | `components/screen/VideoOverlay.tsx`（新增） | 整屏铺满/居中窗口两种方式；自动播被拦 → 转静音 + 「点击开启声音」；受视频走带/循环/静音控制 |
-| `Background.vue`（6 种动态 + 纯色） | `components/screen/BackgroundFx.tsx`（新增，扩展既有 `StarBackground`） | none/stars/hearts/petals/bokeh/snow + 纯色底；全屏视频时「静效」暂停粒子 |
+| `Background.vue`（6 种动态 + 纯色） | `components/screen/BackgroundFx.tsx`（新增，扩展既有 `StarBackground`） | **10 种**：none/stars/hearts/petals/bokeh/snow/aurora/fireflies/confetti/bubbles + 纯色底；全屏视频时「静效」暂停粒子（`.bgfx-paused`，极光的 veil/blob 与内层伪元素都在名单里） |
 | `Music.vue`（歌单 + `musicMode` 四态 + 走带） | `components/screen/MusicPlayer.tsx`（升级） | single/sequence/random/once 四态；收到 code 10/11/12 即时响应；首交互开启；M 键静音 |
-| `Images.vue`（走带 + 模板/动画/填充/过渡） | `components/screen/ImagesCarousel.tsx`（升级） | 响应 code 14（pause/resume/jump）；应用 `transitionMs`/`background`；进度经 code 17/9 上报 |
-| 预览窗跟翻（收到 code 9 照抄入场动画 fx） | 管理台预览 iframe 直接指向 `/screen`，天然同步 | 预览即真身，不需要单独跟翻实现——**这是本工程更简单的一处等价** |
-| 大屏每 2s 上报音乐态、3s 心跳 | 大屏经 WS 上行 code 17（音乐/视频态） | 6s 无更新 → 管理台进度条隐藏 |
+| `Images.vue`（走带 + 模板/动画/填充/过渡） | `components/screen/ImagesCarousel.tsx`（升级） | **不再自己计时**：当前张/暂停态全来自快照 `photo`，由服务端 tick 推进；应用 `transitionMs`/`background`；不再上报进度 |
+| 预览窗跟翻 | 管理台预览 iframe 指向 `/screen?preview=1`（**独立客户端**） | **不是「即真身」**：预览窗自带 audio 与状态，靠「收到与现场**同一份快照**」才一致；刷新后由快照对齐（改造前会归零，见 §0） |
+| 大屏每 2s 上报媒体态 + 客户端心跳 | 上行 code 17（媒体态，作**纠偏输入**）+ code 18（心跳，20s） | 心跳只用于「这块屏还活着」的判定（在线台数）；媒体态不再当状态源 |
 | AdminWatchHandler（独立端点推送状态） | **不新增端点**：同一 `/ws/weddingShow` + `role=admin` 会话键推送 code 20 | 管理台在线不计入大屏台数 |
 
 ### 1.5 组件树与数据流总览（管理台侧）
@@ -179,7 +249,7 @@ GET /admin/api/screen/status
 | `GET/POST /admin/api/setting/public` | `screen` 段新增 7 组字段（§4.1）；`config` 新增 `cue` 段（二期）。POST 语义不变（深合并 + 广播判定） |
 | `GET /admin/api/image/list` | 返回项新增 `screenEnabled`（照片是否进大屏照片墙） |
 | `GET /media/list` | 已支持 `kind=video`（Q7），无需改 |
-| `GET /config/screen-state` | 新增 `background/backgroundColor/musicMode/masterMute/musicPlaylist/transitionMs` 等（大屏重连拉齐用） |
+| `GET /config/screen-state` | 新增 `background/backgroundColor/musicMode/masterMute/musicMute/musicPlaylist/transitionMs` 等（大屏重连拉齐用） |
 | `GET /admin/api/cue/list` | 见 §2.2 |
 
 ---
@@ -242,11 +312,16 @@ GET /admin/api/screen/status
 
 | 字段 | 类型 | 默认值 | 说明 | 大屏端约束 |
 | --- | --- | --- | --- | --- |
-| `transitionMs` | int | `1000` | 切换动画时长（毫秒） | 大屏**夹取 200–5000** |
-| `background` | String | `"stars"` | 背景样式：`none/stars/hearts/petals/bokeh/snow` | 未知值回落 `stars` |
+| `transitionMs` | int | `1000` | 切换动画时长（毫秒）；**0 = 不做过渡直接切换** | 大屏**夹取 0–2000** |
+| `fit` | String | `"auto"` | 显示方式：`face` 智能聚焦（铺满 + 主体/人脸定位）/ `contain` 完整显示（不裁剪） | 历史值归一：`crop`→`face`，其余→`contain` |
+| `mask` | String | `"blur"` | 照片与背景之间的遮罩：`off/solid/frost/gradient/blur/mirror/tile` | 未知值回落 `blur` |
+| `maskOpacity` | int | `60` | 遮罩不透明度 0–100 | 大屏夹 0–100，转成 CSS 的 `--mask-o` |
+| `maskColor` | String | `"#101018"` | 纯色遮罩颜色（`mask=solid` 时有效） | — |
+| `background` | String | `"stars"` | 背景样式（**10 种**）：`none/stars/hearts/petals/bokeh/snow/aurora/fireflies/confetti/bubbles`。`stars` 走 `StarBackground`（只渲 `<canvas class="stars-canvas">`，**没有 `.bgfx` 包装**），其余 9 种走 `.bgfx` + `.bgfx-*` | 未知值回落 `stars`；`none` 用 `backgroundColor` 铺底 |
 | `backgroundColor` | String | `"#000000"` | 纯色底 / `background=none` 时的底色 | — |
 | `musicMode` | String | `"sequence"` | 播放模式：`single/sequence/random/once` | **旧值兼容**：`loop`→`sequence`、`order`→`sequence` |
-| `masterMute` | boolean | `false` | 大屏音乐/视频总开关（关=全场静默，不打断播放） | 只改 `muted/volume`，不重载媒体 |
+| `masterMute` | boolean | `false` | **大屏声音总开关**（关 = 全场静音：音乐 / 视频 / 任何音源，不打断播放） | 只改 `muted`，不重载媒体。命名是历史遗留，语义**不限于音乐** |
+| `musicMute` | boolean | `false` | **只静音背景音乐**（视频照常出声） | 与 `masterMute` 是**两个东西**：总开关管全场、它只管音乐。只改 `muted`、不打断播放。入口在音乐控制台那枚独立喇叭按钮 |
 | `musicPlaylist` | `List<Track>` | `[]` | 歌单；`Track{id,url,name}` | 空歌单按单曲 `musicUrl` 兜底 |
 | `video*`（7 个） | 混合 | 见下 | 视频联动开关与默认方式 | 见 §4.2 |
 
@@ -265,45 +340,95 @@ GET /admin/api/screen/status
 
 > **命名口径**：PRD §3.3 用 `videoLoop/videoMuted/videoPauseMusic/videoPhotoYield/videoPhotoPauseRestore/videoFullFxPause`；本设计**统一采用参考实现字段名**（`videoLoopMode/videoVolume/videoAutoPause/videoPauseRestore/videoPauseEffect/videoPhotoYield/videoPhotoPauseRestore`），以保证「大屏端行为等价」与主仓库既定口径不漂移（对应关系见上表右列）。此差异已登记 §11-#4。
 
-### 4.2 `PublicConfig.Cue` 完整定义（照参考实现形状，Q8）
+### 4.2 `PublicConfig.Cue` 完整定义（五个设置项版）
+
+> **口径修订（本轮）**：设置项从「四通道 + 资源列 + 开始/结束动作列」收敛为
+> **五个设置项（音乐 / 视频 / 图片 / 背景 / 公告）×（开始时 / 结束时）**：
+> 每项两个下拉，取值是「不干预（默认）/ 暂停 / 停止 / **选择资源…**」——
+> 选了「选择资源…」才在行下方展开二级列表挑资源与参数。
+> 组件 `CueChannelRows.tsx` 是唯一实现，仪式设置与编辑环节共用。
+> 旧的平铺字段与上一版四通道字段**只为读历史配置并迁移**，管理台不再写入、执行不再读取。
+>
+> **本轮再次修订**：
+> 1. **两侧同形**——结束侧与开始侧是同一个结构（`Start`），因此
+>    「退出仪式时换成另一组照片 / 另一首曲子」也配得出来；仅仪式多一档 `restore`。
+> 2. **普通环节不展示「结束时」列**：每条环节的起点统一是
+>    **仪式基线**（`SiteRuntimeState.cueBaseline`：**媒体**取点开始仪式那一刻、**环境**取开始动作生效之后）。
+>    服务端在切入前先把现场拉回基线，再落本环节的「开始」项，
+>    于是环节之间不串味，现场也不必给每条环节配结束收尾。
+> 3. 没有仪式基线时（把环节台当独立功能用）沿用旧口径：
+>    按上一环节进入前的快照还原、并把当前状态记为快照供「结束环节」还原。
 
 ```java
 public static class Cue {
     private List<Item> list = new ArrayList<>();
     private Ceremony ceremony = new Ceremony();
 
-    /** 仪式模式设置（四字段） */
-    public static class Ceremony {
-        private String announce = "";            // 切入时推送的公告（留空=不动当前公告）
-        private boolean silenceBullet = true;    // true=切入时静默弹幕（服务端强制拒收）
-        private String musicAction = "";         // "pause"=切入暂停·结束恢复；空=不干预
-        private String background = "";          // none/stars/hearts/petals/bokeh/snow；空=不干预
+    /** 一个设置项：开始 + 结束（两侧同形） */
+    public static class Channel {
+        private Start start = new Start();
+        private Start end = new Start();
+        // @Deprecated target/name/url/startAction/endAction：仅供迁移
     }
 
-    /** 单个环节（四通道绑定） */
+    /** 一侧设置（开始 / 结束共用）：动作 + 资源参数 */
+    public static class Start {
+        private String mode = "";                        // ""=不干预 / pause / stop / resource / restore(仅仪式结束侧)
+        private List<String> targets = new ArrayList<>(); // 音乐=media id；视频=url；图片=image id；背景=样式；公告=文本
+        private boolean loop = true;                      // 音乐/视频/图片：组内循环（false=放完一遍停）
+        private boolean persist = true;                   // 公告：常驻
+        private int durationSec = 30;                     // 公告：限时（persist=false）
+    }
+
+    /** 五个设置项（顺序即管理台展示顺序） */
+    public static class Channels {
+        private Channel music, video, image, background, announce;
+    }
+
+    public static class Ceremony {
+        private boolean silenceBullet = true;             // 弹幕策略（不属于五项；退出仪式总要还原）
+        private Channels channels = new Channels();
+        // @Deprecated announce/restore/musicAction/background：仅供迁移
+    }
+
     public static class Item {
         private String id;
         private String name;
-        private String musicAction = "";         // 环节音乐动作
-        private String musicUrl;                 // 派生：服务端按 musicId 现解析，**不入库**
-        private String musicName;                // 派生，**不入库**
-        private String announce;                 // 环节公告（空=不动）
-        private boolean keepBullet = true;       // 弹幕：true 不干预 / false 静默
-        private String mediaType = "none";       // 展示媒体：none/image/video
-        private List<String> imageUrls = new ArrayList<>();
-        private String videoUrl;
-        private String videoName;
-        private String display = "loop";         // 展示方式
-        private int loopSeconds = 6;
-        private String imageAction = "";
-        private String imageDisplay = "";
-        private int imageLoopSeconds = 0;
-        private String videoAction = "";
-        private String videoDisplay = "";
-        private String background = "";          // 环节背景样式（空=不动）
+        private boolean keepBullet = true;
+        private Channels channels = new Channels();
+        // @Deprecated musicId/mediaType/imageUrls/videoUrl/background/announce/...：仅供迁移
     }
 }
 ```
+
+**动作语义（`CueController#applyItems`）**
+
+| 设置项 | 开始时 | 结束时（仪式额外有 `restore`） |
+| --- | --- | --- |
+| 音乐 / 视频 / 图片 | 选了资源 → 切过去（多选按组，`loop` 决定循环还是放完停）；`pause` = 暂停当前；`stop` = 停止（视频收起、图片隐藏整层） | **同一套逻辑**：也能「选择资源」切过去；`pause` / `stop` 作用于当前内容 |
+| 背景 | 选了样式 → 切过去；`stop` = 恢复为配置背景 | 同左 |
+| 公告 | 选了文本 → 推送（`persist=false` 则 `durationSec` 秒后自动关闭） | 同左；`stop` = 关闭公告 |
+
+- **两侧共用同一段执行代码**（`sideOf(item, start)` 取一侧配置）：结束侧也能切资源，
+  而「不干预 / 暂停 / 停止」的语义两侧完全一致——分成两套写必然漂移。
+- **「不干预」= 保持当前效果**（默认）。普通环节**不展示结束列**：它的起点是仪式基线，
+  所以「上一条环节留下的效果」在切入下一条时就会被收回去；
+  仪式每项默认「恢复仪式前」，退出仪式即回到进来之前（公告/弹幕/背景/音乐/视频/照片墙）。
+- **仪式基线**（`SiteRuntimeState.cueBaseline`）分两类拼出来（`CueController#baselineSnapshot`）：
+  **媒体**（音乐 / 视频 / 照片墙）取**点开始仪式那一刻**的快照，**环境**（背景 / 公告 / 弹幕）
+  取仪式「开始」项生效**之后**的快照。
+  为什么：仪式开始档常常是「音乐停止 / 图片停止」，若整份都取生效之后，每条环节切进去都会先回到
+  「停着的、没照片的」那一版 —— 现场看到的就是「仪式开始时记录的状态不对，被后续播放覆盖了」；
+  而背景 / 公告是仪式这一层的设定，本就该贯穿整场。
+  普通环节切入 / 结束都先回到它；它是 `site_setting.runtime` 的意图字段（落库、重启仍在）；
+  退出仪式时清空——之后再单独点环节就回到「没有仪式」的老口径。
+- 图片选了多张 = **整墙替换**照片墙（`ImageService#replaceScreenWall`）；`loop=false` 时走完一轮自动暂停。
+- ⚠️ 快照缺失时**不还原**（`restoreImage/RestoreMusic/RestoreVideo` 遇 null 直接返回）：
+  「恢复」要是因为拿不到快照就把照片墙整墙清空，那是不可逆的破坏。
+- 多选音乐 / 视频进入**服务端持有的资源组**（快照 `music/video.cuePlaylist` + `cueLoop`）：
+  换曲 / 换段仍由服务端改 `url` 下发，各屏只是渲染器——所以「组内推进」不需要任何前端改动。
+- 迁移兼容三代形状（平铺字段 → 上一版四通道 → 现在五项），
+  且**只要配置里出现过任何新内容就整体认定「已迁移」**，避免「显式选不干预」被库里的旧值顶掉。
 
 ### 4.3 `application.yaml` 的 `site:` 段增量草案
 
@@ -313,9 +438,12 @@ site:
     template: full
     effect: fade
     interval-seconds: 5
-    transition-ms: 1000            # 新增：切换动画时长（大屏夹 200–5000）
-    fit: auto
-    background: stars             # 新增：none/stars/hearts/petals/bokeh/snow
+    transition-ms: 1000            # 新增：切换动画时长（大屏夹 0–2000；0 = 直接切换）
+    fit: auto                      # 显示方式：face 智能聚焦 / contain 完整显示（历史值归一到 contain）
+    mask: blur                     # 新增：照片与背景之间的遮罩 off/solid/frost/gradient/blur/mirror/tile
+    mask-opacity: 60               # 新增：遮罩不透明度 0–100
+    mask-color: "#101018"          # 新增：纯色遮罩颜色（mask=solid 时有效）
+    background: stars             # 新增：none/stars/hearts/petals/bokeh/snow/aurora/fireflies/confetti/bubbles
     background-color: "#000000"   # 新增：纯色底
     music-url: ""
     music-name: ""
@@ -372,7 +500,7 @@ persist v2 格式扩为 `{"version":2,"intent":{bulletEnabled,announce,winners,c
 
 | 类别 | 字段 | 保存后行为 |
 | --- | --- | --- |
-| **非静默**（广播 code 2） | `template/effect/fit/intervalSeconds/transitionMs/background/backgroundColor/musicMode/masterMute/musicVolume/musicPlaylist/announcePosition/videoVolume/videoMode/videoLoopMode/videoAutoPause/videoPauseRestore/videoPauseEffect/videoPhotoYield/videoPhotoPauseRestore` | 在线大屏重拉 `/config/public` 并即时应用；**大屏端应用音量/静默只改 `audio.volume/muted`，不重载媒体源**（避免换设置时音乐重头播） |
+| **非静默**（广播 code 2） | `template/effect/fit/mask/maskOpacity/maskColor/intervalSeconds/transitionMs/background/backgroundColor/musicMode/masterMute/musicMute/musicVolume/musicPlaylist/announcePosition/videoVolume/videoMode/videoLoopMode/videoAutoPause/videoPauseRestore/videoPauseEffect/videoPhotoYield/videoPhotoPauseRestore` | 在线大屏重拉 `/config/public` 并即时应用；**大屏端应用音量/静默只改 `audio.volume/muted`，不重载媒体源**（避免换设置时音乐重头播） |
 | **静默**（不广播） | `password` | 仅派生 `passwordRequired`，不需要大屏动作 |
 | **`cue.*` 变更** | `cue.list` | 走 `cue/save` 专用端点，保存后广播 code 2（大屏重拉 cue 段） |
 
@@ -430,7 +558,7 @@ ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `screen_enabled` BOOLEAN DEFAULT FA
 ```
 web/src/app/screen/page.tsx（容器：config + screen-state + WS 分发 + 上报发送器）
 ├── PasswordGate.tsx        [不动]  密码门（sessionStorage 记忆）
-├── BackgroundFx.tsx        [新/改] 6 种动态背景 + 纯色（扩展 StarBackground；none/stars/hearts/petals/bokeh/snow）
+├── BackgroundFx.tsx        [新/改] **10 种**动态背景 + 纯色（扩展 StarBackground；none/stars/hearts/petals/bokeh/snow/aurora/fireflies/confetti/bubbles）
 ├── ImagesCarousel.tsx      [改]    响应 code 14（pause/resume/jump）+ transitionMs + background + 进度上报(code17 内 photo 段)
 ├── BulletLayer.tsx         [不动]  code 1/3/6
 ├── AnnounceBanner.tsx      [不动]  code 4
@@ -444,10 +572,11 @@ web/src/app/screen/page.tsx（容器：config + screen-state + WS 分发 + 上�
 
 | 组件 | 输入 | 输出（事实源） | 回退风险 |
 | --- | --- | --- | --- |
+| `lib/screenAudioGate.ts` | 纯函数 `isGated({masterMute, musicMute, previewMuted, localMuted, autoplayBlocked, mediaMuted})` | 大屏声音的静音判定唯一入口；`applyGate(el, sources)` 直接落到元素 | **默认拦**：`||` 语义 —— 新增音源只要调它即自动受总开关管辖。新增音源**不要**在组件里手写 `\|\|` 链。**`musicMute` 只有音乐类音源传**（视频传了就等于把视频也掐了，那正是它与总开关的区别） |
 | `page.tsx` | `/config/public`、`/config/screen-state`、WS | 分发 code 2/3/4/5/6 + 新增 7/10/11/12/13/14；**发码上送器**（每 2s code 17） | 新增分发在 `default` 分支前，未知 code 仍忽略 |
-| `MusicPlayer` | `screen.musicUrl/musicPlaylist/musicMode/musicVolume/masterMute` | `<audio>`；收到 10→seek、11→切歌、12→走带；每 2s 上报 `{name,current,duration,playing,stopped}` | 只有 `musicUrl`/`musicPlaylist` 变化才换源；音量/静默仅改 `volume/muted` |
-| `ImagesCarousel` | `template/effect/fit/intervalSeconds/transitionMs/background` | 收到 14→pause/resume/jump；上报当前 index | `transitionMs` 夹 200–5000 |
-| `VideoOverlay`（二期） | `screen.video*` | 收到 7→起播/收起；13→走带；上报 video 态 | 自动播被拦 → 静音 + 提示层 |
+| `MusicPlayer` | `screen.musicUrl/musicPlaylist/musicMode/musicVolume/masterMute/musicMute` | `<audio>`；收到 10→seek、11→切歌、12→走带；每 2s 上报 `{name,current,duration,playing,stopped}` | 只有 `musicUrl`/`musicPlaylist` 变化才换源；音量/静默仅改 `volume/muted`；静音判定走 `screenAudioGate`（**音乐同时受总开关与 `musicMute` 管**） |
+| `ImagesCarousel` | `template/effect/fit/mask/maskOpacity/maskColor/intervalSeconds/transitionMs/background` | 收到 14→pause/resume/jump；上报当前 index | `transitionMs` 夹 0–2000 |
+| `VideoOverlay`（二期） | `screen.video*`、`masterMute` | 收到 7→起播/收起；13→走带；上报 video 态 | 自动播被拦 → 静音 + 提示层；**总开关关闭时不无谓起播**，打开后由播放态 effect 接回（进度按快照对齐）；静音判定走 `screenAudioGate` |
 | `BackgroundFx` | `screen.background/backgroundColor` | 纯渲染 | 未知值回落 stars |
 
 ### 6.3 媒体走带的三条边界（必须显式处理）
@@ -484,7 +613,7 @@ web/src/components/admin/
     ├── QuickDeckCard.tsx           [新] 弹幕(开关+二次确认/清空/恢复默认) + 公告(推送/关闭/位置) + 中奖(换字) + 背景(6+取色+应用)
     ├── CueDeckCard.tsx             [新，二期] 说明行 + 环节按钮 + 仪式模式三态 + 打开仪式设置/编辑环节
     ├── ImageConsoleCard.tsx        [新] 导入照片 + 三联缩略走带 + 样式入口
-    ├── MusicConsoleCard.tsx        [新] 走带 + 循环四态 + 静音 + 音量防抖 + 歌单 + 媒体库导入
+    ├── MusicConsoleCard.tsx        [新] 走带 + 循环四态 + 音量防抖 + 歌单 + 媒体库导入（**无**静音开关：全场静音是大屏预览卡的总开关）
     ├── VideoConsoleCard.tsx        [新，二期] 走带 + 选片网格(单击选/双击播) + 播放选项入口
     ├── MediaPickerModal.tsx        [新] 媒体库挑选弹窗（分组/标签筛选，音乐/视频/照片复用）
     ├── ScreenPasswordModal.tsx     [新] 大屏密码（徽标 + 双输入 + 保存/关闭密码保护 + 二次确认）
@@ -511,7 +640,7 @@ web/src/components/admin/
 | --- | --- | --- |
 | 大屏密码 | `ScreenPasswordModal` | 徽标读 `status.screenPasswordSet`；两次输入一致 + ≥4 位校验；留空保存=关闭（二次确认）；保存走 `setting/public {screen:{password}}` |
 | 视频播放选项 | `VideoCfgModal`（二期） | 方式单选 + 5 开关；每项 `patchScreenCfg({...}, true)` 即时下发 |
-| 图片样式 | `ImageCfgModal` | 模板/动画/填充下拉；节奏选「自定义」浮出内联秒数（2–60）；✓生效 → `patchScreenCfg({template,effect,fit,intervalSeconds,transitionMs,background,backgroundColor})` |
+| 图片样式 | `ImageCfgModal` | **2 列 × 4 行**，每格「标题 + 控件」、控件一律 `h-9` 等高满宽、**不带任何备注**：显示方式（2）·相框（12，**单条平铺列表**：全屏/白边相框/拍立得/缓慢推近/胶片/杂志/悬浮投影/金色画框/霓虹发光/复古/爱心/圆形）/ 切换动画（12，`random` = 每张不同）·动画时长（0–2000 预设）/ 切换节奏（秒，输入框）·遮罩（7）/ 遮罩颜色（取色器）·遮罩透明度（滑杆）。铺满 / 全屏时**联动关闭并置灰**遮罩三项；✓生效 → `patchScreenCfg({template,effect,fit,mask,maskOpacity,maskColor,intervalSeconds,transitionMs})` |
 | 仪式设置 | `CueCeremonyModal`（二期） | 四字段回填 `cue.ceremony`；保存走 `setting/public {cue:{ceremony}}` |
 | 环节编辑 | `CueEditorModal`（二期） | 增删改 + 四通道绑定；保存走 `cue/save`（整体替换 list，派生字段剔除） |
 
@@ -551,7 +680,7 @@ web/src/components/admin/
 #### SC1-FE-1 · 控制台骨架 + 预览卡 + 状态带
 - **文件**：`web/src/components/admin/ScreenControlTab.tsx`[重写]、`web/src/components/admin/screen/{ScreenConsoleGrid,PreviewCard,StatusBand,Modal}.tsx`[新]、`web/src/components/admin/screen/useScreenConsole.ts`[新]、`web/src/lib/screenConsole.ts`[新]、`web/src/lib/ws.ts`[改]、`web/src/types/api.ts`[改]、`web/src/types/models.ts`[改]、`web/src/lib/adminApi.ts`[改]
 - **依赖**：SC1-BE-2、SC1-BE-3
-- **验收**：3 列网格 + 页头 5 快捷（缓存两项三期置灰）+ 预览卡（iframe 装载条件、预览声音 localStorage、浮动/尺寸、masterMute 即时下发）+ 状态带 2×2；响应式 2/1 列；`npx tsc --noEmit` 零错误
+- **验收**：3 列网格 + 页头 5 快捷（缓存两项三期置灰）+ 预览卡（iframe 装载条件、预览声音 localStorage、浮动/尺寸、**大屏声音总开关 `masterMute`** 即时下发）+ 状态带；响应式 2/1 列；`npx tsc --noEmit` 零错误。`masterMute` 是**大屏所有声音**的总开关（判定收口在 `lib/screenAudioGate`），入口在本卡；**只管背景音乐**请用音乐控制台的喇叭按钮（`screen.musicMute`，见 §4.1 决策 5b）
 
 #### SC1-FE-2 · 现场快捷卡 + 大屏密码弹窗 + 背景
 - **文件**：`web/src/components/admin/screen/{QuickDeckCard,ScreenPasswordModal,MediaPickerModal}.tsx`[新]、`web/src/components/screen/BackgroundFx.tsx`[新/改]、`web/src/app/screen/page.tsx`[改]（背景应用）、`web/src/lib/adminApi.ts`[改]
@@ -564,9 +693,9 @@ web/src/components/admin/
 - **验收**：导入照片（多选 → `image/screen-batch`）→ 大屏只轮播所选；三联缩略走带 + 上一张/暂停/下一张 + 点哪跳哪（当前高亮同步）；样式弹窗 ✓生效 → 大屏即时应用；节奏自定义 2–60s 生效；`transitionMs` 夹取
 
 #### SC1-FE-4 · 音乐控制台 + 大屏音乐四态与上报
-- **文件**：`web/src/components/admin/screen/MusicConsoleCard.tsx`[新]、`web/src/components/screen/MusicPlayer.tsx`[改]、`web/src/app/screen/page.tsx`[改]（code 10/11/12 分发 + 2s 上报）、`web/src/lib/adminApi.ts`[改]、`web/src/lib/screenConsole.ts`[改]
+- **文件**：`web/src/components/admin/screen/MusicConsoleCard.tsx`[新]、`web/src/components/screen/MusicPlayer.tsx`[改]、`web/src/lib/screenAudioGate.ts`[新]、`web/src/app/screen/page.tsx`[改]（code 10/11/12 分发 + 2s 上报）、`web/src/lib/adminApi.ts`[改]、`web/src/lib/screenConsole.ts`[改]
 - **依赖**：SC1-FE-1、SC1-BE-3
-- **验收**：进度条点击/拖动跳转（code 10）；⏮⏸⏭⏹（code 12）；循环四态轮换即时下发；静音记忆还原；音量 300ms 防抖直发；歌单导入（`media/list` 分组筛选）→ 大屏按 `musicMode` 播放；6s 无上报进度条隐藏；**边界四例（§6.3）全部通过**
+- **验收**：进度条点击/拖动跳转（code 10）；⏮⏸⏭⏹（code 12）；循环四态轮换即时下发；音量 300ms 防抖直发；**本卡有自己的静音喇叭**（下发 `screen.musicMute`，**只静音背景音乐**、视频照常出声 —— 与预览卡的「大屏声音」总开关是两个东西，见 §4.1 决策 5b）；歌单导入（`media/list` 分组筛选）→ 大屏按 `musicMode` 播放；6s 无上报进度条隐藏；**边界四例（§6.3）全部通过**
 
 **一期出口验收**：SC-9（任意操作 3s 内大屏生效 + 无大屏在线明确提示）+ 一期「成功标准」SC-1/2/3/4/6/7/8 全通过；既有 21 项契约 + `/admin` 10 Tab + `/screen` 既有能力 + `/invitation` 回归全绿。
 
@@ -788,7 +917,8 @@ curl -s http://localhost:3000/admin | grep -o '大屏控制' | head -1
 | 2 | **`image/screen-batch` 端点数**：PRD 的 17 端点未计入，但 G7-1（P0）必须有写入口 | 新增为第 18 个端点（与 `media/screen-batch` 对称） | 若改口径：改用 `PublicScreen.photos[]` 存集合（改 Q3 决策，前端联动变） |
 | 3 | **`media/duration` 归属期**：PRD 列在一期清单外的 media +2，但进度条一期即需时长 | 二期（一期用前端探测/`durationMs` 已有值；无值则进度条按百分比隐藏） | 若一期就要精确时长，提前到一期 |
 | 4 | **video 字段命名**：PRD §3.3 名 vs 参考实现名不一致 | 采用**参考实现名**（行为等价优先），映射见 §4.1 | 若须照 PRD 名，需同步改大屏端与主仓库口径 |
-| 5 | **`masterMute` 语义**：是「大屏音乐总开关」还是「音乐+视频一起」？ | 音乐 + 视频**一起**静默（《操作逻辑》§3 表述为「大屏音乐/视频正常出声」） | 若仅音乐，视频静音走 `videoVolume/videoMuted` |
+| 5 | **`masterMute` 语义**：是「大屏音乐总开关」还是「音乐+视频一起」？ | **已定案：大屏「所有声音」的总开关** —— 音乐 + 视频 + **将来任何新音源**一起静音。前端把它收口成 `lib/screenAudioGate` 的 `isGated()`（**默认拦**：新增音源只要调它即自动受控，漏给它不等于放行）；UI 上入口在「大屏预览卡」。只改 `muted`、不重载媒体 | 字段名沿用 `masterMute` 以免破坏既有配置/契约；语义口径见 §4.1 |
+| 5b | **要不要给音乐一个独立的静音？** | **要，而且必须是两个开关**（曾一度以为「放两个会让人困惑」而删掉音乐那个 —— 那是错的）。现场是两个不同场景：<br>· **总开关 `masterMute`** —— 致辞 / 突发状况，一键让**全场**没声音（音乐 + 视频 + 一切）；<br>· **音乐静音 `musicMute`** —— 要放一段带声的视频、又不想背景音乐叠在上面（**视频声照常**）。<br>各自只改 `muted`、不打断播放。入口：总开关在大屏预览卡，音乐静音在音乐控制台的独立喇叭按钮 | 判据上「两个入口**都要在**」+「只开 `musicMute` 时视频不哑」—— 后者是「两个开关不是一回事」的铁证。`musicMute` **绝不可**传给 `VideoOverlay` |
 | 6 | **照片墙集合口径**：`image.screen_enabled` 标记 vs `PublicScreen.photos[]` | `image` 表标记（Q3 定案），大屏照片墙 = `screen_enabled=true` 集合 | 若改 `photos[]`，`image/screen-batch` 端点作废，改 setting/public |
 | 7 | **轮询降级间隔**：Q2 说 5s；参考实现为 15s | 5s（照 Q2） | 若嫌压力大改 15s（仅轮询态） |
 | 8 | **控制器生命周期三期前的展示**：一期「控制器」项 | 静态显示 `ACTIVE`（照主理人裁决） | — |

@@ -157,7 +157,8 @@ export default function ScreenPasswordModal({ status, busy, onClose, onSave }: S
           onCancel={() => setConfirmOff(false)}
           onConfirm={() => {
             setConfirmOff(false);
-            onSave('');
+            // 返回 Promise：弹窗的防连点守卫据此判断「处理中」何时结束
+            return onSave('');
           }}
         />
       ) : null}

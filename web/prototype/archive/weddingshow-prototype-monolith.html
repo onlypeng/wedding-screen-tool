@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>婚礼秀 WeddingShow · 高保真交互原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --ivory:#fbf7f2; --blush:#f4e6e2; --rose:#d98b86; --rose-deep:#c97b75;
+    --gold:#c8a45c; --gold-soft:#e8d6ad; --ink:#2b2b33; --blue:#2c3e50;
+    --screen-bg:#0b0e14; --line:rgba(200,164,92,.28);
+    --serif:'Playfair Display','Noto Serif SC',Georgia,'Songti SC',serif;
+    --sans:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--sans);color:var(--ink);background:#0e1016;overflow:hidden}
+  .app{display:flex;flex-direction:column;height:100vh}
+  .topbar{display:flex;align-items:center;gap:14px;padding:0 22px;height:58px;background:linear-gradient(120deg,#1a1d27,#252838);color:#fff;flex:none;border-bottom:1px solid rgba(255,255,255,.06)}
+  .brand{display:flex;align-items:center;gap:11px;font-family:var(--serif)}
+  .brand .logo{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(135deg,var(--rose),var(--gold));color:#fff;font-size:18px;box-shadow:0 6px 18px rgba(201,123,117,.35)}
+  .brand b{font-size:18px;letter-spacing:.5px}
+  .brand small{display:block;font-family:var(--sans);font-size:11px;opacity:.55;letter-spacing:2px;font-weight:400}
+  .tabs{display:flex;gap:6px}
+  .tab{padding:9px 16px;border-radius:10px;cursor:pointer;color:#cdd0da;font-size:14px;border:1px solid transparent;transition:.2s;user-select:none}
+  .tab:hover{color:#fff;background:rgba(255,255,255,.05)}
+  .tab.on{color:#fff;background:linear-gradient(135deg,rgba(217,139,134,.22),rgba(200,164,92,.18));border-color:var(--line)}
+  .topbar .meta{margin-left:auto;font-size:12px;color:#8a8fa0;display:flex;align-items:center;gap:8px}
+  .dot-live{width:8px;height:8px;border-radius:50%;background:#5fd08a;box-shadow:0 0 0 0 rgba(95,208,138,.6);animation:pulse 2s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(95,208,138,.55)}70%{box-shadow:0 0 0 7px rgba(95,208,138,0)}100%{box-shadow:0 0 0 0 rgba(95,208,138,0)}}
+  .stage{flex:1;position:relative;overflow:hidden;background:radial-gradient(1200px 600px at 80% -10%,rgba(200,164,92,.10),transparent),radial-gradient(900px 500px at 0% 110%,rgba(217,139,134,.10),transparent),#0e1016;display:grid;place-items:center;padding:24px}
+  .view{display:none;width:100%;height:100%;place-items:center}
+  .view.on{display:grid}
+
+  /* frames */
+  .phone{width:390px;height:844px;border-radius:46px;background:#0c0e13;padding:12px;box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 2px rgba(255,255,255,.05);position:relative}
+  .phone .notch{position:absolute;top:18px;left:50%;transform:translateX(-50%);width:120px;height:26px;background:#0c0e13;border-radius:0 0 16px 16px;z-index:60}
+  .phone .screen-win{width:100%;height:100%;border-radius:36px;overflow:hidden;background:var(--ivory);position:relative}
+  .desktop{width:1180px;height:766px;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.5);display:flex;flex-direction:column;border:1px solid rgba(255,255,255,.07)}
+  .desktop .dt-bar{height:34px;background:#1f2230;display:flex;align-items:center;gap:7px;padding:0 14px;flex:none}
+  .desktop .dt-bar i{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .desktop .dt-bar .r{background:#ff5f57}.desktop .dt-bar .y{background:#febc2e}.desktop .dt-bar .g{background:#28c840}
+  .desktop .dt-bar span{margin-left:10px;color:#9aa0b0;font-size:12px}
+  .wide16x9{width:min(1100px,94%);aspect-ratio:16/9;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5);background:var(--screen-bg);position:relative}
+
+  .toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(20px);background:#1f2230;color:#fff;padding:11px 22px;border-radius:30px;font-size:13px;opacity:0;transition:.3s;z-index:200;box-shadow:0 12px 30px rgba(0,0,0,.3)}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .help{position:absolute;bottom:12px;left:22px;color:#6f7484;font-size:11px;letter-spacing:.5px;z-index:80}
+
+  /* ============ HOME / 展示页 ============ */
+  .home{width:min(1080px,96%);max-height:100%;overflow-y:auto;color:#e9ebf2;padding:10px 4px}
+  .home::-webkit-scrollbar{width:8px}.home::-webkit-scrollbar-thumb{background:#2a2e3e;border-radius:8px}
+  .hero{text-align:center;padding:26px 0 18px}
+  .hero .kicker{letter-spacing:6px;color:var(--gold);font-size:12px;font-family:var(--sans)}
+  .hero h1{font-family:var(--serif);font-size:46px;margin:10px 0 6px;background:linear-gradient(120deg,#fff,#e8d6ad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p{color:#aeb4c2;font-size:15px}
+  .hero .tags{display:inline-flex;gap:8px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+  .hero .tags span{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:5px 13px;border-radius:20px;font-size:12px;color:#cfd3de}
+  .surfaces{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:22px 0}
+  .surf{background:linear-gradient(160deg,rgba(255,255,255,.06),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.09);border-radius:16px;padding:22px;cursor:pointer;transition:.22s;position:relative;overflow:hidden}
+  .surf:hover{transform:translateY(-4px);border-color:var(--line);background:linear-gradient(160deg,rgba(217,139,134,.14),rgba(200,164,92,.08))}
+  .surf .ic{font-size:30px}.surf h3{font-family:var(--serif);font-size:20px;margin:10px 0 4px;color:#fff}
+  .surf p{font-size:12.5px;color:#9aa0b0;line-height:1.7}
+  .surf .go{margin-top:12px;color:var(--gold);font-size:13px}
+  .panels2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px}
+  .hcard{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:20px}
+  .hcard h3{font-family:var(--serif);color:#fff;font-size:17px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+  .hcard h3 .tag{font-family:var(--sans);font-size:11px;background:var(--blush);color:var(--rose-deep);padding:2px 9px;border-radius:10px;font-weight:400}
+  .feat{display:flex;gap:10px;margin-bottom:11px;font-size:13px;color:#c3c8d4}
+  .feat .n{color:var(--gold);font-family:var(--serif);min-width:18px}
+  .wsflow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+  .wsflow .node{background:rgba(200,164,92,.12);border:1px solid var(--line);color:#e8d6ad;padding:6px 11px;border-radius:9px}
+  .wsflow .arr{color:#6f7484}
+  .codelist{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 16px;font-size:11.5px;color:#aeb4c2;margin-top:4px}
+  .codelist b{color:var(--gold-soft);font-family:var(--serif)}
+
+  /* ============ INVITATION ============ */
+  .inv{position:absolute;inset:0;overflow-y:scroll;scroll-snap-type:y mandatory;height:100%;scrollbar-width:none}
+  .inv::-webkit-scrollbar{display:none}
+  .inv-sec{height:100%;scroll-snap-align:start;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:54px 30px;overflow:hidden}
+  .inv-sec .anim{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
+  .inv-sec.is-active .anim{opacity:1;transform:none}
+  .sec-dark{background:#0c0e16;color:#cfe3cf}
+  .sec-red{background:linear-gradient(160deg,#7a1f2b,#a83246 55%,#c0475a);color:#fff4f0}
+  .sec-red .hl{color:#ffd9a0}
+  .sec-light{background:#f6f6f6;color:#3a3f58}
+  .inv-dots{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;z-index:55}
+  .inv-dots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.4);cursor:pointer;transition:.2s}
+  .inv-dots i.on{background:#fff;height:18px;border-radius:5px}
+  .inv-dots.dark i{background:rgba(255,255,255,.3)}.inv-dots.dark i.on{background:#7fd07f}
+  .music{position:absolute;top:16px;right:16px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.7);display:grid;place-items:center;cursor:pointer;z-index:55;box-shadow:0 4px 12px rgba(0,0,0,.1)}
+  .music .note{font-size:18px;color:var(--rose-deep)}
+  .music.play .note{animation:spin 3s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .swipe-hint{position:absolute;bottom:34px;left:0;right:0;font-size:12px;letter-spacing:2px;opacity:.85}
+  .swipe-hint .arrow{display:block;margin:8px auto 0;width:16px;height:16px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);animation:bob 1.6s infinite}
+  @keyframes bob{0%,100%{transform:rotate(45deg) translate(0,0)}50%{transform:rotate(45deg) translate(4px,4px)}}
+
+  /* terminal */
+  .inv-terminal{font-family:'Courier New',monospace;font-size:12.5px;line-height:1.55;text-align:left;background:rgba(0,0,0,.35);border:1px solid rgba(120,255,120,.18);border-radius:10px;padding:18px 18px;width:92%;height:74%;overflow:hidden;color:#bfe9bf;box-shadow:inset 0 0 30px rgba(0,0,0,.4)}
+  .inv-cursor{display:inline-block;width:8px;background:#7fd07f;animation:blink 1s steps(1) infinite;margin-left:1px}
+  @keyframes blink{50%{opacity:0}}
+
+  /* invitation bits */
+  .big-title{font-family:var(--serif);font-size:34px;letter-spacing:3px;text-shadow:0 4px 20px rgba(0,0,0,.3)}
+  .relatives{position:absolute;inset:0}
+  .relatives span{position:absolute;font-size:14px;font-family:var(--serif);color:#ffe2da;opacity:.92;animation:floaty 4s ease-in-out infinite}
+  @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+  .marry{font-family:var(--serif);font-size:54px;color:#ffe6a8;text-shadow:0 6px 30px rgba(0,0,0,.35);font-weight:700}
+  .couple-row{display:flex;gap:26px;align-items:center;justify-content:center;margin:10px 0}
+  .couple-row .who{font-family:var(--serif);font-size:26px}
+  .couple-row .amp{color:var(--gold-soft);font-size:22px}
+  .diamond{font-size:30px;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3));animation:beat 1.4s infinite}
+  @keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}
+  .praise-card{display:inline-flex;flex-direction:column;align-items:center;background:rgba(255,255,255,.82);color:#3a3f58;border-radius:14px;padding:14px 18px;margin-top:14px;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+  .praise-card .nm{font-family:var(--serif);font-size:22px;color:var(--rose-deep)}
+  .praise-words{font-size:18px;font-family:var(--serif);color:#fff4f0;line-height:1.9}
+  .photo-wall{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr);gap:5px;padding:14px}
+  .photo-wall div{background-size:cover;background-position:center;border-radius:4px;opacity:0;transform:scale(.9);transition:.6s}
+  .inv-sec.is-active .photo-wall div{opacity:1;transform:none}
+  .pw-date{position:relative;z-index:3;background:rgba(0,0,0,.4);color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;line-height:1.7}
+  .bless{font-size:15px;line-height:2;color:#3a3f58}
+  .map-box{width:78%;height:150px;margin-top:14px;border-radius:12px;background:linear-gradient(135deg,#dfe6ee,#c7d2e0);position:relative;overflow:hidden;display:grid;place-items:center;color:#5a6b80;font-size:12px;border:1px solid #d3dae4}
+  .map-box::before{content:"📍";position:absolute;font-size:34px;top:38%;filter:drop-shadow(0 4px 6px rgba(0,0,0,.2))}
+
+  /* ============ SCREEN ============ */
+  .scr{position:absolute;inset:0;overflow:hidden;background:var(--screen-bg);color:#fff;font-family:var(--sans)}
+  .scr canvas{position:absolute;inset:0;width:100%;height:100%}
+  .scr .sc-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:18px 26px;z-index:8}
+  .scr .sc-brand{font-family:var(--serif);font-size:19px;letter-spacing:1px}
+  .scr .sc-brand i{color:var(--gold);font-style:normal}
+  .scr .ws{display:flex;align-items:center;gap:7px;font-size:12px;color:#9aa0b0;background:rgba(255,255,255,.06);padding:6px 12px;border-radius:20px}
+  .scr .ws .d{width:8px;height:8px;border-radius:50%;background:#5fd08a}
+  .scr .sc-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:5;text-align:center;padding:0 20px}
+  .scr .sc-title{font-family:var(--serif);font-size:clamp(24px,4.4vw,52px)}
+  .scr .sc-names{font-family:var(--serif);font-size:clamp(34px,7vw,84px);color:var(--gold-soft);margin:6px 0;font-weight:700}
+  .scr .sc-names i{color:var(--rose);font-style:normal;padding:0 14px;font-size:.7em}
+  .scr .sc-date{letter-spacing:5px;color:#cfd3de;font-size:clamp(12px,1.5vw,16px)}
+  .scr .carousel{position:absolute;inset:0;z-index:4;overflow:hidden}
+  .scr .slide{position:absolute;inset:0;opacity:0;transition:opacity 1s ease;background-size:cover;background-position:center;display:flex;align-items:flex-end;justify-content:center}
+  .scr .slide.on{opacity:1}
+  .scr .slide .cap{margin-bottom:74px;background:rgba(0,0,0,.45);padding:7px 16px;border-radius:20px;font-size:13px;backdrop-filter:blur(4px)}
+  .scr .slide.tpl-frame{box-shadow:inset 0 0 0 18px rgba(255,255,255,.0)}
+  .scr .bullets{position:absolute;inset:0;z-index:7;pointer-events:none;overflow:hidden}
+  .scr .bullet{position:absolute;white-space:nowrap;font-size:15px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+  .scr .announce{position:absolute;bottom:30px;left:50%;transform:translateX(-50%) translateY(20px);z-index:9;background:linear-gradient(135deg,var(--rose),var(--rose-deep));color:#fff;padding:10px 22px;border-radius:30px;font-size:14px;box-shadow:0 10px 30px rgba(201,123,117,.4);opacity:0;transition:.4s;max-width:82%}
+  .scr .announce.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .scr .phases{position:absolute;bottom:26px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:9px}
+  .scr .phases .p{padding:6px 15px;border-radius:20px;font-size:12.5px;color:#aeb4c2;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+  .scr .phases .p.on{color:#fff;background:linear-gradient(135deg,rgba(217,139,134,.3),rgba(200,164,92,.25));border-color:var(--line)}
+  .scr .badges{position:absolute;top:56px;right:26px;z-index:8;display:flex;gap:8px}
+  .scr .badges .b{display:flex;align-items:center;gap:6px;font-size:12px;background:rgba(255,255,255,.07);padding:6px 12px;border-radius:20px;color:#cfd3de}
+  .scr .badges .b .d{width:8px;height:8px;border-radius:50%;background:#5fd08a}
+  .scr .badges .b.off{opacity:.45}.scr .badges .b.off .d{background:#7a7f90}
+  .scr .winners{position:absolute;inset:0;z-index:12;background:rgba(8,10,16,.84);display:none;flex-direction:column;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
+  .scr .winners.show{display:flex;animation:fade .5s}@keyframes fade{from{opacity:0}to{opacity:1}}
+  .scr .winners h3{font-family:var(--serif);font-size:32px;color:var(--gold-soft)}
+  .scr .winners .sub{color:#cfd3de;letter-spacing:3px;margin:4px 0 22px;font-size:13px}
+  .scr .winners .list{display:flex;flex-direction:column;gap:11px;width:min(420px,80%)}
+  .scr .winners .row{display:flex;align-items:center;gap:13px;background:rgba(255,255,255,.05);padding:13px 17px;border-radius:14px;border:1px solid var(--line)}
+  .scr .winners .row .ava{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--rose),var(--gold));display:grid;place-items:center;font-family:var(--serif);color:#fff}
+  .scr .winners .row b{font-size:15px}.scr .winners .row span{display:block;color:#9aa0b0;font-size:12px}
+  .scr .winners .close{margin-top:24px;color:#9aa0b0;font-size:13px;cursor:pointer;border:1px solid rgba(255,255,255,.15);padding:8px 20px;border-radius:20px}
+  .scr .pw{position:absolute;inset:0;z-index:20;background:rgba(6,8,14,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+  .scr .pw.show{display:flex}
+  .scr .pw input{padding:12px 16px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;font-size:14px;width:240px;text-align:center;outline:none}
+  .scr .pw button{padding:11px 26px;border:none;border-radius:10px;background:linear-gradient(135deg,var(--rose),var(--rose-deep));color:#fff;cursor:pointer;font-size:14px}
+
+  /* ============ ADMIN ============ */
+  .admin{display:flex;flex-direction:column;height:100%;background:#f5f6f9}
+  .login{position:absolute;inset:0;z-index:90;background:radial-gradient(120% 100% at 50% 0%,#2a2e3e,#14161f);display:flex;align-items:center;justify-content:center;color:#fff}
+  .login .card{width:330px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:34px 30px;backdrop-filter:blur(8px)}
+  .login .card h2{font-family:var(--serif);font-size:24px;text-align:center;margin-bottom:4px}
+  .login .card .t{text-align:center;color:#9aa0b0;font-size:12px;letter-spacing:2px;margin-bottom:24px}
+  .login .card input{width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:#fff;margin-bottom:14px;font-size:14px;outline:none}
+  .login .card input:focus{border-color:var(--gold)}
+  .login .card button{width:100%;padding:12px;border:none;border-radius:10px;background:linear-gradient(135deg,var(--rose),var(--rose-deep));color:#fff;font-size:15px;cursor:pointer;letter-spacing:2px}
+  .login .hint{margin-top:14px;font-size:11px;color:#6f7484;text-align:center}
+  .ash{flex:1;display:flex;min-height:0}
+  .side{width:60px;background:#1f2230;flex:none;display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+  .side .s-brand{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--rose),var(--gold));display:grid;place-items:center;font-size:15px;margin-bottom:10px;color:#fff}
+  .side .nb{position:relative;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;cursor:pointer;font-size:18px;color:#aeb4c2;transition:.18s}
+  .side .nb:hover{background:rgba(255,255,255,.06);color:#fff}
+  .side .nb.on{background:linear-gradient(135deg,rgba(217,139,134,.25),rgba(200,164,92,.18));color:#fff}
+  .side .nb .lbl{position:absolute;left:54px;white-space:nowrap;background:#1f2230;border:1px solid rgba(255,255,255,.1);color:#fff;font-size:12px;padding:5px 10px;border-radius:8px;opacity:0;pointer-events:none;transform:translateX(-6px);transition:.16s;z-index:5}
+  .side .nb:hover .lbl{opacity:1;transform:translateX(0)}
+  .side .me{margin-top:auto;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--rose),var(--gold));display:grid;place-items:center;color:#fff;font-size:12px}
+  .main{flex:1;overflow-y:auto;padding:22px 26px;background:#f5f6f9}
+  .main h1{font-size:19px;margin-bottom:3px;color:var(--ink)}
+  .main .crumb{color:#9aa0b0;font-size:12px;margin-bottom:18px;letter-spacing:.5px}
+  .panel{display:none}.panel.on{display:block;animation:fade .35s}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  .stat{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:0 4px 16px rgba(20,30,60,.05);border:1px solid #eef0f4}
+  .stat .k{color:#9aa0b0;font-size:12px}.stat .v{font-family:var(--serif);font-size:30px;color:var(--ink);margin-top:5px}
+  .stat .v small{font-size:13px;color:var(--rose-deep);margin-left:3px}
+  .card{background:#fff;border-radius:14px;padding:18px 20px;box-shadow:0 4px 16px rgba(20,30,60,.05);border:1px solid #eef0f4;margin-bottom:16px}
+  .card h3{font-size:15px;margin-bottom:12px;color:var(--ink);display:flex;align-items:center;gap:8px}
+  .card h3 .tag{font-size:11px;background:var(--blush);color:var(--rose-deep);padding:2px 9px;border-radius:10px;font-weight:400}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:#9aa0b0;font-weight:500;padding:9px 12px;border-bottom:1px solid #eef0f4;font-size:12px}
+  td{padding:10px 12px;border-bottom:1px solid #f3f4f7;color:#444}
+  tr:last-child td{border-bottom:none}
+  .pill{padding:3px 10px;border-radius:20px;font-size:12px}
+  .pill.g{background:#e6f7ee;color:#1b9e5a}.pill.r{background:#fdeaea;color:#d04a4a}.pill.b{background:#eaf1fd;color:#3a6fd8}.pill.y{background:#fff4e0;color:#c98a1b}
+  .ctrl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .ctrl-grid button{padding:12px;border:1px solid #e6e0da;background:#fff;border-radius:11px;cursor:pointer;font-size:13px;color:#5a4f4a;display:flex;flex-direction:column;align-items:flex-start;gap:4px;transition:.18s;font-family:var(--sans);text-align:left}
+  .ctrl-grid button:hover{border-color:var(--rose);background:var(--blush);transform:translateY(-1px)}
+  .ctrl-grid button .ci{font-size:16px}.ctrl-grid button .cs{font-size:11px;color:#a08e86}
+  .ctrl-grid button.wide{grid-column:span 2;flex-direction:row;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,var(--rose),var(--rose-deep));color:#fff;border:none}
+  .ctrl-grid button.wide:hover{filter:brightness(1.05)}
+  .mini-screen{aspect-ratio:16/9;border-radius:12px;overflow:hidden;position:relative;background:var(--screen-bg);box-shadow:0 14px 34px rgba(0,0,0,.18)}
+  .console-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .ccard{background:#fff;border:1px solid #eef0f4;border-radius:14px;padding:15px;box-shadow:0 4px 16px rgba(20,30,60,.05)}
+  .ccard h4{font-size:13.5px;margin-bottom:11px;color:var(--ink);display:flex;align-items:center;gap:7px}
+  .ccard h4 .ic{font-size:15px}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{flex:1;min-width:54px;padding:8px 6px;border:1px solid #e6e0da;border-radius:9px;background:#fff;cursor:pointer;font-size:12px;color:#6a5f58;transition:.18s;font-family:var(--sans)}
+  .seg button.sel{background:var(--rose);color:#fff;border-color:var(--rose)}
+  .ccard .row{display:flex;gap:8px;margin-top:10px}
+  .ccard .row button{flex:1;padding:9px;border-radius:9px;border:1px solid #e6e0da;background:#fff;cursor:pointer;font-size:12px;color:#5a4f4a}
+  .ccard .row button:hover{border-color:var(--rose);background:var(--blush)}
+  .ccard .row button.primary{background:var(--rose);color:#fff;border-color:var(--rose)}
+  .field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
+  .field label{font-size:12px;color:#8c7b74}
+  .field input,.field textarea,.field select{width:100%;padding:9px 11px;border:1px solid #e3d5cf;border-radius:9px;font-size:13px;font-family:var(--sans);outline:none}
+  .field input:focus,.field textarea:focus{border-color:var(--rose)}
+  .btn{background:linear-gradient(135deg,var(--rose),var(--rose-deep));color:#fff;border:none;padding:9px 16px;border-radius:9px;cursor:pointer;font-size:13px}
+  .btn.ghost{background:#fff;border:1px solid #e3d5cf;color:#5a4f4a}
+  .row-flex{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+  .danmu-list{display:flex;flex-direction:column;gap:7px;max-height:190px;overflow-y:auto}
+  .danmu-list .d{background:#faf6f2;padding:8px 12px;border-radius:10px;font-size:13px;display:flex;justify-content:space-between;gap:10px}
+  .danmu-list .d small{color:#a08e86}
+  .img-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+  .img-grid .it{border-radius:10px;overflow:hidden;border:1px solid #eee}
+  .img-grid .it .ph{height:88px;background-size:cover;background-position:center}
+  .img-grid .it .bar{display:flex;gap:5px;padding:7px}
+  .img-grid .it .bar button{flex:1;font-size:11px;padding:5px;border-radius:7px;border:1px solid #e3d5cf;background:#fff;cursor:pointer;color:#5a4f4a}
+  .img-grid .it .bar button.push{background:var(--rose);color:#fff;border-color:var(--rose)}
+  .mtabs{display:flex;gap:8px;margin-bottom:14px}
+  .mtabs button{padding:8px 16px;border-radius:10px;border:1px solid #e3d5cf;background:#fff;cursor:pointer;font-size:13px;color:#5a4f4a}
+  .mtabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .templ-thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+  .templ-thumbs .tt{border:1px solid #e3d5cf;border-radius:10px;overflow:hidden;cursor:pointer;transition:.18s;background:#fff}
+  .templ-thumbs .tt.on{border-color:var(--rose);box-shadow:0 0 0 2px rgba(201,123,117,.25)}
+  .templ-thumbs .tt .ph{height:74px;background:linear-gradient(135deg,var(--rose),var(--gold))}
+  .templ-thumbs .tt .nm{font-size:12px;text-align:center;padding:7px;color:#5a4f4a}
+  .quick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .quick button{padding:8px 14px;border-radius:10px;border:1px solid #e3d5cf;background:#fff;cursor:pointer;font-size:13px;color:#5a4f4a}
+  .quick button:hover{border-color:var(--rose);background:var(--blush)}
+  .hint-text{font-size:12px;color:#9aa0b0;margin-top:8px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand"><div class="logo">❤</div><div><b>婚礼秀 WeddingShow</b><small>HIGH-FIDELITY PROTOTYPE</small></div></div>
+    <div class="tabs">
+      <div class="tab on" data-view="home">🏠 总览</div>
+      <div class="tab" data-view="inv">📱 邀请函</div>
+      <div class="tab" data-view="scr">🖥️ 大屏</div>
+      <div class="tab" data-view="adm">🎛️ 后台</div>
+    </div>
+    <div class="meta"><span class="dot-live"></span> 实时 WebSocket · 演示数据</div>
+  </div>
+
+  <div class="stage">
+    <!-- ===================== HOME 展示页 ===================== -->
+    <div class="view on" id="view-home">
+      <div class="home">
+        <div class="hero">
+          <div class="kicker">WEDDING SHOW · 产品原型</div>
+          <h1>婚礼秀 WeddingShow</h1>
+          <p>一套会「实时联动」的婚礼大屏与邀请函系统 —— 后台一发指令，大屏与宾客手机同步响应</p>
+          <div class="tags"><span>移动邀请函</span><span>16:9 婚礼大屏</span><span>实时控制台</span><span>WebSocket 联动</span></div>
+        </div>
+        <div class="surfaces">
+          <div class="surf" data-go="inv"><div class="ic">📱</div><h3>邀请函</h3><p>classic 7 屏 H5 叙事流：终端 Loading → 婚礼·邀请函 → 新人 → 新娘/新郎夸赞 → 照片墙 → 祝福地图，文案全配置驱动。</p><div class="go">点击体验 →</div></div>
+          <div class="surf" data-go="scr"><div class="ic">🖥️</div><h3>婚礼大屏</h3><p>6 种动态背景 · 4 模板×6 切换动画轮播 · 实时弹幕 · 公告 · 中奖名单 · 环节进度，WS 指令码 1~17 驱动。</p><div class="go">点击体验 →</div></div>
+          <div class="surf" data-go="adm"><div class="ic">🎛️</div><h3>管理后台</h3><p>7 大 Tab：概览 / 抽奖活动 / 弹幕 / 媒体库 / 用户 / 邀请函 / 大屏控制。控制台内置实时预览，点按钮即推上大屏。</p><div class="go">点击体验 →</div></div>
+        </div>
+        <div class="panels2">
+          <div class="hcard">
+            <h3>实时架构 <span class="tag">WS</span></h3>
+            <div class="wsflow">
+              <span class="node">管理后台</span><span class="arr">→</span>
+              <span class="node">WebSocket 服务</span><span class="arr">→</span>
+              <span class="node">婚礼大屏</span>
+            </div>
+            <div class="hint-text" style="margin-top:10px">后台每发一条指令（推照片 / 公告 / 弹幕 / 中奖 / 切环节 / 放视频），WebSocket 即时广播到大屏与现场手机，无需刷新。</div>
+            <div class="codelist" style="margin-top:12px">
+              <div><b>1</b> 弹幕广播</div><div><b>2</b> 图片/配置刷新</div>
+              <div><b>3</b> 清弹幕</div><div><b>4</b> 主持人公告</div>
+              <div><b>5</b> 中奖名单</div><div><b>6</b> 弹幕开关</div>
+              <div><b>7/13</b> 视频播放/控制</div><div><b>8</b> 环节切换</div>
+              <div><b>9</b> 照片进度上报</div><div><b>10/11/12</b> 音乐</div>
+              <div><b>14</b> 照片墙控制</div><div><b>15/16</b> 缓存同步/清理</div>
+              <div><b>17</b> 媒体状态上报</div><div><b>20</b> 控制台状态</div>
+            </div>
+          </div>
+          <div class="hcard">
+            <h3>设计特性 <span class="tag">UX</span></h3>
+            <div class="feat"><span class="n">①</span> 大屏 6 种零依赖动态背景（星光/爱心/花瓣/光斑/飘雪/纯色），按环节可临时覆盖</div>
+            <div class="feat"><span class="n">②</span> 照片墙 4 模板（全屏/边框/拍立得/运动） × 6 切换动画，离线断网有占位层兜底</div>
+            <div class="feat"><span class="n">③</span> 邀请函 7 屏滚动翻页，入场动画门控、切屏自动重播；整体配置驱动可后台实时改</div>
+            <div class="feat"><span class="n">④</span> 后台大屏控制台 6 卡（预览/现场快捷/环节/图片/音乐/视频）+ 资源缓存下发</div>
+            <div class="feat"><span class="n">⑤</span> 密码门保护现场大屏；WS 断线自动降级 5s 轮询，容错优先不白屏</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== INVITATION ===================== -->
+    <div class="view" id="view-inv">
+      <div class="phone">
+        <div class="notch"></div>
+        <div class="screen-win">
+          <div class="music" id="music"><span class="note">♪</span></div>
+          <div class="inv-dots dark" id="invDots"></div>
+          <div class="inv" id="inv">
+            <section class="inv-sec sec-dark" data-name="loading">
+              <div class="inv-terminal" id="terminal"></div>
+              <div class="swipe-hint" id="invHint" style="color:#7fd07f;display:none">上滑继续浏览<span class="arrow"></span></div>
+            </section>
+
+            <section class="inv-sec sec-red" data-name="title">
+              <div class="big-title anim">婚 礼 · 邀 请 函</div>
+              <div class="relatives anim d1" id="relatives"></div>
+              <div class="marry anim d2" style="margin-top:30px">我 们 结 婚 啦</div>
+              <div class="anim d3" id="i-date" style="font-family:var(--serif);font-size:18px;color:#ffe6a8;margin-top:8px">2026年10月1日</div>
+              <div class="anim d4" id="i-lunar" style="font-size:12px;color:#ffd9a0;letter-spacing:2px">丙午马年 · 戊申月</div>
+            </section>
+
+            <section class="inv-sec sec-red" data-name="couple">
+              <div class="anim" style="font-family:var(--serif);font-size:30px;color:#ffe6a8">婚 礼</div>
+              <div class="couple-row anim d1" style="margin-top:18px">
+                <div class="who" id="i-groom2">新郎: 林深</div>
+                <div class="amp">❤</div>
+                <div class="who" id="i-bride2">新娘: 苏念</div>
+              </div>
+              <div class="diamond anim d2">💎</div>
+              <div class="anim d3" style="margin-top:10px;font-size:15px">邀请你参加我们的婚礼</div>
+            </section>
+
+            <section class="inv-sec sec-red" data-name="bride">
+              <div class="praise-words anim">她是 人见人爱 花见花开<br>集 万千宠爱 于 一身 的</div>
+              <div class="praise-card anim d1"><span style="font-size:12px;color:#a08e86">新 娘 👰</span><span class="nm" id="i-bride3">苏念</span></div>
+            </section>
+
+            <section class="inv-sec sec-red" data-name="groom">
+              <div class="praise-words anim">他不仅 风趣幽默 器宇轩昂<br>而且 能做饭 会挣钱 的</div>
+              <div class="praise-card anim d1"><span style="font-size:12px;color:#a08e86">新 郎 🤵</span><span class="nm" id="i-groom4">林深</span></div>
+            </section>
+
+            <section class="inv-sec sec-red" data-name="photos">
+              <div class="photo-wall" id="photoWall">
+                <div style="background-image:linear-gradient(135deg,#d98b86,#c8a45c)"></div>
+                <div style="background-image:linear-gradient(135deg,#7fa6c9,#e8d6ad)"></div>
+                <div style="background-image:linear-gradient(135deg,#c97b75,#f4e6e2)"></div>
+                <div style="background-image:linear-gradient(135deg,#9b7ec9,#e8d6ad)"></div>
+                <div style="background-image:linear-gradient(135deg,#7ec9a0,#e8d6ad)"></div>
+                <div style="background-image:linear-gradient(135deg,#c97b9b,#d6e8ad)"></div>
+                <div style="background-image:linear-gradient(135deg,#d98b86,#f4e6e2)"></div>
+                <div style="background-image:linear-gradient(135deg,#e8d6ad,#c8a45c)"></div>
+                <div style="background-image:linear-gradient(135deg,#7fa6c9,#c97b75)"></div>
+                <div style="background-image:linear-gradient(135deg,#f4e6e2,#d98b86)"></div>
+                <div style="background-image:linear-gradient(135deg,#c8a45c,#9b7ec9)"></div>
+                <div style="background-image:linear-gradient(135deg,#e8a0c8,#c8a45c)"></div>
+              </div>
+              <div class="pw-date anim"><span id="i-date5">2026年10月1日</span><br>💍 <span id="i-place5">上海·外滩华尔道夫酒店</span></div>
+            </section>
+
+            <section class="inv-sec sec-light" data-name="bless">
+              <div class="bless anim">🥂 <span id="i-address6">上海黄浦区中山东一路2号</span></div>
+              <div class="bless anim d1" style="margin-top:6px">💎 欢迎各位亲朋好友早请~</div>
+              <div class="bless anim d2" style="margin-top:6px;font-weight:bolder;color:#d04a4a">🎊 文明婚礼，禁止婚闹。</div>
+              <div class="bless anim d3" style="margin-top:6px">📞 疑问请致电 <span id="i-contact6">新郎 & 新娘</span></div>
+              <div class="map-box anim d3">点击查看婚礼地点地图</div>
+              <div class="anim d4" style="margin-top:14px;font-size:13px;color:#9aa0ae">—— 上滑返回 ——</div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== SCREEN ===================== -->
+    <div class="view" id="view-scr">
+      <div class="wide16x9"><div class="scr" id="scrMain"></div></div>
+    </div>
+
+    <!-- ===================== ADMIN ===================== -->
+    <div class="view" id="view-adm">
+      <div class="desktop">
+        <div class="dt-bar"><i class="r"></i><i class="y"></i><i class="g"></i><span>admin.weddingshow.cn — 婚礼秀控制台</span></div>
+        <div class="admin">
+          <div class="login" id="login">
+            <div class="card">
+              <h2>婚礼秀控制台</h2><div class="t">ADMIN CONSOLE</div>
+              <input id="admUser" placeholder="账号" value="admin" />
+              <input id="admPass" type="password" placeholder="密码" value="123456" />
+              <button id="admLogin">登 录</button>
+              <div class="hint">演示账号 admin / 123456（任意密码均可进入）</div>
+            </div>
+          </div>
+          <div class="ash" id="ash" style="display:none">
+            <div class="side">
+              <div class="s-brand">❤</div>
+              <div class="nb on" data-p="overview">📊<span class="lbl">概览</span></div>
+              <div class="nb" data-p="activity">🎁<span class="lbl">抽奖活动</span></div>
+              <div class="nb" data-p="bullets">💬<span class="lbl">弹幕管理</span></div>
+              <div class="nb" data-p="media">🖼️<span class="lbl">媒体库</span></div>
+              <div class="nb" data-p="users">👥<span class="lbl">用户</span></div>
+              <div class="nb" data-p="invite">✉️<span class="lbl">邀请函</span></div>
+              <div class="nb" data-p="screen">🎛️<span class="lbl">大屏控制</span></div>
+              <div class="me">管</div>
+            </div>
+            <div class="main">
+              <!-- overview -->
+              <div class="panel on" id="p-overview">
+                <h1>概览</h1><div class="crumb">OVERVIEW · 实时数据看板</div>
+                <div class="stats">
+                  <div class="stat"><div class="k">在线观众</div><div class="v" id="stOnline">312<small>人</small></div></div>
+                  <div class="stat"><div class="k">弹幕总数</div><div class="v" id="stDanmu">1,048</div></div>
+                  <div class="stat"><div class="k">已确认出席</div><div class="v" id="stRsvp">86<small>人</small></div></div>
+                  <div class="stat"><div class="k">照片数量</div><div class="v">124</div></div>
+                </div>
+                <div class="card"><h3>实时弹幕流 <span class="tag">LIVE</span></h3><div class="danmu-list" id="liveDanmu"></div></div>
+              </div>
+              <!-- activity -->
+              <div class="panel" id="p-activity">
+                <h1>抽奖活动</h1><div class="crumb">ACTIVITY · 奖项 / 开奖 / 中奖</div>
+                <div class="card">
+                  <div class="field"><label>选择活动</label><select><option>2026 婚礼抽奖（默认）</option><option>迎宾抽奖</option><option>终场大奖</option></select></div>
+                  <div class="field"><label>奖项设置</label>
+                    <div style="display:flex;flex-direction:column;gap:8px">
+                      <div style="display:flex;gap:8px"><input value="一等奖" style="flex:1"><input value="1 名" style="width:80px"></div>
+                      <div style="display:flex;gap:8px"><input value="二等奖" style="flex:1"><input value="2 名" style="width:80px"></div>
+                      <div style="display:flex;gap:8px"><input value="三等奖" style="flex:1"><input value="3 名" style="width:80px"></div>
+                    </div>
+                  </div>
+                  <button class="btn" onclick="Admin.draw()">🎉 开始抽奖（推上大屏）</button>
+                  <div class="hint-text">开奖后中奖名单会实时广播到大屏（WS code 5），并在下方记录。</div>
+                </div>
+                <div class="card"><h3>中奖记录</h3>
+                  <table><thead><tr><th>奖项</th><th>获奖人</th><th>手机号</th><th>状态</th><th>时间</th></tr></thead><tbody id="winnerRows"></tbody></table>
+                </div>
+              </div>
+              <!-- bullets -->
+              <div class="panel" id="p-bullets">
+                <h1>弹幕管理</h1><div class="crumb">BULLET COMMENTS</div>
+                <div class="card">
+                  <h3>发送测试弹幕到大屏 <span class="tag">WS 1</span></h3>
+                  <div class="row-flex"><div class="field" style="flex:1;margin:0"><input id="dmInput" placeholder="输入弹幕内容…" /></div><button class="btn" onclick="Admin.sendDanmu()">发送到大屏</button><button class="btn ghost" onclick="Admin.clearDanmu()">清空弹幕</button></div>
+                  <div class="danmu-list" id="dmList" style="margin-top:14px"></div>
+                </div>
+              </div>
+              <!-- media -->
+              <div class="panel" id="p-media">
+                <h1>媒体库</h1><div class="crumb">MEDIA LIBRARY · 图片 / 音乐 / 视频</div>
+                <div class="mtabs" id="mtabs"><button class="on" data-m="img">图片</button><button data-m="music">音乐</button><button data-m="video">视频</button></div>
+                <div class="card" id="mediaImg">
+                  <h3>大屏照片墙 <span class="tag">点击推送上大屏</span></h3>
+                  <div class="img-grid" id="carouselGrid"></div>
+                </div>
+                <div class="card" id="mediaMusic" style="display:none">
+                  <h3>背景音乐</h3>
+                  <div class="danmu-list" id="musicList"></div>
+                </div>
+                <div class="card" id="mediaVideo" style="display:none">
+                  <h3>视频</h3>
+                  <div class="danmu-list" id="videoList"></div>
+                </div>
+              </div>
+              <!-- users -->
+              <div class="panel" id="p-users">
+                <h1>用户</h1><div class="crumb">USERS · 回执与出席</div>
+                <div class="stats" style="grid-template-columns:repeat(3,1fr)">
+                  <div class="stat"><div class="k">总回执</div><div class="v">128</div></div>
+                  <div class="stat"><div class="k">已确认出席</div><div class="v">86<small>人</small></div></div>
+                  <div class="stat"><div class="k">待确认</div><div class="v">42</div></div>
+                </div>
+                <div class="card"><table><thead><tr><th>称呼</th><th>是否出席</th><th>人数</th><th>祝福</th><th>状态</th></tr></thead><tbody id="userRows"></tbody></table></div>
+              </div>
+              <!-- invite editor -->
+              <div class="panel" id="p-invite">
+                <h1>邀请函</h1><div class="crumb">INVITE EDITOR · 修改即时同步到邀请函预览</div>
+                <div class="card">
+                  <h3>基础信息</h3>
+                  <div class="row-flex">
+                    <div class="field" style="flex:1"><label>新郎</label><input id="edGroom" value="林深" /></div>
+                    <div class="field" style="flex:1"><label>新娘</label><input id="edBride" value="苏念" /></div>
+                  </div>
+                  <div class="row-flex">
+                    <div class="field" style="flex:1"><label>婚期</label><input id="edDate" value="2026年10月1日" /></div>
+                    <div class="field" style="flex:1"><label>农历</label><input id="edLunar" value="丙午马年 · 戊申月" /></div>
+                  </div>
+                  <div class="field"><label>婚礼地点</label><input id="edPlace" value="上海·外滩华尔道夫酒店" /></div>
+                  <button class="btn" onclick="Admin.applyInvite()">保存并同步邀请函</button>
+                  <div class="hint-text">保存后回到「邀请函」Tab 即可看到新郎新娘与日期变化。</div>
+                </div>
+                <div class="card">
+                  <h3>布局模板 <span class="tag">8 套</span></h3>
+                  <div class="templ-thumbs" id="templThumbs"></div>
+                </div>
+              </div>
+              <!-- screen control -->
+              <div class="panel" id="p-screen">
+                <h1>大屏控制</h1><div class="crumb">SCREEN CONTROL · 实时推送（右侧为大屏预览）</div>
+                <div class="quick">
+                  <button onclick="Admin.refresh()">⟳ 刷新状态</button>
+                  <button onclick="toast('大屏地址已复制：/screen')">📋 复制大屏地址</button>
+                  <button onclick="toast('已通知大屏缓存资源')">📦 缓存大屏资源</button>
+                  <button onclick="Admin.cacheClear()">🧹 清理缓存</button>
+                  <button onclick="Admin.togglePw()">🔒 大屏密码</button>
+                </div>
+                <div class="console-grid">
+                  <div class="ccard">
+                    <h4><span class="ic">🖥️</span> 预览</h4>
+                    <div class="mini-screen" id="miniScreen"></div>
+                    <div style="display:flex;gap:8px;margin-top:10px">
+                      <button class="btn ghost" style="flex:1" id="mMute" onclick="Admin.toggleMute()">🔇 静音</button>
+                    </div>
+                  </div>
+                  <div class="ccard">
+                    <h4><span class="ic">⚡</span> 现场快捷</h4>
+                    <div class="ctrl-grid">
+                      <button onclick="Admin.pushPhoto()"><span class="ci">🖼️</span>推送照片<span class="cs">轮换下一张</span></button>
+                      <button onclick="Admin.sendAnnounce()"><span class="ci">📢</span>发送公告<span class="cs">底部横幅</span></button>
+                      <button onclick="Admin.sendDanmu()"><span class="ci">💬</span>发送弹幕<span class="cs">飘屏</span></button>
+                      <button onclick="Admin.lottery()"><span class="ci">🏆</span>抽中奖<span class="cs">弹名单</span></button>
+                    </div>
+                  </div>
+                  <div class="ccard">
+                    <h4><span class="ic">🎬</span> 环节编排</h4>
+                    <div class="seg" id="phaseSeg"></div>
+                    <div class="hint-text">环节切换会临时覆盖大屏背景并联动音乐（WS code 8）。</div>
+                  </div>
+                  <div class="ccard">
+                    <h4><span class="ic">🖼️</span> 图片</h4>
+                    <div class="field" style="margin-bottom:8px"><label>轮播模板</label><div class="seg" id="tplSeg"></div></div>
+                    <div class="field"><label>切换动画</label><div class="seg" id="fxSeg"></div></div>
+                  </div>
+                  <div class="ccard">
+                    <h4><span class="ic">🎵</span> 音乐</h4>
+                    <div class="seg" id="bgSeg"></div>
+                    <div class="row" style="margin-top:10px">
+                      <button onclick="Admin.musicCtrl('prev')">⏮ 上一首</button>
+                      <button class="primary" onclick="Admin.musicCtrl('pause')">⏸ 暂停</button>
+                      <button onclick="Admin.musicCtrl('next')">下一首 ⏭</button>
+                    </div>
+                  </div>
+                  <div class="ccard">
+                    <h4><span class="ic">🎬</span> 视频</h4>
+                    <div class="row">
+                      <button class="primary" onclick="Admin.videoPlay()">▶ 播放视频</button>
+                      <button onclick="Admin.videoCtrl('stop')">⏹ 收起</button>
+                    </div>
+                    <div class="hint-text">视频占屏时照片墙让位（videoPhotoYield）。</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="help">提示：总览为产品入口 · 邀请函可滚轮翻页 · 后台「大屏控制」可实时推效果</div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============ Toast ============ */
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800);}
+
+/* ============ Tabs ============ */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('on'));
+  t.classList.add('on');document.getElementById('view-'+t.dataset.view).classList.add('on');
+  if(t.dataset.view==='scr'||t.dataset.view==='adm'){ScreenLib.ensure();setTimeout(()=>ScreenLib.resizeAll&&ScreenLib.resizeAll(),60);}
+});
+document.querySelectorAll('.surf').forEach(s=>s.onclick=()=>{
+  const v=s.dataset.go;document.querySelector('.tab[data-view="'+v+'"]').click();
+});
+
+/* ============ Shared invite config ============ */
+const InviteState={bride:'苏念',groom:'林深',dateShort:'2026年10月1日',lunar:'丙午马年 · 戊申月',place:'上海·外滩华尔道夫酒店',address:'上海黄浦区中山东一路2号',contact:'新郎 & 新娘'};
+function syncInviteDOM(){
+  const set=(id,t)=>{const el=document.getElementById(id);if(el)el.textContent=t;};
+  set('i-date',InviteState.dateShort);set('i-lunar',InviteState.lunar);
+  set('i-groom2','新郎: '+InviteState.groom);set('i-bride2','新娘: '+InviteState.bride);
+  set('i-bride3',InviteState.bride);set('i-groom4',InviteState.groom);
+  set('i-date5',InviteState.dateShort);set('i-place5',InviteState.place);
+  set('i-address6',InviteState.address);set('i-contact6',InviteState.contact);
+}
+
+/* ============ Invitation ============ */
+const inv=document.getElementById('inv');
+const dots=document.getElementById('invDots');
+const secs=[...inv.querySelectorAll('.inv-sec')];
+const RELATIVES=['姨娘','姨夫','伯伯','婶婶','姑姑','姑爷','侄儿','侄女','兄弟','姐妹','舅舅','舅妈','同事','同学','好友'];
+secs.forEach((s,i)=>{const d=document.createElement('i');if(i===0)d.classList.add('on');d.onclick=()=>s.scrollIntoView({behavior:'smooth'});dots.appendChild(d);});
+// relatives floating
+const relBox=document.getElementById('relatives');
+RELATIVES.forEach((r,i)=>{const sp=document.createElement('span');sp.textContent=r;
+  sp.style.top=(22+ (i%5)*13)+'%';sp.style.left=(i%2? 60+ (i%3)*10 : 12+(i%3)*8)+'%';sp.style.animationDelay=(i*0.3)+'s';relBox.appendChild(sp);});
+syncInviteDOM();
+
+const io=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting){e.target.classList.add('is-active');
+    const i=secs.indexOf(e.target);dots.querySelectorAll('i').forEach((d,j)=>d.classList.toggle('on',j===i));
+    if(e.target.dataset.name==='loading') startTerminal();
+  }
+}),{threshold:.5});
+secs.forEach(s=>io.observe(s));
+
+// terminal typewriter
+const TERMINAL_TEXT=[
+ '❤️ 正在链接 "幸福服务器"...','❤️ 链接建立成功','','[root ~]# 登录成功','',
+ '!// AI自动生成邀请函中~','$public class UserApplication {','　LoveUtils.WeddingShow(invite, love);','}^',
+ '','[root ~]# $编译完成... $部署完成...^','####################### 100%','','- 启动完成...','上滑继续浏览'
+].join('\n');
+let termStarted=false;
+function startTerminal(){if(termStarted)return;termStarted=true;
+  const el=document.getElementById('terminal');let i=0;
+  const tick=()=>{if(i>TERMINAL_TEXT.length){document.getElementById('invHint').style.display='block';setTimeout(()=>{if(secs[0].classList.contains('is-active'))secs[1].scrollIntoView({behavior:'smooth'});},2600);return;}
+    el.innerHTML=renderTerm(TERMINAL_TEXT.slice(0,i));i++;setTimeout(tick,28);};
+  tick();
+}
+function renderTerm(t){let h='';for(const c of t){if(c==='\n')h+='<br>';else if(c==='$')h+="<span style='color:#c77dbb'>";else if(c==='^')h+='</span>';else if(c==='!')h+="<span style='color:#6f758c'>";else if(c==='-')h+="<span style='color:#ffdfa6'>";else h+=c;}return h+'<span class="inv-cursor">_</span>';}
+
+const music=document.getElementById('music');music.onclick=()=>music.classList.toggle('play');
+
+/* ============ Screen engine (multi-instance) ============ */
+const ScreenLib=(function(){
+  const handles=[];
+  const BG={snow:{c:'#0e1622',n:120,col:['#fff','#eaf4ff','#dceaff'],sz:[1.2,6],sp:[0.6,2.8],rise:1,glyph:null},
+    stars:{c:'#0a0e1a',n:160,col:['#fff','#ffe9c0','#cfe0ff'],sz:[0.6,1.8],sp:[0.2,0.7],rise:0,glyph:'★'},
+    hearts:{c:'#1f090f',n:48,col:['#ff6b8f','#ff8fa3','#ffd3de','#e6395c'],sz:[10,26],sp:[2,5],rise:1,glyph:'❤'},
+    petals:{c:'#171019',n:48,col:['#ffc2d4','#ffe3ec','#f8a5c2','#fff0f5'],sz:[8,20],sp:[0.8,2.2],rise:1,glyph:'🌸'},
+    bokeh:{c:'#14151f',n:34,col:['#ffd9a0','#fff3d6','#f7b267','#c9b6ff'],sz:[24,150],sp:[0.15,0.55],rise:0,glyph:null},
+    none:{c:'#000000',n:0}};
+  const PHOTOS=[{g:'linear-gradient(135deg,#d98b86,#c8a45c)',c:'海边日落 · 2023'},{g:'linear-gradient(135deg,#7fa6c9,#e8d6ad)',c:'雪山旅途 · 2024'},{g:'linear-gradient(135deg,#c97b75,#f4e6e2)',c:'求婚之夜 · 2025'},{g:'linear-gradient(135deg,#9b7ec9,#e8d6ad)',c:'城市漫步 · 2022'}];
+  const BULLETS=['新婚快乐！','百年好合❤','早生贵子~','羡慕了😍','祝永结同心','加油新郎！','最美新娘🌹','甜甜蜜蜜','执子之手💕','幸福久久'];
+  const PHASES=['迎宾','仪式','晚宴','派对'];
+  let rafOn=false;
+
+  function build(root){
+    root.innerHTML=
+      '<canvas></canvas>'+
+      '<div class="carousel"></div>'+
+      '<div class="sc-top"><div class="sc-brand">林深 <i>&amp;</i> 苏念 婚礼</div><div class="ws"><span class="d"></span> WS 已连接</div></div>'+
+      '<div class="sc-center"><div class="sc-title">我 们 结 婚 啦</div><div class="sc-names">林深 <i>&amp;</i> 苏念</div><div class="sc-date">2 0 2 6 · 1 0 · 0 1　外滩华尔道夫</div></div>'+
+      '<div class="bullets"></div>'+
+      '<div class="badges"><div class="b" id="bMusic"><span class="d"></span> 音乐</div><div class="b" id="bVideo"><span class="d"></span> 视频</div></div>'+
+      '<div class="announce"></div>'+
+      '<div class="phases"></div>'+
+      '<div class="winners"><h3>🎉 恭喜中奖</h3><div class="sub"></div><div class="list"></div><div class="close" onclick="ScreenLib.hideWinners()">关闭</div></div>'+
+      '<div class="pw"><div style="font-family:var(--serif);font-size:20px">🔒 大屏已加密</div><input id="pwInput" placeholder="输入密码"/><button onclick="ScreenLib.tryPw()">进入</button></div>';
+    const h={root,canvas:root.querySelector('canvas'),ctx:root.querySelector('canvas').getContext('2d'),
+      carousel:root.querySelector('.carousel'),bullets:root.querySelector('.bullets'),announce:root.querySelector('.announce'),
+      phases:root.querySelector('.phases'),winners:root.querySelector('.winners'),bg:'snow',particles:[],photoIdx:0,template:'full',effect:'fade',
+      bMusic:root.querySelector('#bMusic'),bVideo:root.querySelector('#bVideo'),pw:root.querySelector('.pw'),name:root.dataset.name||'main'};
+    // phases
+    PHASES.forEach((p,i)=>{const d=document.createElement('div');d.className='p'+(i===1?' on':'');d.textContent=p;h.phases.appendChild(d);});
+    // carousel
+    PHOTOS.forEach((p,i)=>{const s=document.createElement('div');s.className='slide'+(i===0?' on':'');s.style.backgroundImage=p.g;s.innerHTML='<div class="cap">'+p.c+'</div>';h.carousel.appendChild(s);});
+    h.carouselEl=h.carousel;
+    resize(h);window.addEventListener('resize',()=>resize(h));
+    handles.push(h);
+    if(!rafOn){rafOn=true;requestAnimationFrame(loop);}
+    return h;
+  }
+  function resize(h){const r=h.canvas.getBoundingClientRect();h.canvas.width=r.width||800;h.canvas.height=r.height||450;genParticles(h);}
+  function genParticles(h){const cfg=BG[h.bg];h.particles=[];if(!cfg.n)return;const W=h.canvas.width,H=h.canvas.height;
+    for(let i=0;i<cfg.n;i++)h.particles.push({x:Math.random()*W,y:Math.random()*H,r:cfg.sz[0]+Math.random()*(cfg.sz[1]-cfg.sz[0]),c:cfg.col[i%cfg.col.length],sp:cfg.sp[0]+Math.random()*(cfg.sp[1]-cfg.sp[0]),ph:Math.random()*Math.PI*2,d:Math.random()*0.6+0.2});}
+  function loop(){handles.forEach(h=>{draw(h);});requestAnimationFrame(loop);}
+  function draw(h){const ctx=h.ctx,W=h.canvas.width,H=h.canvas.height;ctx.clearRect(0,0,W,H);
+    if(h.bg==='none'){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
+    const cfg=BG[h.bg];
+    if(cfg.c)ctx.fillStyle=cfg.c,ctx.fillRect(0,0,W,H);
+    h.particles.forEach(p=>{p.y+=p.sp*(h.bg==='bokeh'?0.4:1)*1.4;p.x+=Math.sin(p.ph+Date.now()/900)*0.3;
+      if(h.bg==='snow'||h.bg==='hearts'||h.bg==='petals'){if(p.y>H+10){p.y=-10;p.x=Math.random()*W;}}
+      else {if(p.y>H+10)p.y=-10; if(p.x>W+10)p.x=-10; if(p.x<-10)p.x=W+10;}
+      if(cfg.glyph){ctx.font=p.r+'px serif';ctx.fillText(cfg.glyph,p.x,p.y);}
+      else{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fillStyle=p.c;ctx.globalAlpha=0.85;ctx.fill();ctx.globalAlpha=1;}
+    });}
+  function each(fn){handles.forEach(fn);}
+  function resizeAll(){handles.forEach(h=>resize(h));}
+  function ensure(){if(!document.getElementById('scrMain').dataset.built){document.getElementById('scrMain').dataset.built='1';build(document.getElementById('scrMain'));}
+    const m=document.getElementById('miniScreen');if(m&&!m.dataset.built){m.dataset.built='1';build(m);m.classList.add('mini');}resizeAll();}
+  function pushPhoto(){each(h=>{const sl=[...h.carousel.children];sl.forEach(x=>x.classList.remove('on'));h.photoIdx=(h.photoIdx+1)%sl.length;sl[h.photoIdx].classList.add('on');});toast('已推送照片');}
+  function setTemplate(t){each(h=>{h.template=t;h.carousel.className='carousel tpl-'+t;});}
+  function setEffect(t){each(h=>{h.effect=t;});toast('切换动画：'+t);}
+  function spawnBullet(t){each(h=>{const b=document.createElement('div');b.className='bullet';b.textContent=t;b.style.top=(10+Math.random()*60)+'%';b.style.color=['#fff','#e8d6ad','#f4b8b0','#bfe0ff'][Math.floor(Math.random()*4)];h.bullets.appendChild(b);const x=h.bullets.clientWidth+20;b.animate([{transform:'translateX('+x+'px)'},{transform:'translateX(-'+(b.offsetWidth+40)+'px)'}],{duration:7000+Math.random()*3000,easing:'linear'}).onfinish=()=>b.remove();});}
+  function announce(t){each(h=>{h.announce.textContent=t;h.announce.classList.add('show');setTimeout(()=>h.announce.classList.remove('show'),4500);});}
+  function setPhase(name){each(h=>{[...h.phases.children].forEach(p=>p.classList.toggle('on',p.textContent===name));});}
+  function nextPhase(){const order=PHASES;let cur=order.findIndex(p=>[...document.querySelector('#scrMain .phases').children].find(x=>x.classList.contains('on')&&x.textContent===p));
+    cur=(cur+1)%order.length;setPhase(order[cur]);toast('环节 → '+order[cur]);}
+  function showWinners(list){each(h=>{h.winners.querySelector('.sub').textContent=list.prize||'三等奖';const el=h.winners.querySelector('.list');el.innerHTML='';list.names.forEach(w=>{const r=document.createElement('div');r.className='row';r.innerHTML='<div class="ava">'+w[0]+'</div><div><b>'+w+'</b><span>'+ (list.prize||'') +'</span></div>';el.appendChild(r);});h.winners.classList.add('show');});}
+  function hideWinners(){each(h=>h.winners.classList.remove('show'));}
+  function cycleBg(){const ks=['snow','stars','hearts','petals','bokeh','none'];const cur=ks.indexOf(document.getElementById('scrMain').dataset.bg||'snow');const nx=ks[(cur+1)%ks.length];setBg(nx);toast('背景：'+({snow:'飘雪',stars:'星光',hearts:'爱心',petals:'花瓣',bokeh:'光斑',none:'纯色'}[nx]));}
+  function setBg(b){each(h=>{h.bg=b;h.root.dataset.bg=b;genParticles(h);});document.getElementById('scrMain').dataset.bg=b;}
+  function setMusic(on){each(h=>{h.bMusic.classList.toggle('off',!on);});}
+  function setVideo(on){each(h=>{h.bVideo.classList.toggle('off',!on);});}
+  function togglePw(){const m=document.getElementById('miniScreen');if(!m)return;const pw=m.querySelector('.pw');pw.classList.toggle('show');}
+  function tryPw(){hideWinners();each(h=>h.pw.classList.remove('show'));toast('大屏已解锁');}
+  return {ensure,build,resizeAll,pushPhoto,setTemplate,setEffect,spawnBullet,announce,setPhase,nextPhase,showWinners,hideWinners,cycleBg,setBg,setMusic,setVideo,togglePw,tryPw,PHASES};
+})();
+
+/* ============ Admin ============ */
+const Admin=(function(){
+  let phaseIdx=1;let winnerSeq=0;let muted=false;
+  const winnerData=[
+    {prize:'一等奖',n:'王思远',phone:'138****6021',status:'已领奖',time:'20:12'},
+    {prize:'二等奖',n:'陈悦',phone:'139****3388',status:'待领奖',time:'20:08'},
+    {prize:'三等奖',n:'刘洋',phone:'137****1190',status:'已领奖',time:'20:05'}];
+  const danmuSeed=['新婚快乐！❤','百年好合~','早生贵子','最美新娘🌹','甜甜蜜蜜','羡慕了😍'];
+  const users=[{n:'张先生',ok:'是',c:2,m:'白头偕老！',s:'已确认'},{n:'李女士',ok:'是',c:1,m:'永结同心',s:'已确认'},{n:'王先生',ok:'否',c:0,m:'出差遗憾',s:'未出席'},{n:'赵同学',ok:'是',c:3,m:'happy~',s:'已确认'},{n:'陈阿姨',ok:'待定',c:1,m:'',s:'待确认'}];
+  const musicList=['今天你要嫁给我 - 陶喆','最重要的决定 - 范玮琪','Marry You - Bruno Mars','小幸运 - 田馥甄'];
+  const videoList=['誓言 VCR','接亲花絮','First Dance'];
+
+  function login(){const u=document.getElementById('admUser').value,p=document.getElementById('admPass').value;
+    if(!u||!p){toast('请输入账号和密码');return;}
+    document.getElementById('login').style.display='none';document.getElementById('ash').style.display='flex';
+    ScreenLib.ensure();renderAll();toast('欢迎回来，管理员');}
+  function renderAll(){renderOverview();renderWinners();renderDanmu();renderMedia();renderUsers();renderScreenCtrls();renderTemplates();}
+
+  function renderOverview(){const l=document.getElementById('liveDanmu');l.innerHTML=danmuSeed.slice().reverse().map(d=>'<div class="d">'+d+'<small>刚刚</small></div>').join('');}
+  function renderWinners(){document.getElementById('winnerRows').innerHTML=winnerData.map(w=>'<tr><td><span class="pill b">'+w.prize+'</span></td><td>'+w.n+'</td><td>'+w.phone+'</td><td><span class="pill '+(w.status==='已领奖'?'g':'r')+'">'+w.status+'</span></td><td>'+w.time+'</td></tr>').join('');}
+  function renderDanmu(){document.getElementById('dmList').innerHTML=danmuSeed.map(d=>'<div class="d">'+d+'<small>观众</small></div>').join('');}
+  function renderMedia(){
+    const caps=['海边日落','雪山旅途','求婚之夜','城市漫步','春日野餐','圣诞集市','蜜月','迎宾'];
+    document.getElementById('carouselGrid').innerHTML=caps.map((c,i)=>'<div class="it"><div class="ph" style="background-image:linear-gradient(135deg,'+['#d98b86,#c8a45c','#7fa6c9,#e8d6ad','#c97b75,#f4e6e2','#9b7ec9,#e8d6ad','#7ec9a0,#e8d6ad','#c97b9b,#d6e8ad','#d98b86,#f4e6e2','#e8d6ad,#c8a45c'][i]+')"></div><div class="bar"><button>预览</button><button class="push" onclick="Admin.pushPhoto()">推送大屏</button></div></div>').join('');
+    document.getElementById('musicList').innerHTML=musicList.map(m=>'<div class="d">🎵 '+m+'<small>00:'+(Math.floor(Math.random()*50)+10)+'</small></div>').join('');
+    document.getElementById('videoList').innerHTML=videoList.map(v=>'<div class="d">🎬 '+v+'<small>MP4</small></div>').join('');
+  }
+  function renderUsers(){document.getElementById('userRows').innerHTML=users.map(u=>'<tr><td>'+u.n+'</td><td>'+(u.ok==='是'?'<span class="pill g">出席</span>':u.ok==='否'?'<span class="pill r">缺席</span>':'<span class="pill y">待定</span>')+'</td><td>'+u.c+'</td><td>'+u.m+'</td><td><span class="pill '+(u.s==='已确认'?'g':u.s==='未出席'?'r':'y')+'">'+u.s+'</span></td></tr>').join('');}
+  function renderScreenCtrls(){
+    const ps=document.getElementById('phaseSeg');ps.innerHTML=ScreenLib.PHASES.map((p,i)=>'<button class="'+(i===phaseIdx?'sel':'')+'" onclick="Admin.setPhase('+i+')">'+p+'</button>').join('');
+    bindSeg('tplSeg',['full','frame','polaroid','kenburns'],['全屏','边框','拍立得','运动'],t=>ScreenLib.setTemplate(t));
+    bindSeg('fxSeg',['fade','slide','cube','flip','coverflow','random'],['淡入','滑动','立方体','翻转','封面','随机'],t=>ScreenLib.setEffect(t));
+    bindSeg('bgSeg',['snow','stars','hearts','petals','bokeh','none'],['飘雪','星光','爱心','花瓣','光斑','纯色'],t=>ScreenLib.setBg(t));
+  }
+  function bindSeg(id,vals,labels,fn){const el=document.getElementById(id);el.innerHTML=vals.map((v,i)=>'<button data-v="'+v+'" class="'+(i===0?'sel':'')+'">'+labels[i]+'</button>').join('');el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.remove('sel'));b.classList.add('sel');fn(b.dataset.v);});}
+  function renderTemplates(){const names=['chinese','cream','film','forest','garden','ins','modern','night'];
+    document.getElementById('templThumbs').innerHTML=names.map((n,i)=>'<div class="tt'+(i===0?' on':'')+'"><div class="ph" style="background:linear-gradient(135deg,'+['#c0392b,#e8d6ad','#f4e6e2,#d98b86','#2b2b33,#c8a45c','#3a5f3a,#cfe0b0','#e8d6ad,#7fa6c9','#e0e0e0,#bbb','#1a1a2e,#c8a45c','#0b0e14,#d98b86'][i]+')"></div><div class="nm">'+n+'</div></div>').join('');
+    document.querySelectorAll('#templThumbs .tt').forEach(t=>t.onclick=()=>{document.querySelectorAll('#templThumbs .tt').forEach(x=>x.classList.remove('on'));t.classList.add('on');toast('模板：'+t.querySelector('.nm').textContent);});}
+
+  function setPhase(i){phaseIdx=i;ScreenLib.setPhase(ScreenLib.PHASES[i]);document.querySelectorAll('#phaseSeg button').forEach((b,j)=>b.classList.toggle('sel',j===i));toast('环节 → '+ScreenLib.PHASES[i]);}
+  function pushPhoto(){ScreenLib.pushPhoto();}
+  function sendAnnounce(){ScreenLib.announce('温馨提示：婚礼仪式即将开始，请各位嘉宾入座 💒');toast('公告已推送');}
+  function sendDanmu(){const inp=document.getElementById('dmInput');const v=inp?inp.value.trim():'';const t=v||B();ScreenLib.spawnBullet(t);if(v){document.getElementById('dmList').insertAdjacentHTML('afterbegin','<div class="d">'+v+'<small>管理员</small></div>');inp.value='';}toast('弹幕已发送');}
+  function clearDanmu(){document.querySelectorAll('#scrMain .bullets,#miniScreen .bullets').forEach(b=>b.innerHTML='');toast('弹幕已清空');}
+  function B(){return ['新婚快乐！','百年好合❤','早生贵子~','最美新娘🌹','甜甜蜜蜜'][Math.floor(Math.random()*5)];}
+  function lottery(){const names=['赵敏','孙磊','周婷','吴昊','郑爽','冯雪'];const n=names[Math.floor(Math.random()*names.length)];const prize=['三等奖','幸运奖'][winnerSeq%2];winnerSeq++;
+    ScreenLib.showWinners({names:[n],prize});toast('🏆 抽中：'+n);
+    winnerData.unshift({prize:n.length?prize:prize,n,phone:'138****'+Math.floor(1000+Math.random()*8999),status:'待领奖',time:now()});renderWinners();}
+  function draw(){const names=['王思远','陈悦','刘洋','赵敏','孙磊'];const n=names[Math.floor(Math.random()*names.length)];ScreenLib.showWinners({names:[n],prize:'🎉 恭喜中奖'});toast('🎉 开奖：'+n);winnerData.unshift({prize:'一等奖',n,phone:'138****'+Math.floor(1000+Math.random()*8999),status:'待领奖',time:now()});renderWinners();}
+  function nextPhase(){ScreenLib.nextPhase();}
+  function cycleBg(){ScreenLib.cycleBg();}
+  function refresh(){toast('已刷新大屏状态');}
+  function cacheClear(){toast('已通知大屏清理缓存');}
+  function togglePw(){ScreenLib.togglePw();}
+  function toggleMute(){muted=!muted;ScreenLib.setMusic(!muted);document.getElementById('mMute').textContent=muted?'🔈 取消静音':'🔇 静音';toast(muted?'大屏音乐已静默':'大屏音乐已恢复');}
+  function musicCtrl(a){ScreenLib.setMusic(a!=='pause');toast('音乐：'+({prev:'上一首',next:'下一首',pause:'暂停',resume:'继续',stop:'停止'}[a]||a));}
+  function videoPlay(){ScreenLib.setVideo(true);toast('视频播放中（照片墙让位）');}
+  function videoCtrl(a){if(a==='stop')ScreenLib.setVideo(false);toast('视频：'+a);}
+  function applyInvite(){InviteState.groom=document.getElementById('edGroom').value||'新郎';InviteState.bride=document.getElementById('edBride').value||'新娘';InviteState.dateShort=document.getElementById('edDate').value;InviteState.lunar=document.getElementById('edLunar').value;InviteState.place=document.getElementById('edPlace').value;syncInviteDOM();toast('已同步到邀请函预览');}
+  function now(){const d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
+
+  return {login,pushPhoto,sendAnnounce,sendDanmu,clearDanmu,lottery,draw,nextPhase,cycleBg,refresh,cacheClear,togglePw,toggleMute,musicCtrl,videoPlay,videoCtrl,setPhase,applyInvite};
+})();
+
+document.getElementById('admLogin').onclick=Admin.login;
+document.getElementById('admPass').addEventListener('keydown',e=>{if(e.key==='Enter')Admin.login();});
+document.querySelectorAll('.side .nb').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.side .nb').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');document.getElementById('p-'+b.dataset.p).classList.add('on');
+  if(b.dataset.p==='screen')ScreenLib.ensure();
+});
+document.querySelectorAll('#mtabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#mtabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  document.getElementById('mediaImg').style.display=b.dataset.m==='img'?'block':'none';
+  document.getElementById('mediaMusic').style.display=b.dataset.m==='music'?'block':'none';
+  document.getElementById('mediaVideo').style.display=b.dataset.m==='video'?'block':'none';
+});
+</script>
+</body>
+</html>

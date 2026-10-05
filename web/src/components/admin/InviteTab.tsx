@@ -209,7 +209,7 @@ export default function InviteTab({ showToast }: InviteTabProps) {
   if (!draft || !saved) return <ListError message="配置为空" onRetry={() => void load()} />;
 
   return (
-    <section className="flex flex-col gap-6">
+    <section className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-gray-900">
           邀请函编辑器
@@ -265,7 +265,7 @@ export default function InviteTab({ showToast }: InviteTabProps) {
           confirmText="恢复默认"
           danger
           onCancel={() => setConfirmReset(false)}
-          onConfirm={() => void handleReset()}
+          onConfirm={() => handleReset()}
         />
       )}
     </section>

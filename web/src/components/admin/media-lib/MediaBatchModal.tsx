@@ -4,13 +4,15 @@
  * 批量设置弹窗（docs/11 §2.2 T04 / §4.3）。
  *
  * - **分组**：勾选「设置分组」后才下发；留空输入框语义为**清空分组**，不勾选 = 不改；
- * - **标签**：默认**追加**，另给「覆盖」；不勾选 = 不改；
- * - **大屏可用**：三态「不改 / 加入 / 移出」。
+ * - **标签**：默认**追加**，另给「覆盖」；不勾选 = 不改。
  *
- * 「不改的字段前端不下发」（`undefined`），后端按「省略=不动」处理，避免误抹（Q4/C19）。
+ * <p>「不改的字段前端不下发」（`undefined`），后端按「省略=不动」处理，避免误抹（Q4/C19）。
+ *
+ * <p>这里**没有「大屏可用」**：媒体库只管文件，哪些进大屏在「大屏控制」里选。
  */
 
 import { useState } from 'react';
+import { useAsyncGuard } from '@/lib/useAsyncGuard';
 import Modal from '../screen/Modal';
 import MediaGroupInput from './MediaGroupInput';
 import MediaTagInput from './MediaTagInput';
@@ -24,29 +26,24 @@ interface MediaBatchModalProps {
   onApply: (payload: MediaBatchPayload) => Promise<void>;
 }
 
-type ScreenChoice = 'keep' | 'on' | 'off';
-
 export default function MediaBatchModal({ count, pool, onClose, onApply }: MediaBatchModalProps) {
   const [groupEnabled, setGroupEnabled] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [tagsEnabled, setTagsEnabled] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [tagsMode, setTagsMode] = useState<TagsMode>('append');
-  const [screen, setScreen] = useState<ScreenChoice>('keep');
-  const [applying, setApplying] = useState(false);
+  // 互斥守卫（ref 同步生效）：连点「应用」不会重复下发同一批修改
+  const applyGuard = useAsyncGuard();
+  const applying = applyGuard.pending;
 
-  const nothingToDo = !groupEnabled && !tagsEnabled && screen === 'keep';
+  const nothingToDo = !groupEnabled && !tagsEnabled;
 
   const apply = async () => {
-    if (applying || nothingToDo) return;
-    setApplying(true);
+    if (nothingToDo) return;
     const payload: MediaBatchPayload = { tagsMode };
     if (groupEnabled) payload.groupName = groupName.trim();
     if (tagsEnabled) payload.tags = joinTags(tags);
-    if (screen === 'on') payload.screenEnabled = true;
-    else if (screen === 'off') payload.screenEnabled = false;
-    await onApply(payload);
-    setApplying(false);
+    await applyGuard.run(() => onApply(payload));
     onClose();
   };
 
@@ -60,7 +57,7 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-gray-300 px-4 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50"
+            className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50"
           >
             取消
           </button>
@@ -68,7 +65,7 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
             type="button"
             onClick={() => void apply()}
             disabled={applying || nothingToDo}
-            className="rounded-md bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+            className="rounded-lg bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
           >
             {applying ? '应用中…' : '应用'}
           </button>
@@ -76,9 +73,14 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" checked={groupEnabled} onChange={(e) => setGroupEnabled(e.target.checked)} />
+        <div className="flex flex-col gap-2 rounded-xl border border-gray-200 p-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={groupEnabled}
+              onChange={(e) => setGroupEnabled(e.target.checked)}
+              className="h-4 w-4 accent-rose-600"
+            />
             设置分组（留空 = 清空分组）
           </label>
           {groupEnabled ? (
@@ -91,31 +93,38 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" checked={tagsEnabled} onChange={(e) => setTagsEnabled(e.target.checked)} />
+        <div className="flex flex-col gap-2 rounded-xl border border-gray-200 p-3">
+          <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={tagsEnabled}
+              onChange={(e) => setTagsEnabled(e.target.checked)}
+              className="h-4 w-4 accent-rose-600"
+            />
             设置标签
           </label>
           {tagsEnabled ? (
             <>
               <div className="flex items-center gap-4 text-sm text-gray-600">
-                <label className="flex items-center gap-1">
+                <label className="flex items-center gap-1.5">
                   <input
                     type="radio"
                     name="tags-mode"
                     checked={tagsMode === 'append'}
                     onChange={() => setTagsMode('append')}
+                    className="accent-rose-600"
                   />
-                  追加
+                  追加到原有标签
                 </label>
-                <label className="flex items-center gap-1">
+                <label className="flex items-center gap-1.5">
                   <input
                     type="radio"
                     name="tags-mode"
                     checked={tagsMode === 'replace'}
                     onChange={() => setTagsMode('replace')}
+                    className="accent-rose-600"
                   />
-                  覆盖
+                  覆盖原有标签
                 </label>
               </div>
               <MediaTagInput value={tags} onChange={setTags} options={pool.tags} />
@@ -123,23 +132,9 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-sm text-gray-700">大屏可用</span>
-          <div className="flex items-center gap-4 text-sm text-gray-600">
-            <label className="flex items-center gap-1">
-              <input type="radio" name="screen" checked={screen === 'keep'} onChange={() => setScreen('keep')} />
-              不改
-            </label>
-            <label className="flex items-center gap-1">
-              <input type="radio" name="screen" checked={screen === 'on'} onChange={() => setScreen('on')} />
-              加入
-            </label>
-            <label className="flex items-center gap-1">
-              <input type="radio" name="screen" checked={screen === 'off'} onChange={() => setScreen('off')} />
-              移出
-            </label>
-          </div>
-        </div>
+        {nothingToDo ? (
+          <p className="text-xs text-gray-400">勾选上面任意一项才会下发修改，未勾选的字段保持不动。</p>
+        ) : null}
       </div>
     </Modal>
   );

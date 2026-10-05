@@ -11,6 +11,7 @@
  */
 
 import { useRef, useState } from 'react';
+import { useAsyncGuard } from '@/lib/useAsyncGuard';
 import MediaGroupInput from './MediaGroupInput';
 import MediaTagInput from './MediaTagInput';
 import { hasActiveFilters } from './mediaLibraryFilter';
@@ -28,6 +29,8 @@ interface MediaLibraryToolbarProps {
   selectionCount: number;
   batchMode: boolean;
   busy: boolean;
+  /** 是否有上传批次正在跑（上传期间禁用「上传」按钮） */
+  uploading: boolean;
   onUpload: (files: File[]) => void;
   onToggleBatchMode: () => void;
   onCreateGroupApply: (name: string) => Promise<void>;
@@ -40,6 +43,11 @@ const ACCEPT: Record<MediaKind, string> = {
   video: 'video/*',
 };
 
+const BTN_GHOST =
+  'rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50';
+const INPUT =
+  'rounded-lg border border-gray-300 px-2.5 py-1.5 text-sm transition-colors focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-100';
+
 export default function MediaLibraryToolbar({
   kind,
   filters,
@@ -51,6 +59,7 @@ export default function MediaLibraryToolbar({
   selectionCount,
   batchMode,
   busy,
+  uploading,
   onUpload,
   onToggleBatchMode,
   onCreateGroupApply,
@@ -60,12 +69,17 @@ export default function MediaLibraryToolbar({
   const [createMode, setCreateMode] = useState<'group' | 'tag' | null>(null);
   const [groupDraft, setGroupDraft] = useState('');
   const [tagDraft, setTagDraft] = useState<string[]>([]);
-  const [applying, setApplying] = useState(false);
+  // 「创建并应用」互斥：连点只下发一次（裸 state 拦不住同一事件循环内的重复调用）
+  const applyGuard = useAsyncGuard();
+  const applying = applyGuard.pending;
 
   function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
-    onUpload(files);
+    // 先取文件再清空 value：让同一个文件能被再次选择（否则 input 认为值没变，onChange 不再触发）
     e.target.value = '';
+    // 上传进行中忽略新选择：连点「上传」不会把文件传两遍
+    if (files.length === 0 || uploading) return;
+    onUpload(files);
   }
 
   function toggleTagFilter(tag: string) {
@@ -78,25 +92,26 @@ export default function MediaLibraryToolbar({
   async function applyGroup() {
     const name = groupDraft.trim();
     if (!name) return;
-    setApplying(true);
-    await onCreateGroupApply(name);
-    setApplying(false);
-    setCreateMode(null);
-    setGroupDraft('');
+    await applyGuard.run(async () => {
+      await onCreateGroupApply(name);
+      setCreateMode(null);
+      setGroupDraft('');
+    });
   }
 
   async function applyTag() {
     const tagsStr = joinTags(tagDraft);
     if (!tagsStr) return;
-    setApplying(true);
-    await onCreateTagApply(tagsStr);
-    setApplying(false);
-    setCreateMode(null);
-    setTagDraft([]);
+    await applyGuard.run(async () => {
+      await onCreateTagApply(tagsStr);
+      setCreateMode(null);
+      setTagDraft([]);
+    });
   }
 
   return (
-    <div className="mb-3 flex flex-col gap-3">
+    <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3">
+      {/* 主操作行 */}
       <div className="flex flex-wrap items-center gap-2">
         <input
           ref={fileInputRef}
@@ -109,10 +124,11 @@ export default function MediaLibraryToolbar({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={busy}
-          className="rounded-md bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+          disabled={busy || uploading}
+          /* min-w 固定宽度：文案在「上传 / 上传中…」之间切换时按钮不跳宽，避免点击抖动 */
+          className="min-w-[5.5rem] rounded-lg bg-rose-600 px-4 py-1.5 text-center text-sm font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          上传
+          {uploading ? '上传中…' : '＋ 上传'}
         </button>
         <button
           type="button"
@@ -120,7 +136,10 @@ export default function MediaLibraryToolbar({
             setCreateMode((m) => (m === 'group' ? null : 'group'));
             setGroupDraft('');
           }}
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100"
+          className={
+            BTN_GHOST +
+            (createMode === 'group' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
+          }
         >
           新建分组
         </button>
@@ -130,7 +149,9 @@ export default function MediaLibraryToolbar({
             setCreateMode((m) => (m === 'tag' ? null : 'tag'));
             setTagDraft([]);
           }}
-          className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100"
+          className={
+            BTN_GHOST + (createMode === 'tag' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
+          }
         >
           新建标签
         </button>
@@ -138,15 +159,15 @@ export default function MediaLibraryToolbar({
           type="button"
           onClick={onToggleBatchMode}
           className={
-            'rounded-md border px-3 py-1.5 text-sm transition-colors ' +
+            'rounded-lg border px-3 py-1.5 text-sm transition-colors ' +
             (batchMode
               ? 'border-rose-300 bg-rose-50 text-rose-700'
-              : 'border-gray-300 text-gray-600 hover:bg-gray-100')
+              : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50')
           }
         >
           {batchMode ? '退出批量' : '批量管理'}
         </button>
-        <span className="ml-auto text-sm text-gray-500">
+        <span className="ml-auto text-xs text-gray-400">
           {totalCount > 0 ? `共 ${totalCount} 项` : ''}
           {hasActiveFilters(filters) && totalCount > 0 ? ` · 筛出 ${visibleCount} 项` : ''}
           {batchMode ? ` · 已选 ${selectionCount} 项` : ''}
@@ -154,7 +175,7 @@ export default function MediaLibraryToolbar({
       </div>
 
       {createMode === 'group' ? (
-        <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
           <p className="mb-2 text-xs text-gray-500">
             新建分组并应用到已选 {selectionCount} 项（未勾选将无法创建）
           </p>
@@ -166,7 +187,7 @@ export default function MediaLibraryToolbar({
               type="button"
               onClick={() => void applyGroup()}
               disabled={applying || !groupDraft.trim() || selectionCount === 0}
-              className="rounded bg-rose-600 px-3 py-1.5 text-sm text-white disabled:opacity-60"
+              className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
             >
               创建并应用
             </button>
@@ -175,7 +196,7 @@ export default function MediaLibraryToolbar({
       ) : null}
 
       {createMode === 'tag' ? (
-        <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
           <p className="mb-2 text-xs text-gray-500">
             新建标签（追加）到已选 {selectionCount} 项（未勾选将无法创建）
           </p>
@@ -187,7 +208,7 @@ export default function MediaLibraryToolbar({
               type="button"
               onClick={() => void applyTag()}
               disabled={applying || tagDraft.length === 0 || selectionCount === 0}
-              className="rounded bg-rose-600 px-3 py-1.5 text-sm text-white disabled:opacity-60"
+              className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
             >
               创建并应用
             </button>
@@ -195,17 +216,18 @@ export default function MediaLibraryToolbar({
         </div>
       ) : null}
 
+      {/* 筛选行 */}
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={filters.keyword}
           onChange={(e) => onFiltersChange({ keyword: e.target.value })}
           placeholder="搜索名称 / 文件名 / 分组 / 标签"
-          className="min-w-[12rem] flex-1 rounded border border-gray-300 px-2.5 py-1.5 text-sm"
+          className={`min-w-[12rem] flex-1 ${INPUT}`}
         />
         <select
           value={filters.group}
           onChange={(e) => onFiltersChange({ group: e.target.value })}
-          className="rounded border border-gray-300 px-2 py-1.5 text-sm text-gray-700"
+          className={`${INPUT} text-gray-700`}
         >
           <option value="">全部分组</option>
           {pool.groups.map((group) => (
@@ -218,7 +240,7 @@ export default function MediaLibraryToolbar({
           <button
             type="button"
             onClick={onResetFilters}
-            className="rounded border border-gray-300 px-2 py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-100"
+            className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs text-gray-500 transition-colors hover:border-gray-300 hover:bg-gray-50"
           >
             重置筛选
           </button>
@@ -238,7 +260,7 @@ export default function MediaLibraryToolbar({
                   'rounded-full border px-2.5 py-0.5 text-xs transition-colors ' +
                   (on
                     ? 'border-rose-500 bg-rose-500 text-white'
-                    : 'border-gray-300 text-gray-600 hover:bg-gray-100')
+                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50')
                 }
               >
                 {tag}

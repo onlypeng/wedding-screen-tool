@@ -66,8 +66,11 @@ site:
     template: full
     effect: fade
     interval-seconds: 5
-    transition-ms: 1000            # 切换动画时长（大屏端夹取 200–5000）
-    fit: auto
+    transition-ms: 1000            # 切换动画时长（大屏端夹取 0–2000；0 = 直接切换）
+    fit: auto                      # 显示方式：face 智能聚焦（铺满 + 主体/人脸定位）/ contain 完整显示
+    mask: blur                     # 照片与背景之间的遮罩：off/solid/frost/gradient/blur/mirror/tile
+    mask-opacity: 60               # 遮罩不透明度 0–100
+    mask-color: "#101018"          # 纯色遮罩颜色（mask=solid 时有效）
     background: stars              # none/stars/hearts/petals/bokeh/snow
     background-color: "#000000"    # 纯色底 / background=none 时的底色
     music-url: ""
@@ -115,6 +118,7 @@ jwt:
     - /activity/getActivityWinList
     - /bullet/getBulletList
     - /image/list
+    - /image/screen-list
     - /manage/login
     - /manage/setting
     - /config/**
@@ -122,6 +126,7 @@ jwt:
     - /media/raw/**
     - /media/meta
     - /image/raw/**
+    - /image/thumb/**
     - /ws/weddingShow
     - /error
     - /favicon.ico

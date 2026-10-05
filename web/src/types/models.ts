@@ -76,6 +76,22 @@ export interface ImageItem {
   screenEnabled?: boolean;
 }
 
+/**
+ * 大屏照片墙元信息（`GET /image/screen-list`）。
+ *
+ * 与 {@link ImageItem} 的差别：**不含 `fileData`**。图片统一走 `/image/raw/{id}` 直链，
+ * 既有 HTTP 缓存、又不用把整张图的 Base64 塞进列表响应里。
+ */
+export interface ImageMetaItem {
+  id: number;
+  filename: string;
+  fileType: string;
+  fileSize: number;
+  /** 可直接用于 `<img src>` 的相对地址（`/image/raw/{id}`） */
+  url: string;
+  screenEnabled: boolean;
+}
+
 export interface LoginResult {
   token: string;
   openid?: string;
@@ -297,9 +313,22 @@ export interface PublicScreen {
   template: string;
   effect: string;
   intervalSeconds: number;
-  /** 切换动画时长（毫秒，大屏端夹取 200–5000） */
+  /** 切换动画时长（毫秒，大屏端夹取 **0–2000**；0 = 不做过渡，直接切换） */
   transitionMs: number;
+  /**
+   * 显示方式：`face` 智能聚焦（照片铺满，按主体/人脸定位裁切）/ `contain` 完整显示（不裁切）。
+   * 历史值（auto/blur/cover/… ）由大屏端归一到 `contain`。
+   */
   fit: string;
+  /**
+   * 照片与背景之间的遮罩：off / solid 纯色 / frost 磨砂玻璃 / gradient 图片主色渐变 /
+   * blur 照片模糊 / mirror 镜像反射 / tile 平铺马赛克（未知值回落 blur）。
+   */
+  mask: string;
+  /** 遮罩不透明度 0–100（0 = 完全透明与关闭等价，100 = 不透明） */
+  maskOpacity: number;
+  /** 纯色遮罩的颜色（`mask=solid` 时有效），如 #101018 */
+  maskColor: string;
   /** 背景样式：none/stars/hearts/petals/bokeh/snow（未知值回落 stars） */
   background: string;
   /** 纯色底 / background=none 时的底色 */
@@ -312,6 +341,13 @@ export interface PublicScreen {
   musicMode: string;
   /** 大屏音乐/视频总开关（关=全场静默，不打断播放） */
   masterMute: boolean;
+  /**
+   * 只静音背景音乐（视频照常出声）。
+   *
+   * 与 `masterMute` 是**两个东西**，对应音乐控制台那枚独立的喇叭按钮：
+   * 总开关管全场（音乐 + 视频 + 任何音源），本字段只管背景音乐。
+   */
+  musicMute: boolean;
   /** 歌单（空时按单曲 musicUrl 兜底） */
   musicPlaylist: PublicTrack[];
   videoVolume: number;
@@ -326,42 +362,62 @@ export interface PublicScreen {
   announcePosition: string;
 }
 
-/** 仪式模式设置（docs/08 §4.2） */
-export interface PublicCeremony {
-  /** 切入时推送的公告（留空=不动当前公告） */
-  announce: string;
-  /** true=切入时静默弹幕（服务端强制拒收） */
-  silenceBullet: boolean;
-  /** "pause"=切入暂停·结束恢复；空=不干预 */
-  musicAction: string;
-  /** none/stars/hearts/petals/bokeh/snow；空=不干预 */
-  background: string;
+/**
+ * 设置项**一侧**的配置（开始侧与结束侧同形，docs/08 §4.2）。
+ *
+ * 两侧形状相同是刻意的：结束侧同样要能「选择资源」（退出仪式时换一组照片 / 换一首曲子），
+ * 形状不同就只能写一半；两侧共用一段执行逻辑也不会漂移。
+ */
+export interface PublicCueStart {
+  /** ''=不干预（保持当前效果，默认）/ pause=暂停 / stop=停止 / resource=选择资源 / restore=恢复仪式前（仅仪式结束侧） */
+  mode: string;
+  /**
+   * 资源标识（`resource` 模式下有效，按设置项含义不同）：
+   * 音乐 = media id；视频 = 播放地址；图片 = 图片 id；背景 = 样式名；公告 = 公告文本。
+   */
+  targets: string[];
+  /** 音乐 / 视频 / 图片：在所选组内循环（false = 放完一遍就停） */
+  loop: boolean;
+  /** 公告：是否常驻（false = 显示 durationSec 秒后自动关闭） */
+  persist: boolean;
+  /** 公告：显示时长（秒），persist=false 时生效 */
+  durationSec: number;
 }
 
-/** 单个环节（四通道绑定，docs/08 §4.2） */
+/** 设置项**结束**侧：与开始侧同形（见 {@link PublicCueStart}） */
+export type PublicCueEnd = PublicCueStart;
+
+/** 一个设置项：开始 + 结束两套 */
+export interface PublicCueChannel {
+  start: PublicCueStart;
+  end: PublicCueEnd;
+}
+
+/** 五个设置项（音乐 / 视频 / 图片 / 背景 / 公告），顺序即管理台展示顺序 */
+export interface PublicCueChannels {
+  music: PublicCueChannel;
+  video: PublicCueChannel;
+  image: PublicCueChannel;
+  background: PublicCueChannel;
+  announce: PublicCueChannel;
+}
+
+/** 仪式模式设置（与环节同样的五项，每项结束侧多一档「恢复仪式前」） */
+export interface PublicCeremony {
+  /** true=切入时静默弹幕（服务端强制拒收）；退出仪式按进入前状态还原 */
+  silenceBullet: boolean;
+  /** 五个设置项 */
+  channels: PublicCueChannels;
+}
+
+/** 单个环节（五个设置项） */
 export interface PublicCueItem {
   id: string;
   name: string;
-  /** 环节音乐 media 表 id（空 = 不切歌；服务端据此现解析 musicUrl/musicName） */
-  musicId: number | null;
-  musicAction: string;
-  /** 派生：服务端按 musicId 现解析，不入库 */
-  musicUrl: string;
-  musicName: string;
-  announce: string;
+  /** 是否保持弹幕开放（false = 切入时静默观众弹幕） */
   keepBullet: boolean;
-  mediaType: string;
-  imageUrls: string[];
-  videoUrl: string;
-  videoName: string;
-  display: string;
-  loopSeconds: number;
-  imageAction: string;
-  imageDisplay: string;
-  imageLoopSeconds: number;
-  videoAction: string;
-  videoDisplay: string;
-  background: string;
+  /** 五个设置项 */
+  channels: PublicCueChannels;
 }
 
 /** 环节编排容器（docs/08 §4.2） */
@@ -429,6 +485,17 @@ export interface ScreenLiveMedia {
   playing: boolean;
   stopped: boolean;
   ts: number;
+  /**
+   * 上报者正在渲染的那份媒体的地址（可选）。
+   *
+   * <p>服务端据此识别**过期上报**：屏是异步跟上服务端的，刚推了新曲子时某块屏可能还在放
+   * 上一份，它上报的 current / duration 说的都是上一份——不带这个字段就会被当成当前曲目的
+   * 数据采纳，把权威状态带偏（duration 变成上一首、播放头跳到片尾，然后来回拉锯）。
+   * 旧大屏不带此字段，服务端照旧采纳。
+   */
+  url?: string;
+  /** 上报者正在渲染的那份媒体的走带序号（可选，同上；同一首重播时 url 不变，只有它能区分） */
+  seq?: number;
 }
 
 /** 资源缓存预取进度（code 17 的 cache 段；三期满，服务端规整为 5 字段） */
@@ -443,6 +510,101 @@ export interface ScreenCacheProgress {
   preview: boolean;
   /** 上报时间戳（毫秒） */
   ts: number;
+}
+
+/**
+ * 大屏展示状态快照（WS code 21 / `GET /config/screen-state` 的 `snapshot` 字段）。
+ *
+ * **权威状态**：由后端「大屏服务」持有，现场大屏与控制台预览窗都只是它的渲染器。
+ * 因此这里的字段是「现在应该长什么样」，而不是「请执行某个动作」。
+ *
+ * 时间轴约定：媒体进度给的是 `position`（定位点）+ `positionedAt`（定位时刻），
+ * 当前进度由客户端本地推算（`current = position + (playing ? (now - positionedAt)/1000 : 0)`），
+ * 所以服务端不必高频推送，断线期间进度条也照样走。
+ *
+ * 配置类字段（模板/动画/背景样式与颜色/照片间隔/歌单/音量/播放模式）**不在此处**，
+ * 仍走 `/config/public`——两边职责不重叠。
+ */
+export interface ScreenSnapshot {
+  /** 状态版本号：每次权威状态变更 +1，客户端据此丢弃过期快照 */
+  rev: number;
+  /** 快照生成时刻（epoch 毫秒） */
+  ts: number;
+  photo: ScreenSnapshotPhoto;
+  music: ScreenSnapshotMusic;
+  video: ScreenSnapshotVideo;
+  overlay: ScreenSnapshotOverlay;
+  cache: ScreenCacheProgress & { preview?: boolean };
+}
+
+/** 照片墙权威进度（服务端推进，客户端只画） */
+export interface ScreenSnapshotPhoto {
+  /** 当前第几张（0 起） */
+  index: number;
+  /** 自动轮播是否暂停 */
+  paused: boolean;
+  /** 暂停发生的时刻；恢复时服务端会把暂停时长顺延，剩余停留时间不变 */
+  pausedAt: number;
+  /** 进入当前张的时刻（epoch 毫秒） */
+  enteredAt: number;
+  /** 自动轮播间隔（秒） */
+  intervalSec: number;
+  /** 可轮播照片总数（服务端算，客户端不必自己数） */
+  total: number;
+  /** 每次推进/暂停/跳转 +1，客户端据此强制重放一次入场动画 */
+  seq: number;
+  /**
+   * 照片墙是否被「停止」（控制台 ⏹）：true = 大屏整层不显示照片。
+   * 与 {@link paused} 的区别：paused 只是停住翻页节拍、画面还停在当前张；hidden 是收起整层。
+   */
+  hidden?: boolean;
+}
+
+/** 背景音乐权威走带 */
+export interface ScreenSnapshotMusic {
+  url: string;
+  name: string;
+  playlistIndex: number;
+  /** 是否处于「推送指定音乐」状态（歌单让位） */
+  pushed: boolean;
+  playing: boolean;
+  /** 已停止（区别于暂停）：stop / once 播完，不自动续播 */
+  stopped: boolean;
+  /** 定位点的播放头（秒） */
+  position: number;
+  /** 定位时刻（epoch 毫秒） */
+  positionedAt: number;
+  /** 曲目总时长（秒），0 = 未知（由大屏上行回报） */
+  duration: number;
+  /** 每次走带动作 +1，客户端据此判断是否需要重新对齐 audio */
+  seq: number;
+}
+
+/** 推送视频权威状态 */
+export interface ScreenSnapshotVideo {
+  visible: boolean;
+  url: string;
+  name: string;
+  mode: 'full' | 'window';
+  loop: boolean;
+  muted: boolean;
+  playing: boolean;
+  position: number;
+  positionedAt: number;
+  duration: number;
+  seq: number;
+}
+
+/** 覆盖层与运行态（弹幕 / 公告 / 中奖 / 环节） */
+export interface ScreenSnapshotOverlay {
+  bulletEnabled: boolean;
+  /** 清屏信号：自增即清空飘动弹幕 */
+  clearSeq: number;
+  announce: string;
+  winners: string;
+  cueActive: string;
+  /** 环节临时背景覆盖（空串 = 不覆盖，回落配置背景） */
+  cueStyle: string;
 }
 
 /** 大屏上行 code 17 的 data 形状（管理台据此渲染进度条 + 缓存进度） */
@@ -511,6 +673,16 @@ export interface ScreenStateDto {
   /** 已归一：single/sequence/random/once */
   musicMode: string;
   masterMute: boolean;
+  /** 只静音背景音乐（与 masterMute 全场静音是两个东西） */
+  musicMute: boolean;
   musicPlaylist: PublicTrack[];
   transitionMs: number;
+  /**
+   * 权威大屏状态快照（JSON 字符串，与 WS code 21 的 data 同形状）。
+   *
+   * 上面那些散字段是**配置/运行态**；本字段才是「大屏服务」持有的**权威动态状态**
+   * （当前第几张、音乐播到哪、视频在不在播、环节与覆盖层）。大屏进页 / 断线重连 /
+   * 被手动刷新后拉一次它，就能把画面完全对齐到现场应有的样子——瞬时指令不再丢失。
+   */
+  snapshot?: string | null;
 }

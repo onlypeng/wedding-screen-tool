@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>婚礼秀 · 婚礼大屏 Screen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Noto+Serif+SC:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="assets/proto.css" />
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <a class="back-link" href="index.html">← 总览</a>
+    <div class="brand"><div class="logo">❤</div><div><b>婚礼大屏 Screen</b><small>16:9 LIVE DISPLAY</small></div></div>
+    <div class="meta"><span class="dot-live"></span> WS 已连接 · 演示数据</div>
+  </div>
+  <div class="stage stage-scroll">
+    <div class="screen-wrap">
+      <div class="wide16x9 scr-hero"><div class="scr" id="scrMain"></div></div>
+      <div class="screen-dock">
+        <div class="drow"><span class="lbl">背景</span>
+          <div class="dbtns">
+            <button data-bg="snow" class="on">飘雪</button>
+            <button data-bg="stars">星空</button>
+            <button data-bg="hearts">爱心</button>
+            <button data-bg="petals">花瓣</button>
+            <button data-bg="bokeh">光斑</button>
+            <button data-bg="none">纯色</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">模板</span>
+          <div class="dbtns">
+            <button data-tpl="full" class="on">全屏</button>
+            <button data-tpl="frame">边框</button>
+            <button data-tpl="polaroid">拍立得</button>
+            <button data-tpl="kenburns">运动</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">动画</span>
+          <div class="dbtns">
+            <button data-fx="fade" class="on">淡入</button>
+            <button data-fx="slide">滑动</button>
+            <button data-fx="cube">立方体</button>
+            <button data-fx="flip">翻转</button>
+            <button data-fx="coverflow">封面</button>
+            <button data-fx="random">随机</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">环节</span>
+          <div class="dbtns">
+            <button data-phase="0">迎宾</button>
+            <button data-phase="1" class="on">仪式</button>
+            <button data-phase="2">晚宴</button>
+            <button data-phase="3">派对</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">推送</span>
+          <div class="dbtns">
+            <button class="push" id="dPhoto">🖼️ 推送照片</button>
+            <button class="push" id="dAnnounce">📢 推送公告</button>
+            <button class="push" id="dDanmu">💬 随机弹幕</button>
+            <button class="push" id="dWin">🏆 抽中奖</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">播放</span>
+          <div class="dbtns">
+            <button id="dVideo">🎬 视频</button>
+            <button id="dMusic">🎵 音乐</button>
+            <button id="dPw">🔒 密码门</button>
+          </div>
+        </div>
+        <div class="drow"><span class="lbl">发弹幕</span>
+          <div class="dbtns">
+            <input id="dDanmuInput" class="dinput" placeholder="输入要上屏的弹幕内容…" />
+            <button id="dDanmuSend">发送上屏</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="help">提示：点击上方控制条即可实时控制大屏；背景/模板/动画/环节均为 WS 指令码对应的真实能力</div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="assets/proto.js"></script>
+<script>
+ScreenLib.ensure();
+const phaseNames=ScreenLib.PHASES;
+document.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-bg]').forEach(x=>x.classList.remove('on'));b.classList.add('on');ScreenLib.setBg(b.dataset.bg);toast('背景：'+ScreenLib.BG_NAME[b.dataset.bg]);});
+document.querySelectorAll('[data-tpl]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tpl]').forEach(x=>x.classList.remove('on'));b.classList.add('on');ScreenLib.setTemplate(b.dataset.tpl);});
+document.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-fx]').forEach(x=>x.classList.remove('on'));b.classList.add('on');ScreenLib.setEffect(b.dataset.fx);});
+document.querySelectorAll('[data-phase]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-phase]').forEach(x=>x.classList.remove('on'));b.classList.add('on');ScreenLib.setPhase(phaseNames[+b.dataset.phase]);toast('环节 → '+phaseNames[+b.dataset.phase]);});
+
+function rnd(a){return a[Math.floor(Math.random()*a.length)];}
+const BUL=['新婚快乐！','百年好合❤','早生贵子~','最美新娘🌹','甜甜蜜蜜','执子之手💕','幸福久久','羡慕了😍'];
+document.getElementById('dPhoto').onclick=()=>ScreenLib.pushPhoto();
+document.getElementById('dAnnounce').onclick=()=>ScreenLib.announce('温馨提示：婚礼仪式即将开始，请各位嘉宾入座 💒');
+document.getElementById('dDanmu').onclick=()=>ScreenLib.spawnBullet(rnd(BUL));
+document.getElementById('dDanmuSend').onclick=()=>{const i=document.getElementById('dDanmuInput');const v=i.value.trim();if(!v){toast('输入点内容');return;}ScreenLib.spawnBullet(v);i.value='';};
+document.getElementById('dWin').onclick=()=>{const n=rnd(['赵敏','孙磊','周婷','吴昊','郑爽','冯雪']);ScreenLib.showWinners({names:[n],prize:'三等奖'});toast('🏆 抽中：'+n);};
+let musicOn=true,videoOn=false;
+document.getElementById('dMusic').onclick=function(){musicOn=!musicOn;ScreenLib.setMusic(musicOn);this.classList.toggle('on',!musicOn);toast(musicOn?'大屏音乐恢复':'大屏音乐静默');};
+document.getElementById('dVideo').onclick=function(){videoOn=!videoOn;ScreenLib.setVideo(videoOn);this.classList.toggle('on',videoOn);toast(videoOn?'视频播放中（照片墙让位）':'视频收起');};
+document.getElementById('dPw').onclick=()=>{const pw=document.getElementById('scrMain').querySelector('.pw');pw.classList.toggle('show');toast(pw.classList.contains('show')?'大屏已上锁':'大屏已解锁');};
+</script>
+</body>
+</html>
