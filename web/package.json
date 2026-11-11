@@ -11,7 +11,7 @@
     "verify:screen": "node scripts/verify-screen-layers.mjs",
     "verify:shake-round": "node scripts/verify-shake-manual-round.mjs",
     "verify:shake-ui": "node scripts/verify-shake-console-ui.mjs",
-    "verify:preview": "node scripts/verify-preview-float.mjs",
+    "verify:preview": "node scripts/verify-preview-inline.mjs",
     "verify:games": "node scripts/verify-games.mjs",
     "verify:games-ui": "node scripts/verify-games-console-ui.mjs",
     "verify:games-ws": "node scripts/verify-games-ws.mjs",

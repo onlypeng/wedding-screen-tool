@@ -109,7 +109,7 @@
 ├──────────────────────────┬────────────────────────────┬──────────────────────────┤
 │ ① 预览卡 previewCard      │ ② 现场快捷 quickDeckCard    │ ③ 环节编排 cueDeckCard(二期)│
 │  iframe /screen + 声音     │  弹幕 开关/清空/恢复默认      │  说明行(定高)             │
-│  浮动 + 尺寸 小/中/大       │  公告 推送/关闭/位置         │  环节按钮组               │
+│  (原「浮动+尺寸」已删)      │  公告 推送/关闭/位置         │  环节按钮组               │
 │  大屏声音总开关 masterMute │  中奖 展示/关闭(换字)        │  仪式模式(三态)           │
 │  状态带 2×2                │  背景 6 种 + 取色 + 应用     │  仪式设置(弹窗,二期)      │
 │                           │                            │  编辑环节(弹窗,二期)      │
@@ -612,7 +612,7 @@ web/src/components/admin/
 ├── ScreenControlTab.tsx            [重写] 容器：useScreenConsole + 页头快捷 + ScreenConsoleGrid
 └── screen/
     ├── ScreenConsoleGrid.tsx       [新] 3 列网格 + 响应式
-    ├── PreviewCard.tsx             [新] iframe 预览 + 预览声音 + 浮动/尺寸 + masterMute 开关 + 状态带 2×2
+    ├── PreviewCard.tsx             [新] iframe 预览 + 预览声音 + masterMute 开关 + 状态带 2×2（浮动已删）
     ├── StatusBand.tsx              [新] 状态带 2×2（连接/弹幕/控制器/活动）
     ├── QuickDeckCard.tsx           [新] 弹幕(开关+二次确认/清空/恢复默认) + 公告(推送/关闭/位置) + 中奖(换字) + 背景(6+取色+应用)
     ├── CueDeckCard.tsx             [新，二期] 说明行 + 环节按钮 + 仪式模式三态 + 打开仪式设置/编辑环节
@@ -684,7 +684,7 @@ web/src/components/admin/
 #### SC1-FE-1 · 控制台骨架 + 预览卡 + 状态带
 - **文件**：`web/src/components/admin/ScreenControlTab.tsx`[重写]、`web/src/components/admin/screen/{ScreenConsoleGrid,PreviewCard,StatusBand,Modal}.tsx`[新]、`web/src/components/admin/screen/useScreenConsole.ts`[新]、`web/src/lib/screenConsole.ts`[新]、`web/src/lib/ws.ts`[改]、`web/src/types/api.ts`[改]、`web/src/types/models.ts`[改]、`web/src/lib/adminApi.ts`[改]
 - **依赖**：SC1-BE-2、SC1-BE-3
-- **验收**：3 列网格 + 页头 5 快捷（缓存两项三期置灰）+ 预览卡（iframe 装载条件、预览声音 localStorage、浮动/尺寸、**大屏声音总开关 `masterMute`** 即时下发）+ 状态带；响应式 2/1 列；`npx tsc --noEmit` 零错误。`masterMute` 是**大屏所有声音**的总开关（判定收口在 `lib/screenAudioGate`），入口在本卡；**只管背景音乐**请用音乐控制台的喇叭按钮（`screen.musicMute`，见 §4.1 决策 5b）
+- **验收**：3 列网格 + 页头 5 快捷（缓存两项三期置灰）+ 预览卡（iframe 装载条件、预览声音 localStorage、**大屏声音总开关 `masterMute`** 即时下发）+ 状态带；**浮动/尺寸已于 2026-11-11 删除**（用户「去除控制台悬浮功能」，验收见 `verify-preview-inline.mjs`）；响应式 2/1 列；`npx tsc --noEmit` 零错误。`masterMute` 是**大屏所有声音**的总开关（判定收口在 `lib/screenAudioGate`），入口在本卡；**只管背景音乐**请用音乐控制台的喇叭按钮（`screen.musicMute`，见 §4.1 决策 5b）
 
 #### SC1-FE-2 · 现场快捷卡 + 大屏密码弹窗 + 背景
 - **文件**：`web/src/components/admin/screen/{QuickDeckCard,ScreenPasswordModal,MediaPickerModal}.tsx`[新]、`web/src/components/screen/BackgroundFx.tsx`[新/改]、`web/src/app/screen/page.tsx`[改]（背景应用）、`web/src/lib/adminApi.ts`[改]
