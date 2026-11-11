@@ -524,14 +524,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
       </div>
 
       {/* 歌单 */}
-      {/*
-        歌单区：`flex-1 min-h-0` 让它吃满卡片剩余高度。
-
-        ★ 少了这两个类，⤢ 弹窗里那张列表会长不起来：弹窗是 `.console-popup-body
-          [data-list-fit] { height:auto; flex:1 1 0% }`，靠**父级有确定高度**才能伸开；
-          父级若是 auto 高度，`flex-basis: 0` 就只剩内容高（实测 948 高的窗口里列表只有 125px）。
-          这正是 `verify-screen-grid-layout` 的「弹窗内卡片吃满窗口 + 列表可拉伸」那条。
-      */}
+      {/* 歌单区：`flex-1 min-h-0` 让它吃满卡片剩余高度（父级必须有确定高度，否则 flex-basis:0 只剩内容高）。 */}
       <div className="flex min-h-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between">
           <span className="text-xs text-gray-400">歌单（{playlist.length}）· ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出歌单</span>

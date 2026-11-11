@@ -5,7 +5,8 @@
  * 经 `patchScreenCfg` 打补丁）、运维工具（刷新 / 复制地址 / 缓存 / 密码，收在「现场快捷」卡内）。
  *
  * <p>固定 6 槽位：预览 → 现场快捷 → 环节编排+互动 → 图片 → 音乐 → 视频。
- * 可调网格（拖拽换位 / 列行档）已下线；保留每卡 ⤢ 独立窗口、预览关闭后收成横条。
+ * 可调网格（拖拽换位 / 列行档）已下线；卡片右上角「⤢ 弹出为独立窗口」也已删除，
+ * 预览关闭后该卡收成横条。
  *
  * <p>★ 不做等比缩放：`transform: scale(k)` 按高度预算缩放，代价却记在宽度与字号上
  * （1920×1080 下两侧各空 448px、12px 字被压到 8.8px）。现在按原尺寸渲染、宽度铺满，
@@ -25,7 +26,6 @@ import { ListError, ListLoading } from './ListStates';
 import type { ShowToast } from './useToast';
 import type { PublicScreen, ScreenCacheProgress } from '@/types/models';
 import { useScreenConsole } from './screen/useScreenConsole';
-import ConsolePopup from './screen/ConsolePopup';
 import CardSlot from './screen/CardSlot';
 import ScreenConsoleGrid from './screen/ScreenConsoleGrid';
 import PreviewCard from './screen/PreviewCard';
@@ -41,18 +41,6 @@ import type { ConsoleCtx } from './screen/consoleTypes';
 interface ScreenControlTabProps {
   showToast: ShowToast;
 }
-
-/** 弹出窗口的标题（与卡片名一致；独立窗口的标题栏用） */
-const CARD_TITLES: Record<string, string> = {
-  preview: '预览',
-  quick: '现场快捷',
-  cue: '环节编排',
-  cueInteract: '环节编排 · 互动',
-  image: '图片控制台',
-  music: '音乐控制台',
-  video: '视频控制台',
-  interact: '互动控制台',
-};
 
 /** 解析 `status.cacheState`（大屏经 code 17 回报、服务端规整后的 5 字段 JSON 串） */
 function parseCacheState(raw?: string): ScreenCacheProgress | null {
@@ -77,8 +65,6 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
   const [clearLocal, setClearLocal] = useState(false);
   /** 「清理缓存」二次确认弹层开关（F1：破坏性操作需二次确认，对齐参考 confirmDo） */
   const [confirmClear, setConfirmClear] = useState(false);
-  /** 当前弹出为独立窗口的卡片 id（一次只开一个） */
-  const [popupId, setPopupId] = useState<string | null>(null);
   /**
    * 预览开启态（2026-10-27）：由 PreviewCard 的 `onOpenChange` 回报。
    * 关掉预览后这张卡只剩一条状态条 ⇒ 槽位改成通栏横条 + 不吃 stretch，
@@ -351,33 +337,27 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
 
   return (
     <section className="console-dense flex flex-col gap-2" data-testid="screen-control-tab">
-      {/*
-        布局固定（2026-10-27）：不再有「调整布局 / 拖拽 / 列行档」这套控件。
-        只留一行极简提示——⤢ 是 hover 才出现的，不给提示没人知道卡片能弹出。
-      */}
+      {/* 布局固定：不再有「调整布局 / 拖拽 / 列行档」，也没有卡片弹出窗口。 */}
       <div className="flex items-center gap-2" data-testid="layout-toolbar" data-mode="fixed">
         <span className="text-xs text-gray-400">固定布局</span>
         <span className="ml-auto text-[11px] text-gray-300">
-          悬停卡片右侧 ⤢ 可弹出独立窗口 · 关闭预览后该卡收成横条
+          关闭预览后该卡收成横条，行高交给同行另外两张
         </span>
       </div>
 
       {/*
-        网格按原尺寸渲染、宽度铺满（等比缩放下线，原因见文件头）。每张卡套 CardSlot：
-        右侧 24px 让位条给 ⤢，与卡片本体零重叠（不挡「导入图片/导入歌曲/刷新」）。
+        网格按原尺寸渲染、宽度铺满（等比缩放下线，原因见文件头）。每张卡套 CardSlot。
         预览关掉时（previewOpen=false）该槽只加 self-start，收成状态条那么高的矮条，
         行高交给同行另外两张（通栏档已删，3 列下跨满会反而把整页撑高）。
       */}
       <ScreenConsoleGrid>
         <CardSlot
           id="preview"
-          popupTitle="预览"
-          onPopup={setPopupId}
           selfStart={!previewOpen}
         >
           {cardNodes.preview}
         </CardSlot>
-        <CardSlot id="quick" popupTitle="现场快捷" onPopup={setPopupId}>
+        <CardSlot id="quick">
           {cardNodes.quick}
         </CardSlot>
         {/*
@@ -386,7 +366,7 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
           明确「不要单独变宽，要与其他控制台宽度一致」⇒ 回到 1 格，`double` 档随之删除。
           现在 6 张卡在 3 列下正好 2 × 3 填满（4 列下会空 2 格，所以 4 列牌坊一并拆掉）。
         */}
-        <CardSlot id="cueInteract" popupTitle="环节编排 · 互动" onPopup={setPopupId}>
+        <CardSlot id="cueInteract">
           {cardNodes.cueInteract}
         </CardSlot>
         {/*
@@ -396,25 +376,16 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
           第一行被 preview/quick/合并卡 填满，媒体组必须整体在第二行）。
           3 列下正好 2 × 3 全填满。
         */}
-        <CardSlot id="image" popupTitle="图片控制台" onPopup={setPopupId}>
+        <CardSlot id="image">
           {cardNodes.image}
         </CardSlot>
-        <CardSlot id="music" popupTitle="音乐控制台" onPopup={setPopupId}>
+        <CardSlot id="music">
           {cardNodes.music}
         </CardSlot>
-        <CardSlot id="video" popupTitle="视频控制台" onPopup={setPopupId}>
+        <CardSlot id="video">
           {cardNodes.video}
         </CardSlot>
       </ScreenConsoleGrid>
-
-      {/*
-        控制台弹出窗口：portal 到 body（见 ConsolePopup 文件头）。
-      */}
-      {popupId && cardNodes[popupId] ? (
-        <ConsolePopup title={CARD_TITLES[popupId] ?? popupId} onClose={() => setPopupId(null)}>
-          {cardNodes[popupId]}
-        </ConsolePopup>
-      ) : null}
 
       {passwordOpen ? (
         <ScreenPasswordModal

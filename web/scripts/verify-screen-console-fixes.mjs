@@ -499,7 +499,14 @@ try {
 
   // 端到端：图片整墙替换 + 结束按「恢复仪式前」还原
   const beforeWall = await wallCount();
-  const keepImageIds = ['53', '52'];
+  /*
+   * 目标 id 不能写死：素材会变（2026-11-11 清掉 25 张动漫图后 53/52 已不存在，
+   * 这条断言曾因此「24 → 0」假红）。取当前照片墙上真实存在的两张。
+   */
+  const wallIds = ((await (await fetch(`${API}/image/screen-list`)).json()).data || [])
+    .filter((x) => x.screenEnabled).slice(0, 2).map((x) => String(x.id));
+  if (wallIds.length < 2) throw new Error('照片墙可用图片不足 2 张，无法验证整墙替换');
+  const keepImageIds = wallIds;
   const ceremonies = {
     ...savedCeremony,
     channels: {

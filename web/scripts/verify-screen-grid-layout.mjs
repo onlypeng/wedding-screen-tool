@@ -6,7 +6,7 @@
  *   ① **固定网格**：6 个槽位（环节编排+互动已合并成一张卡）按设计顺序渲染，**没有任何布局调整入口**
  *      （可调网格 GridLayoutGrid / 布局编辑模式已整套下线）；
  *   ② **图片/音乐/视频三卡等高**（列表区固定高度 + 槽位 height:100% 传导）；
- *   ③ **⤢ 弹出钮在右侧让位条**，与卡片本体零重叠（不挡原功能按钮）；
+ *   ③ **卡片没有「弹出独立窗口」按钮**（2026-11-11 移除），卡片吃满槽位宽度；
  *   ④ **预览关闭后收成通栏横条**（不再占一整格，下面的卡上移）。
  *
  * 跑法：node scripts/verify-screen-grid-layout.mjs（需 8899 + 3000 都在跑）
@@ -58,22 +58,22 @@ console.log('\n① 静态规则');
   check('ScreenControlTab：布局编辑入口已移除（无 layout-edit / layout-done / 重置按钮）',
     !/data-testid="layout-edit"/.test(tab) && !/data-testid="layout-done"/.test(tab) && !/data-testid="grid-layout-reset"/.test(tab));
   check('ScreenControlTab：工具条标记 data-mode="fixed"', /data-mode="fixed"/.test(tab));
-  check('ScreenControlTab：6 个槽位都由 CardSlot 承载 + 传 ⤢ 回调（合并卡吃掉了环节/互动两个格子）',
-    (tab.match(/<CardSlot/g) ?? []).length === 6 && /onPopup=\{setPopupId\}/.test(tab));
+  check('ScreenControlTab：6 个槽位都由 CardSlot 承载（合并卡吃掉环节/互动两个格子），不再传弹出回调',
+    (tab.match(/<CardSlot/g) ?? []).length === 6 && !/onPopup/.test(tab) && !/ConsolePopup/.test(tab));
   check('ScreenControlTab：预览开关回报接进槽位（selfStart 由 previewOpen 决定；通栏档已删）',
     /selfStart=\{!previewOpen\}/.test(tab) && !/span=\{previewOpen/.test(tab));
   check('GridLayoutGrid.tsx 已删除（可调网格下线）',
     !existsSync(path.join(ROOT, 'src/components/admin/screen/GridLayoutGrid.tsx')));
 
   const slot = read('src/components/admin/screen/CardSlot.tsx');
-  check('CardSlot：右侧 24px 让位条（pr-6）+ ⤢ 在让位条内（right-0.5）',
-    /pr-6/.test(slot) && /right-0\.5 top-1/.test(slot));
+  check('CardSlot：没有 ⤢ 按钮、也没有为它留的 24px 让位条',
+    !/pr-6/.test(slot) && !/data-grid-popup/.test(slot));
   check('CardSlot：只剩 self-start 档（通栏档 2026-11-03 删除）',
     /self-start/.test(slot) && !/col-span-3/.test(slot));
 
   const preview = read('src/components/admin/screen/PreviewCard.tsx');
   check('PreviewCard：onOpenChange 回报 + 关闭时 self-start（不被 stretch 拉高）',
-    /onOpenChange\?\.\(next\)/.test(preview) && /open \? '' : 'self-start '/.test(preview));
+    /onOpenChange\?\.\(next\)/.test(preview) && /open \? '' : 'self-start'/.test(preview));
 
   const img = read('src/components/admin/screen/ImageConsoleCard.tsx');
   const mus = read('src/components/admin/screen/MusicConsoleCard.tsx');
@@ -90,8 +90,8 @@ console.log('\n① 静态规则');
   const css = read('src/app/globals.css');
   check('globals.css：槽位内卡片 height:100%（拉平同行矮卡）',
     /\.console-panel-body > \.card\s*\{\s*height:\s*100%/.test(css));
-  check('globals.css：弹窗内卡片吃满 + 列表可拉伸（.console-popup-body）',
-    /\.console-popup-body > \.card/.test(css) && /\.console-popup-body \[data-list-fit\]/.test(css));
+  check('globals.css：弹窗样式已清除（.console-popup-body 不再存在）',
+    !/\.console-popup-body/.test(css));
 }
 
 // ---------------------------------------------------------------- ② CDP 实测
@@ -354,20 +354,25 @@ try {
     !!loopBtns?.video && loopBtns.video.text.length > 0 && loopBtns.video.text.length <= 3 &&
       /循环播放/.test(loopBtns.video.title + loopBtns.video.label),
     JSON.stringify(loopBtns?.video));
-  const popupBtn = await ev(`(() => {
+  const noPopup = await ev(`(() => {
     const slot = document.querySelector('[data-card-slot="image"]');
-    const card = slot.querySelector('.card');
-    const btn = document.querySelector('[data-grid-popup="image"]');
-    if (!card || !btn) return null;
+    const card = slot && slot.querySelector('.card');
+    if (!card) return null;
     const cr = card.getBoundingClientRect();
     const sr = slot.getBoundingClientRect();
-    const br = btn.getBoundingClientRect();
-    return { cardRight: Math.round(cr.right), btnLeft: Math.round(br.left), btnRight: Math.round(br.right), slotRight: Math.round(sr.right), count: document.querySelectorAll('[data-grid-popup]').length };
+    return {
+      slots: document.querySelectorAll('[data-card-slot]').length,
+      buttons: document.querySelectorAll('[data-grid-popup]').length,
+      cardRight: Math.round(cr.right),
+      slotRight: Math.round(sr.right),
+    };
   })()`);
-  check('c：6 个槽位都有 ⤢', popupBtn && popupBtn.count === 6, `n=${popupBtn?.count}`);
-  check('c：⤢ 在右侧让位条内（不与卡片本体重叠、不出槽位）',
-    !!popupBtn && popupBtn.btnLeft >= popupBtn.cardRight - 1 && popupBtn.btnRight <= popupBtn.slotRight + 1,
-    popupBtn ? `card.right=${popupBtn.cardRight} btn=[${popupBtn.btnLeft},${popupBtn.btnRight}] slot.right=${popupBtn.slotRight}` : 'no btn');
+  check('c：6 个槽位、且没有任何「弹出独立窗口」按钮',
+    Boolean(noPopup) && noPopup.slots === 6 && noPopup.buttons === 0,
+    `槽位 ${noPopup?.slots} · 弹出钮 ${noPopup?.buttons}`);
+  check('c：卡片吃满槽位宽度（不再给 ⤢ 留 24px 让位条）',
+    Boolean(noPopup) && noPopup.slotRight - noPopup.cardRight <= 1,
+    noPopup ? `slot.right=${noPopup.slotRight} card.right=${noPopup.cardRight}` : 'no card');
 
   // ---- d. 关闭预览 ⇒ 收成通栏横条，下面的卡上移
   const beforeClose = await ev(`(() => {
@@ -426,35 +431,9 @@ try {
     reopened.selfStart !== 'flex-start' && reopened.h > 200 && reopened.iframe === true,
     JSON.stringify(reopened));
 
-  // ---- f. 弹出窗口（既有能力不回退）
-  await ev(`document.querySelector('[data-grid-popup="music"]').click()`);
-  await sleep(1000);
-  const popup = await ev(`(() => {
-    const win = document.querySelector('[data-testid="console-popup"]');
-    const bar = win && win.querySelector('[data-testid="console-popup-bar"]');
-    const card = win && win.querySelector('.card');
-    const ul = win && win.querySelector('ul[data-list-fit]');
-    return win ? {
-      title: win.getAttribute('data-title'),
-      inBody: win.parentElement?.parentElement === document.body,   // win → layer → body
-      barH: bar ? bar.offsetHeight : -1,
-      cardH: card ? card.clientHeight : -1,
-      winInner: win.clientHeight,
-      listH: ul ? ul.clientHeight : -1,
-    } : null;
-  })()`);
-  check('f：弹窗打开、标题正确、portal 到 body',
-    !!popup && popup.title === '音乐控制台' && popup.inBody === true,
-    popup ? `title=${popup.title}` : 'no popup');
-  check('f：弹窗 chrome 精简（标题栏 ≤32px）', !!popup && popup.barH > 0 && popup.barH <= 32, `barH=${popup?.barH}`);
-  check('f：弹窗内卡片吃满窗口 + 列表可拉伸',
-    !!popup && popup.cardH > popup.winInner * 0.8 && popup.listH > 200,
-    popup ? `card=${popup.cardH} win=${popup.winInner} list=${popup.listH}` : '');
-
-  await ev(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-  await sleep(500);
-  check('f：Esc 关闭弹窗', (await ev(`!document.querySelector('[data-testid="console-popup"]')`)) === true);
-  check('f：关窗后主界面 6 个槽位完好', (await ev(`document.querySelectorAll('[data-card-slot]').length`)) === 6);
+  // ---- f. 卡片弹出窗口已下线：DOM 里不该再有相关节点
+  check('f：页面内没有弹出窗口残留（console-popup / data-grid-popup）',
+    (await ev(`!document.querySelector('[data-testid^="console-popup"]') && !document.querySelector('[data-grid-popup]')`)) === true);
 
   // ---- g. 手机（单列）下合并卡不许塌陷 —— 2026-11-06「手机上环节编排不见了」
   /*

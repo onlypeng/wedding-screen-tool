@@ -4892,14 +4892,3 @@ body:has(.screen-root) {
    早先那条「3 列及以下把互动卡 order:99 挪末尾 + 跨满整行」的规则随合并一起删除：
    互动已在合并卡里，不再单独占格。 */
 
-/* 控制台弹出窗口（ConsolePopup）：窗口高度由样式给定，卡片吃满窗口，
-   列表区（带 data-list-fit）改回 flex 撑开——弹窗里空间大，列表该跟着长高。
-   固定布局的网格里则相反：列表 h-[360px] 固定，保证图片/音乐/视频三卡等高。 */
-.console-popup-body > .card {
-  height: 100%;
-}
-.console-popup-body [data-list-fit] {
-  height: auto;
-  flex: 1 1 0%;
-  min-height: 0;
-}
