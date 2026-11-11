@@ -1,0 +1,85 @@
+
+
+/* ==================== 福气值 ==================== */
+
+/* 大数字与卡片骨架用共享的 .wb-hero（见 styles/components.wxss） */
+
+/* ==================== 飘落区 ==================== */
+
+.field {
+    position: relative;
+    height: 620rpx;
+    margin-bottom: var(--wb-space-6);
+    border-radius: var(--wb-radius-lg);
+    background: var(--wb-gradient-champagne);
+    box-shadow: var(--wb-shadow-md);
+    /* 袋子从顶上飘到底下，出界的那一截必须裁掉，否则会盖到下面的榜单 */
+    overflow: hidden;
+}
+
+.field-hint {
+    position: absolute;
+    top: var(--wb-space-6);
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-white);
+    text-shadow: var(--wb-text-shadow-sm);
+}
+
+/*
+ * 一个福袋 = 两层：
+ *   外层 .bag 只管上下飘（translateY），内层 .bag-body 只管左右摇（translateX）。
+ * 拆两层是为了让「飘」和「摇」各用各的周期，看起来才不像一条直线掉下来。
+ */
+.bag {
+    position: absolute;
+    top: -110rpx;
+    width: 88rpx;
+    height: 88rpx;
+    animation-name: wb-fall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+.bag-body {
+    width: 100%;
+    height: 100%;
+    animation-name: wb-sway;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-direction: alternate;
+    /* 点中后淡出：transform 被摇摆动画占着，这里只能动 opacity */
+    transition: opacity var(--wb-duration-base) var(--wb-ease-standard);
+}
+
+.bag-img {
+    width: 100%;
+    height: 100%;
+}
+
+/* 点中了就让这个袋子先消失一会儿 —— 这是「点中了」唯一的视觉交代 */
+.bag--hit .bag-body {
+    opacity: 0;
+}
+
+@keyframes wb-fall {
+    from {
+        transform: translate3d(0, 0, 0);
+    }
+
+    to {
+        transform: translate3d(0, 800rpx, 0);
+    }
+}
+
+@keyframes wb-sway {
+    from {
+        transform: translateX(-36rpx);
+    }
+
+    to {
+        transform: translateX(36rpx);
+    }
+}

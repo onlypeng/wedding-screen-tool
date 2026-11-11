@@ -30,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** 本次要体检的样式（星星 / 飘雪不在「优化」范围内，只留作对照也一并量） */
 const KINDS = ['confetti', 'aurora', 'hearts', 'petals', 'bokeh', 'fireflies', 'bubbles'];
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) { console.log('SKIP  拿不到管理员 token'); process.exit(2); }
 const auth = { Authorization: `Bearer ${token}` };

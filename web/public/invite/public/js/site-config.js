@@ -123,6 +123,47 @@
     }
   }
 
+  /**
+   * 从一串文本里抠出可拨打的电话号码；不像号码返回 null。
+   *
+   * <p>为什么要「像不像」这一判：联系方式字段是自由文本，存「新郎&新娘」
+   * 这种名称完全合理 —— 那种情况下渲染成 tel: 链接，宾客点下去只会调起
+   * 一个拨错号的界面。规则：文本里第一段 7~15 位数字（允许空格/横杠/加号/
+   * 括号混排）才算；「138-1234-5678」「张经理 13812345678」都能正确抠出，
+   * 「新郎&新娘」「138 找小王 139 找小李」抠不出（两段号码不猜）。
+   */
+  function phoneOf(text) {
+    if (!text) return null;
+    var m = String(text).match(/\d[\d\s\-+()]{5,}\d/);
+    if (!m) return null;
+    var digits = m[0].replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 15 ? digits : null;
+  }
+  // 模板引擎的结尾板块（invite-tpl.js）也要用同一套判定，挂到 window 上
+  window.__WED_PHONE_OF__ = phoneOf;
+
+  /**
+   * 联系方式写入 + 一键拨号：像电话号码就把节点内容换成 tel: 链接
+   * （保留原包裹元素与样式类，只往里装一个 <a>）。
+   */
+  function applyContact(value) {
+    if (value === undefined || value === null || value === '') return;
+    var phone = phoneOf(value);
+    var nodes = document.querySelectorAll('[data-site="contact"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      node.textContent = '';
+      if (!phone) {
+        node.textContent = value;   // 名称类：原样显示，不给链接
+        continue;
+      }
+      var a = document.createElement('a');
+      a.href = 'tel:' + phone;
+      a.textContent = value;
+      node.appendChild(a);
+    }
+  }
+
   /** 阳历婚期 → 农历文本。日期非法或超出支持范围时返回空串 */
   function lunarOf(weddingDate) {
     if (!weddingDate || !window.__LUNAR__) return '';
@@ -158,7 +199,7 @@
       applyText('date-text', data.brand.dateShort);
       applyText('venue', data.brand.place);
       applyText('venue-detail', data.brand.address);
-      applyText('contact', data.brand.contact);
+      applyContact(data.brand.contact);   // 像号码才升级成 tel: 一键拨号
       // 农历：设置了阳历婚期就自动换算（worktree 无手动 dateDetail 字段）
       var lunar = lunarOf(data.brand.weddingDate);
       applyText('date-lunar', lunar);
@@ -172,7 +213,24 @@
     }
     if (data.invite && data.invite.copy) applyCopy(data.invite.copy);
     // 照片、音乐、模板交给运行时落地
-    if (window.__INVITE_RUNTIME__) window.__INVITE_RUNTIME__.apply(data);
+    if (window.__INVITE_RUNTIME__) {
+      window.__INVITE_RUNTIME__.apply(data);
+    } else {
+      /*
+        运行时还没加载完 —— 这一步不是「理论上的时序问题」，是会真实发生的：
+
+        本文件由 document.write 注入，紧接着注入的还有百度地图的主脚本
+        （见 invite-common.js 的 injectHead）。地图脚本是跨域的，网络慢时它
+        会一直卡在 document.write 上，后面的解析（含 invite-runtime.js）就
+        停在那里；而本文件的 fetch 是异步的，常常先一步回来。
+
+        此时若只是丢掉结果，邀请函就**永远停在空白页**：onConfigReady 的回调
+        排着队，却再也没人来触发它。而且没有任何报错 —— 页面只是空的。
+
+        所以先把结果挂到 window 上，由 invite-runtime.js 加载后自己取走。
+      */
+      window.__WED_PENDING_CONFIG__ = data;
+    }
   }
 
   fetch(apiBase + '/config/public', { credentials: 'same-origin' })

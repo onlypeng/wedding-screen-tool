@@ -63,8 +63,18 @@ public class PublicConfigDto {
     @Data
     @Accessors(chain = true)
     public static class MapConfig {
-        /** 百度地图浏览器端 AK */
+        /**
+         * 地图服务商：{@code baidu} / {@code amap}（高德）。
+         *
+         * <p><b>它同时决定了存的是哪套坐标</b>：选百度时经度纬度是 BD-09，
+         * 选高德时是 GCJ-02 —— 两套差几百米，不记下来源就换不准。
+         * 导航端（微信 openLocation、高德 URI）要 GCJ-02，由前端按这个字段换算。
+         */
+        private String provider = "baidu";
+        /** 百度地图浏览器端 AK（provider=baidu 时用） */
         private String ak;
+        /** 高德 Web 端 Key（provider=amap 时用） */
+        private String amapKey;
         private double longitude;
         private double latitude;
         private int zoom;
@@ -84,6 +94,24 @@ public class PublicConfigDto {
     @Accessors(chain = true)
     public static class Features {
         private boolean sendBullet;
+        /**
+         * 是否开放「全场摇一摇」（关闭时小程序隐藏入口，服务端亦不再开轮 / 不计数）。
+         *
+         * <p>与 {@code sendBullet} 分开：摇一摇会在大屏中央弹出实时榜单，
+         * 致辞等环节必须能单独关掉它，同时不影响弹幕。
+         */
+        private boolean shakeGame = true;
+        /**
+         * 是否开放「默契问答」（关闭时小程序隐藏入口，服务端亦不开题 / 不收答案）。
+         *
+         * <p>三款互动游戏各自独立开关：本场婚礼可能只想玩其中一两个，
+         * 关掉的必须彻底从入口消失（不是置灰）。
+         */
+        private boolean quizGame = true;
+        /** 是否开放「接福气」（关闭时小程序隐藏入口，服务端亦不开轮 / 不计分） */
+        private boolean catchGame = true;
+        /** 是否开放「心动投票」（关闭时小程序隐藏入口，服务端亦不发起 / 不收票） */
+        private boolean voteGame = true;
     }
 
     /** 邀请函可配置项 */
@@ -95,6 +123,21 @@ public class PublicConfigDto {
 
         /** 邀请函上展示的照片，顺序即页面上的顺序 */
         private List<Photo> photos = new ArrayList<>();
+
+        /**
+         * **每个模板各自的一组照片**（2026-11-05）：`{ 布局id: [照片...] }`。
+         *
+         * <p>为什么需要：`photos` 只有一份，而 9 套模板的槽位数、槽位比例各不相同
+         * （film 12 个槽、chinese 11 个、forest 8 个…）。早先切换模板时，
+         * 管理台会拿同一份 `photos` 按顺序循环铺满新槽位 —— 于是「2 号照片」在
+         * film 里是拼贴小图、在 cream 里变成了相册第二排，换个模板照片就全错位。
+         *
+         * <p>约定：**渲染仍然只读 `photos`**（宾客端零改动）。这份表是管理台用来
+         * 「切模板时把上一套的照片收起来、把这一套的放出来」的存档，
+         * 编辑某套模板时 `photos` 始终等于该模板那一组。
+         * 键是布局 id（cream / film / …），值是 `<Photo>` 数组，顺序即槽位顺序。
+         */
+        private Map<String, List<Photo>> photoSets = new HashMap<>();
 
         /** 背景音乐地址，通常是 /media/raw/{id}，也支持外链 */
         private String musicUrl;
@@ -109,14 +152,43 @@ public class PublicConfigDto {
         /** 模板文案覆盖表 {文案键: 文本} */
         private Map<String, String> copy = new HashMap<>();
 
-        /** 宾客回执（RSVP）开关 */
+        /** 宾客回执（RSVP）开关 —— 宾客端三端点由 InviteGuestController 按此值服务端强制 */
         private boolean rsvpEnabled = true;
 
-        /** 祝福留言开关 */
-        private boolean commentsEnabled = true;
+        /**
+         * 访问口令哈希（私密锁，P0-3 之后新增）。
+         *
+         * <p><b>这里只有哈希、没有明文</b>：管理台存入口令时服务端先哈希再落库
+         * （见 {@code AccessCodeCrypto}），公开配置拿到的是 {@code SHA-256(pepper+code)}。
+         * 宾客页据此判断「有没有锁」；校验走 {@code POST /invite/unlock}（服务端比较）。
+         *
+         * <p>空串 = 没有锁。诚实边界：门防顺手转发，不防 devtools ——
+         * 邀请函内容本身就在这份公开配置里（见 {@code AccessCodeCrypto} 类注释）。
+         */
+        private String accessCodeHash = "";
 
-        /** 照片槽位焦点表 {槽位号: {x, y, s}} */
-        private Map<String, Focal> photoFocal = new HashMap<>();
+        /**
+         * 祝福留言开关 —— **默认 false：留言板（comments）后端从未实现**（docs/05 N6），
+         * `/invite/comment`、`/invite/comments` 不在白名单，提交只会 401。
+         * 默认 true 等于向模板承诺一个不存在的功能：哪天哪个模板加了 comments 板块，
+         * 渲染出来的就是一个必坏的表单。等留言板真落地时再翻回 true（连同端点与白名单）。
+         */
+        private boolean commentsEnabled = false;
+
+        /**
+         * 照片槽位焦点表：**按模板分桶** —— {@code {模板 layout: {槽位号: {x, y, s}}}}。
+         *
+         * <p><b>为什么外头多一层模板</b>：同一个槽位号在不同模板里的相框压根不是一个形状
+         * —— classic 的第 3 槽是竖幅、garden 的第 3 槽可能是横条。共用一份焦点的话，
+         * 在 A 模板里刚调好的显示范围，切到 B 模板就被同一组数字套上去，位置必歪。
+         * 于是每个模板各存一份，切模板时不互相干扰。
+         *
+         * <p><b>历史数据兼容</b>：早期是扁平的 {@code {槽位号: {x,y,s}}}，直接按新类型
+         * 反序列化会整份失败（连带把同一份配置里的其余保存值一起打回 yaml 默认），
+         * 由 {@code JsonUtils.normalizePhotoFocal} 在下发前折叠到当前模板名下 ——
+         * 前端与管理台只认分桶后的形状。
+         */
+        private Map<String, Map<String, Focal>> photoFocal = new HashMap<>();
     }
 
     /** 一张照片。id 指向 image 表，url 可直接引用 */
@@ -221,6 +293,7 @@ public class PublicConfigDto {
         private boolean passwordRequired;
         /** 公告位置：top / bottom / center */
         private String announcePosition = "bottom";
+
 
         /** 播放列表里的一首曲目。id 指向 media 表，url 可直接给 &lt;audio&gt; 用 */
         @Data
@@ -446,6 +519,9 @@ public class PublicConfigDto {
         /** 弹幕页设计 */
         private MiniBul bullet = new MiniBul();
 
+        /** 摇一摇设计 */
+        private MiniShake shake = new MiniShake();
+
         @Data
         @Accessors(chain = true)
         public static class MiniAct {
@@ -459,8 +535,12 @@ public class PublicConfigDto {
             private String winText = "恭喜你，已中奖！";
             /** 未中奖文案 */
             private String loseText = "未中奖，谢谢参与~";
+            /** 中奖弹窗里「好的」按钮文案 */
+            private String okText = "好的";
+            /** 未参与时的兜底文案（活动已开奖但本人没参与） */
+            private String missedText = "哎呀，手速慢了~";
             /** 主题色（标题/倒计时/爱心/按钮） */
-            private String accent = "#f2786d";
+            private String accent = "#E08A76";
             /** 背景图，空串用小程序内置背景 */
             private String bgImage = "";
             /** 是否显示奖品列表 */
@@ -479,9 +559,23 @@ public class PublicConfigDto {
             /** 弹幕开关关闭时的横幅文案 */
             private String offText = "弹幕已关闭，请稍后再来~";
             /** 主题色 */
-            private String accent = "#f2786d";
+            private String accent = "#E08A76";
             /** 是否显示顶部照片轮播 */
             private boolean showSwiper = true;
+        }
+
+        /** 摇一摇设计（默认值需与 SiteConfigProp.Mini.Shake 逐字段一致） */
+        @Data
+        @Accessors(chain = true)
+        public static class MiniShake {
+            /** 页面标题 */
+            private String title = "摇一摇";
+            /** 页面副标题 / 玩法说明 */
+            private String tipText = "用力摇动手机，冲上大屏榜单！";
+            /** 主题色 */
+            private String accent = "#E08A76";
+            /** 单轮时长（秒） */
+            private int durationSec = 30;
         }
     }
 }

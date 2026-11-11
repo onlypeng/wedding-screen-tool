@@ -1,39 +1,65 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useInviteConfig } from './InviteConfigContext';
+import { buildAmapStaticUrl, buildNavUrl, hasPoint, normalizeProvider } from '@/lib/geo';
 
 /**
- * 婚礼地点地图（BMap 纯查看模式；AK 缺失或坐标未设置时降级为说明文案）。
+ * 婚礼地点地图（纯查看；缺 key 或没配坐标时降级为说明文案）。
  *
- * 依赖解析期同步注入的百度地图主脚本（window.BMap）；地图脚本是否加载成功
- * 取决于 /config/public.js 里的 map.ak，与站点配置一致（PRD P4-06）。
+ * <p>两家服务商两条路：
+ * <ul>
+ *   <li><b>百度</b> —— 沿用解析期同步注入的 {@code window.BMap}（见 PublicConfigScripts）；</li>
+ *   <li><b>高德</b> —— 用<b>静态图</b>而不是 JS SDK：宾客端本来就禁掉了拖拽缩放，
+ *       静态图正好；还省掉高德 v2 的「安全密钥」配置（配错就白屏）。</li>
+ * </ul>
+ *
+ * <p>下面那颗「打开导航」走各家官方 URI：手机上会唤起已装的地图 App，
+ * 没装则自动降级到网页版 —— 自拼 scheme 在没装时会直接失败，所以不拼。
  */
 export default function InviteMap() {
   const config = useInviteConfig();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [notice, setNotice] = useState('');
+
+  const map = config.map;
+  const provider = normalizeProvider(map?.provider);
+  const longitude = Number(map?.longitude) || 0;
+  const latitude = Number(map?.latitude) || 0;
+  const zoom = Number(map?.zoom) || 15;
+  const address = config.brand?.address || '';
+  const ready = hasPoint(longitude, latitude);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const map = config.map;
-    const longitude = Number(map?.longitude) || 0;
-    const latitude = Number(map?.latitude) || 0;
-    const zoom = Number(map?.zoom) || 15;
+    if (!ready) {
+      setNotice('地图位置还没设置（在管理台「邀请函 → 地图」里点一下地图即可）');
+      return;
+    }
+    setNotice('');
+
+    if (provider === 'amap') {
+      if (!map?.amapKey) {
+        setNotice('高德 Key 还没填（管理台「邀请函 → 地图」）');
+        return;
+      }
+      const img = document.createElement('img');
+      img.alt = map.placeName || '婚礼地点';
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+      img.onerror = () => setNotice('高德地图没能加载（检查 Key 与服务类型）');
+      img.src = buildAmapStaticUrl(map.amapKey, longitude, latitude, zoom);
+      host.innerHTML = '';
+      host.appendChild(img);
+      return;
+    }
 
     const BMap = typeof window === 'undefined' ? undefined : window.BMap;
     if (!BMap) {
-      host.innerHTML =
-        '<p class="map-failed">地图没能加载出来<br><span>检查后台配置的百度地图 AK</span></p>';
+      setNotice('地图没能加载出来（检查后台配置的百度地图 AK）');
       return;
     }
-    if (!longitude || !latitude) {
-      host.innerHTML =
-        '<p class="map-failed">地图位置还没设置<br><span>在管理台「邀请函 → 婚礼地点」里点一下地图即可</span></p>';
-      return;
-    }
-
     host.innerHTML = '';
     const bmap = new BMap.Map(host);
     const point = new BMap.Point(longitude, latitude);
@@ -46,20 +72,44 @@ export default function InviteMap() {
     const label = new BMap.Label(map.placeName || '婚礼地点', { offset: new BMap.Size(12, -14) });
     label.setStyle({ padding: '4px 10px', fontSize: '12px', borderColor: '#b08d4f', color: '#2c2a26' });
     marker.setLabel(label);
-  }, [config.map]);
+  }, [map, provider, longitude, latitude, zoom, ready]);
 
   return (
-    <div
-      id="inviteMap"
-      ref={hostRef}
-      style={{
-        width: '100%',
-        height: '150px',
-        marginTop: '16px',
-        borderRadius: '10px',
-        overflow: 'hidden',
-        background: '#eef1f5',
-      }}
-    />
+    <div style={{ marginTop: '16px' }}>
+      <div
+        id="inviteMap"
+        ref={hostRef}
+        style={{
+          width: '100%',
+          height: '150px',
+          borderRadius: '10px',
+          overflow: 'hidden',
+          background: '#eef1f5',
+        }}
+      />
+      {notice ? (
+        <p style={{ marginTop: '8px', fontSize: '12px', color: '#8b857e', textAlign: 'center' }}>
+          {notice}
+        </p>
+      ) : null}
+      {ready && (
+        <a
+          href={buildNavUrl(provider, longitude, latitude, map.placeName, address)}
+          target="_blank"
+          rel="noreferrer"
+          data-testid="invite-nav-link"
+          style={{
+            display: 'block',
+            marginTop: '10px',
+            textAlign: 'center',
+            fontSize: '13px',
+            color: '#b08d4f',
+            textDecoration: 'underline',
+          }}
+        >
+          打开导航
+        </a>
+      )}
+    </div>
   );
 }

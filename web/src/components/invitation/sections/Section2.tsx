@@ -1,6 +1,7 @@
 'use client';
 
 import { Anim, AnimScope } from '../Anim';
+import GuestSalute from '../GuestSalute';
 import { useInviteConfig, useSlotPhoto } from '../InviteConfigContext';
 
 interface SectionProps {
@@ -31,6 +32,9 @@ export default function Section2({ active }: SectionProps) {
         </div>
 
         <div className="ele-wrap">
+          {/* 一客一链接：?to=称呼 时显示「谨呈」（无参数整个不渲染） */}
+          <GuestSalute />
+
           <Anim
             name="bounceInDown"
             dur="1s"

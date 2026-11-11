@@ -28,7 +28,7 @@ const check = (name, ok, extra = '') => {
   ok ? (pass += 1) : (fail += 1);
 };
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) {
   console.log('SKIP  拿不到管理员 token（后端 8899 在跑吗？）');
@@ -86,7 +86,21 @@ try {
     if (r.exceptionDetails) return { __err: r.exceptionDetails.exception?.description };
     return r.result.value;
   };
-  const reload = async () => { await send('Page.navigate', { url: `${WEB}/admin` }, sessionId); await sleep(2500); };
+  // 轮询等管理台壳 / 大屏页：固定 sleep 会在「壳还没挂上」时点按钮、点空，
+  // 之后所有判据假失败（实测复现过：verify-admin-sidebar 同一份代码两连跑，
+  // 第二跑 section ① 全 undefined——dev 现编译 + 无 token 先跳 /invitation 都会拖慢）
+  const waitFor = async (expr, label, rounds = 60) => {
+    for (let i = 0; i < rounds; i += 1) {
+      if (await ev(expr)) return true;
+      await sleep(500);
+    }
+    console.log(`  ✗ ${label}：等不到（${rounds / 2}s）`);
+    return false;
+  };
+  const reload = async () => {
+    await send('Page.navigate', { url: `${WEB}/admin` }, sessionId);
+    await waitFor(`Boolean(document.querySelector('[data-testid="admin-sidebar"]'))`, 'reload 后管理台壳');
+  };
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false }, sessionId);
   await send('Page.navigate', { url: `${WEB}/admin` }, sessionId);
@@ -94,7 +108,7 @@ try {
   await ev(`(() => { localStorage.setItem('wedding_admin_token', ${JSON.stringify(token)}); return 1; })()`);
   await reload();
   await ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '大屏控制'); if (b) b.click(); return 1; })()`);
-  await sleep(3000);
+  await waitFor(`Boolean(document.querySelector('[data-testid="screen-control-tab"]'))`, '大屏控制页');
 
   // ---------------------------------------------------------------- ① 工具下放
   console.log('\n============ ① 运维工具下放进现场快捷卡 ============');
@@ -119,6 +133,20 @@ try {
 
   // ---------------------------------------------------------------- ② 弹层定位
   console.log('\n============ ② 弹层定位（不被 transform 带偏） ============');
+  // 点「开着的弹层内部」的按钮，绝不能全局 find：
+  // 主内容区也有同文案按钮——公告区的「关闭」就在 QuickDeckCard 里，而 portal 弹层
+  // 挂在 body 尾部，全局 find 按文档序先命中它 ⇒ 触发一次空文本公告推送，
+  // busy='announce' 被占住约 2s，③ 的推送按钮落在 disabled 窗口里被点空
+  // （实测复现：时间线显示 POST announce {"text":""} 后按钮立刻 DIS）。
+  // 真实用户有遮罩挡着点不到外面，这是脚本自己的坑。
+  const clickDialogBtn = (names) => ev(`(() => {
+    const dlg = [...document.querySelectorAll('[role="dialog"]')].pop();
+    if (!dlg) return 'no-dialog';
+    const b = [...dlg.querySelectorAll('button')].find((x) => ${JSON.stringify(names)}.includes(x.textContent.trim()));
+    if (!b) return 'no-button';
+    b.click();
+    return 'clicked';
+  })()`);
   await ev(`(() => { const b = document.querySelector('[data-testid="cache-clear-btn"]'); if (b) b.click(); return 1; })()`);
   await sleep(500);
   const dlg = await ev(`(() => {
@@ -136,7 +164,7 @@ try {
   })()`);
   const centered = dlg.found && Math.abs(dlg.cx - dlg.vw / 2) < 40 && Math.abs(dlg.cy - dlg.vh / 2) < 60;
   check('清理缓存二次确认弹层居中', centered, `中心 ${dlg.cx},${dlg.cy} / 视口 ${dlg.vw},${dlg.vh}`);
-  await ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '取消'); if (b) b.click(); return 1; })()`);
+  await clickDialogBtn(['取消']);
   await sleep(400);
   await ev(`(() => { const b = document.querySelector('[data-testid="tools-password"]'); if (b) b.click(); return 1; })()`);
   await sleep(600);
@@ -147,7 +175,7 @@ try {
     return { found: true, text: d.innerText.slice(0, 20), left: Math.round(r.left), top: Math.round(r.top) };
   })()`);
   check('密码弹层已打开且在视口内', pwd.found && pwd.left >= 0 && pwd.top >= 0, `「${pwd.text}」 @ ${pwd.left},${pwd.top}`);
-  await ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '取消' || x.textContent.trim() === '关闭'); if (b) b.click(); return 1; })()`);
+  await clickDialogBtn(['取消', '关闭']);
   await sleep(400);
 
   // ---------------------------------------------------------------- ③ 公告自动关闭
@@ -183,9 +211,24 @@ try {
   await sleep(1200);
   const pushed = await readStatus();
   check('推送后大屏公告有值', Boolean(pushed.announce), `「${pushed.announce}」`);
-  await sleep(3200);
-  const after = await readStatus();
-  check('约 3s 后公告自动关闭', !after.announce, `现在「${after.announce}」`);
+  /*
+   * 轮询等公告清空（最多 8 秒），不要用固定 sleep(3200)：
+   * 自动关闭是「前端 3s 定时器 → 调 closeAnnounce → 服务端清值」两跳，
+   * 固定等 3.2 秒只留了 200ms 余量——dev 环境 + 无头浏览器负载一高就偶发假红
+   * （2026-10-26 实测：功能正常、定时器确实触发，只是脚本读早了）。
+   */
+  let cleared = false;
+  let lastAnnounce = pushed.announce;
+  for (let i = 0; i < 16; i += 1) {
+    await sleep(500);
+    const s = await readStatus();
+    lastAnnounce = s.announce;
+    if (!s.announce) {
+      cleared = true;
+      break;
+    }
+  }
+  check('约 3s 后公告自动关闭', cleared, cleared ? '' : `8s 后仍有「${lastAnnounce}」`);
 
   // ---------------------------------------------------------------- ④ 状态带
   console.log('\n============ ④ 状态带压缩 ============');

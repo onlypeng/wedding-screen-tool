@@ -26,7 +26,8 @@ import { useEffect, useRef } from 'react';
  *       比每颗星现算 radialGradient / shadowBlur 便宜得多；</li>
  *   <li><b>银河洗色</b>：3 团极淡的大面积辉光缓慢漂移（同样加色混合），把纯黑打散成夜空；</li>
  *   <li><b>极慢的纵向漂移</b>：远处 0.05、近处 0.22 px/帧 —— 是「星空在缓缓流动」，不是下雪；</li>
- *   <li><b>流星</b>保留（间隔拉到 6~14s，更细更亮），婚礼现场那一下最有气氛。</li>
+ *   <li><b>流星</b>：2026-11-07 调过两轮 —— 现在是「5~12s 一颗、同屏最多 4 颗，只朝左上→右下，
+ *       多条出现时时间与横向位置都会错开」（细节见 {@link METEOR_GAP} 那段注释）。</li>
  * </ol>
  *
  * <p>暂停语义保持不变：`paused` 时**先画一帧**再停 rAF（停在那一帧，而不是清空画布）。
@@ -53,9 +54,42 @@ const TWINKLE_FREQ = [0.35, 1.5] as const;
 /** 横向漂移（与下落合成一个很小的倾角，避免垂直下落过于死板） */
 const DRIFT_ANGLE_RAD = (10 * Math.PI) / 180;
 
-/** 流星：间隔（秒）/ 划完耗时（秒） */
-const METEOR_GAP = [6, 14] as const;
-const METEOR_LIFE = 1.15;
+/**
+ * 流星（2026-11-07 第二次调，用户「不要出现的太勤、不要从右往左飞、多条要错开」）。
+ *
+ * <p>上一版为了「多几个」把间隔压到 1.6~5s、同屏 5 颗、还带 22% 反向（从右往左划），
+ * 现场反馈太密、而且反向那几颗看着像「倒放」。现在：
+ * <ul>
+ *   <li><b>频率</b>：间隔 5~12s（约 8.5s 一颗，再加 18% 跟星 ⇒ 约 8 颗/分钟），同屏最多 4 颗；</li>
+ *   <li><b>方向</b>：只有「左上 → 右下」一个走向（25°~62°，vx 恒为正），不再有反向；</li>
+ *   <li><b>错开</b>：不再有「瞬间同时来两颗」。偶尔（18%）会有一颗**跟星**，但它要
+ *       晚 0.35~0.95s 才出现，并且横向离前一颗至少 25% 屏宽；随时有流星在场时，
+ *       新的一颗也会在 8 个候选位置里挑「离现有流星最远」的那个（至少 16% 屏宽）。</li>
+ * </ul>
+ * 长度 / 粗细 / 颜色 / 速度仍逐颗随机，观感不会变成「同一颗重复播放」。
+ *
+ * <p>上限仍卡在 {@link METEOR_MAX}：每颗都要画一条渐变尾迹，太多会让 4K 大屏掉帧。
+ */
+const METEOR_MAX = 4;
+const METEOR_GAP = [5, 12] as const;
+/** 划完耗时区间（秒）：越快越"利落"，慢的显"飘"，混着来才自然 */
+const METEOR_LIFE = [0.9, 1.7] as const;
+/** 「跟星」概率与延迟区间（秒）—— 宁可慢一点出现，也不要两颗糊在同一片天区 */
+const METEOR_FOLLOW_RATE = 0.18;
+const METEOR_FOLLOW_DELAY = [0.35, 0.95] as const;
+/** 同屏两颗流星的最小横向间距（占屏宽）：跟星 25%、随机 16% */
+const METEOR_FOLLOW_GAP_X = 0.25;
+const METEOR_NEAR_GAP_X = 0.16;
+
+/**
+ * 流星色板（比星点更彩一点）。
+ *
+ * <p>星点刻意收在冷白/冰蓝/香槟三系里保持夜空质感；流星是"事件"，彩色一点反而好看：
+ * 白 / 冰蓝 / 樱粉 / 香槟金 / 薄荷 / 淡紫。
+ */
+const METEOR_TINTS: readonly string[] = [
+  '#ffffff', '#cfe3ff', '#ffd7e8', '#fff0cc', '#d6fff2', '#e6dcff',
+];
 
 interface Star {
   layer: number;
@@ -72,15 +106,43 @@ interface Star {
   freq: number;
 }
 
+/**
+ * 调试用的「流星出生记录」。
+ *
+ * <p>只有页面在加载前注入 `window.__STAR_DEBUG__ = true` 时才会记录（生产/现场零成本）：
+ * 流星是 canvas 里随手画的一笔，没有 DOM 可查，验收脚本想断言「频率 / 方向 / 错开」
+ * 就只能靠这份记录。见 `web/scripts/verify-star-meteors.mjs`。
+ */
+interface StarDebugWindow extends Window {
+  __STAR_DEBUG__?: boolean;
+  __STAR_SPAWNS__?: Array<{ t: number; x: number; vx: number; deg: number; life: number }>;
+}
+
 interface Meteor {
   x: number;
   y: number;
   vx: number;
   vy: number;
   age: number;
+  /** 这次划完用多久（秒）—— 每颗不同，才有快有慢 */
+  life: number;
+  /** 尾迹长度 / 线宽 / 头部半径：逐颗随机 */
   len: number;
+  width: number;
+  head: number;
   /** 色值（直接给 canvas 用，不是精灵下标） */
   tint: string;
+}
+
+/** 已生成的辉光精灵（按色值缓存；流星颜色是随机的，不能再用「三个固定色」那一套下标） */
+const glowCache = new Map<string, HTMLCanvasElement>();
+
+function glowSprite(tint: string): HTMLCanvasElement {
+  const hit = glowCache.get(tint);
+  if (hit) return hit;
+  const made = makeGlowSprite(tint);
+  glowCache.set(tint, made);
+  return made;
 }
 
 /** 预渲染「辉光精灵」：中心亮、边缘柔（加色叠合后就是自然的光晕） */
@@ -121,8 +183,9 @@ function drawStar(
   ctx.fill();
 }
 
-/** 画一道流星：从头部往后拉一条渐变尾迹 */
-function drawMeteor(ctx: CanvasRenderingContext2D, m: Meteor, tint: string): void {
+/** 画一道流星：从头部往后拉一条渐变尾迹（粗细、长度、头部大小都吃这颗自己的参数） */
+function drawMeteor(ctx: CanvasRenderingContext2D, m: Meteor): void {
+  const tint = m.tint;
   const hyp = Math.hypot(m.vx, m.vy) || 1;
   const tailX = m.x - (m.vx / hyp) * m.len;
   const tailY = m.y - (m.vy / hyp) * m.len;
@@ -131,22 +194,24 @@ function drawMeteor(ctx: CanvasRenderingContext2D, m: Meteor, tint: string): voi
   grad.addColorStop(0.35, `${tint}80`);
   grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.strokeStyle = grad;
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = m.width;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(m.x, m.y);
   ctx.lineTo(tailX, tailY);
   ctx.stroke();
 
-  // 头部亮点：同屏最多 2 颗，唯一用 shadowBlur 的地方，开销可控
-  ctx.save();
-  ctx.shadowBlur = 16;
-  ctx.shadowColor = tint;
+  /*
+   * 头部亮点：**用预渲染辉光精灵，不再上 shadowBlur**。
+   * 同屏最多 5 颗，shadowBlur 会让每帧多 5 次大范围模糊（4K 下很贵）；
+   * 精灵是 64px 位图，`drawImage` 成本几乎为零，加色叠合后的观感一样。
+   */
+  const glow = m.head * 7;
+  ctx.drawImage(glowSprite(tint), m.x - glow, m.y - glow, glow * 2, glow * 2);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(m.x, m.y, 1.8, 0, Math.PI * 2);
+  ctx.arc(m.x, m.y, m.head, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
 }
 
 export default function StarBackground({ paused = false }: { paused?: boolean }) {
@@ -194,20 +259,85 @@ export default function StarBackground({ paused = false }: { paused?: boolean })
 
     const stars: Star[] = Array.from({ length: STAR_COUNT }, () => createStar(true));
     const meteors: Meteor[] = [];
+    /**
+     * 「跟星」队列：晚一点点再出，避免两颗在同一瞬间糊在一起。
+     * `avoidX` 是前一颗的起点，用来强制横向错开。
+     */
+    const followQueue: Array<{ delay: number; avoidX: number }> = [];
     let meteorCountdown = METEOR_GAP[0] + Math.random() * (METEOR_GAP[1] - METEOR_GAP[0]);
 
-    const spawnMeteor = (): void => {
-      if (meteors.length >= 2) return;
-      const speed = Math.hypot(width, height) / METEOR_LIFE;
+    /**
+     * 起点横向范围：右侧留 27% 余量。
+     *
+     * <p>流星朝右下飞，起得越靠右「能飞的路」越短 —— 从 0.86W 起跑的那颗不到 0.4 秒
+     * 就撞到右边缘，看着像「闪了一下就没了」。压到 0.73W 以后，最靠右的那颗也还有
+     * 约 0.5 秒的行程，尾巴拉得开、观感完整。
+     */
+    const X_MIN = 0.03;
+    const X_SPAN = 0.70;
+
+    /**
+     * 生成一颗流星：只朝「左上 → 右下」，长度 / 粗细 / 速度 / 颜色逐颗随机。
+     *
+     * <p>角度用「与 +x 轴的夹角」表示（0=向右、90°=竖直向下），落 25°~62° ⇒ vx、vy 都为正，
+     * 从顶边飞入、朝右下划过。
+     * 2026-11-07 用户要求「不要有从右侧飘向左侧」⇒ 反向那一支已删除，不再有负向 vx。
+     *
+     * @param avoidX 需要避开的横坐标（跟星：前一颗的起点）；null = 只避开同屏现有的
+     * @returns 这颗的起点 x（供后续跟星避开），因上限被拒时返回 null
+     */
+    const spawnMeteor = (avoidX: number | null = null): number | null => {
+      if (meteors.length >= METEOR_MAX) return null;
+      const life = METEOR_LIFE[0] + Math.random() * (METEOR_LIFE[1] - METEOR_LIFE[0]);
+      const deg = 25 + Math.random() * 37;
+      const rad = (deg * Math.PI) / 180;
+      // 速度按对角线长度算：大屏上同一颗流星要划得够快，小窗上又不至于一闪而过
+      const speed = (Math.hypot(width, height) / life) * (0.75 + Math.random() * 0.35);
+      const len = 120 + Math.random() * 240;
+      /*
+       * 选起点：在 8 个候选里挑「离现有流星最远」的那个，命中最小间距就提前收工。
+       * 目的是「多条流星出现位置稍微错开」—— 纯随机会出现两颗挨着飞、像一串连体光斑。
+       */
+      const need = width * (avoidX != null ? METEOR_FOLLOW_GAP_X : METEOR_NEAR_GAP_X);
+      const others = meteors.map((m) => m.x);
+      if (avoidX != null) others.push(avoidX);
+      let x = 0;
+      let best = -1;
+      for (let i = 0; i < 8; i += 1) {
+        const cand = (X_MIN + Math.random() * X_SPAN) * width;
+        const score = others.length
+          ? Math.min(...others.map((o) => Math.abs(o - cand)))
+          : width;
+        if (score > best) {
+          best = score;
+          x = cand;
+        }
+        if (best >= need) break;
+      }
       meteors.push({
-        x: Math.random() * width * 0.65,
-        y: -24,
-        vx: speed * 0.84,
-        vy: speed * 0.54,
+        x,
+        y: -30 - Math.random() * height * 0.14,
+        vx: Math.cos(rad) * speed,
+        vy: Math.sin(rad) * speed,
         age: 0,
-        len: 150 + Math.random() * 170,
-        tint: TINTS[Math.floor(Math.random() * TINTS.length)],
+        life,
+        len,
+        width: 1.1 + Math.random() * 1.5,
+        head: 1.3 + Math.random() * 1.2,
+        tint: METEOR_TINTS[Math.floor(Math.random() * METEOR_TINTS.length)],
       });
+      // 调试记录（默认不写，见 StarDebugWindow 的说明）
+      const dbg = window as StarDebugWindow;
+      if (dbg.__STAR_DEBUG__) {
+        (dbg.__STAR_SPAWNS__ ??= []).push({
+          t: performance.now(),
+          x,
+          vx: Math.cos(rad) * speed,
+          deg,
+          life,
+        });
+      }
+      return x;
     };
 
     const resize = () => {
@@ -286,9 +416,26 @@ export default function StarBackground({ paused = false }: { paused?: boolean })
       ctx.globalAlpha = 1;
 
       // ---- 流星 ----
+      // ① 跟星队列：到点再出，天然把「两条流星」的时间错开
+      for (let i = followQueue.length - 1; i >= 0; i -= 1) {
+        followQueue[i].delay -= delta / 1000;
+        if (followQueue[i].delay <= 0) {
+          const q = followQueue[i];
+          followQueue.splice(i, 1);
+          spawnMeteor(q.avoidX);
+        }
+      }
+      // ② 常规节拍：到点长出一颗，偶尔再排一颗「跟星」
       meteorCountdown -= delta / 1000;
       if (meteorCountdown <= 0) {
-        spawnMeteor();
+        const x = spawnMeteor();
+        if (x != null && Math.random() < METEOR_FOLLOW_RATE) {
+          followQueue.push({
+            delay: METEOR_FOLLOW_DELAY[0]
+              + Math.random() * (METEOR_FOLLOW_DELAY[1] - METEOR_FOLLOW_DELAY[0]),
+            avoidX: x,
+          });
+        }
         meteorCountdown = METEOR_GAP[0] + Math.random() * (METEOR_GAP[1] - METEOR_GAP[0]);
       }
       for (let i = meteors.length - 1; i >= 0; i -= 1) {
@@ -296,10 +443,11 @@ export default function StarBackground({ paused = false }: { paused?: boolean })
         m.age += delta / 1000;
         m.x += m.vx * (delta / 1000);
         m.y += m.vy * (delta / 1000);
-        const t = m.age / METEOR_LIFE;
+        const t = m.age / m.life;
+        // 淡入很急（12%）、淡出很长：头亮尾虚，才像流星而不是一根亮棍
         ctx.globalAlpha = t < 0.12 ? t / 0.12 : Math.max(0, 1 - (t - 0.12) / 0.88);
-        drawMeteor(ctx, m, m.tint);
-        if (t >= 1 || m.x > width + 200 || m.y > height + 200) meteors.splice(i, 1);
+        drawMeteor(ctx, m);
+        if (t >= 1 || m.x > width + 260 || m.x < -260 || m.y > height + 260) meteors.splice(i, 1);
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';

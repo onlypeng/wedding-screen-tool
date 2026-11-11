@@ -78,4 +78,19 @@ export const WS_CODE = {
    * 任何一块屏刷新/重连后拿到最新快照即可对齐，不会再「瞬时指令丢失、画面回到默认态」。
    */
   SCREEN_SNAPSHOT: 21,
+  /**
+   * 摇一摇实时状态（后端 → 大屏 / 预览窗，data 为 ShakeStateDto JSON）。
+   *
+   * <p>**不进快照**：摇动是**高频事件**（30 秒里几百人各摇几十次），
+   * 每条上报都推快照会把 {@code rev} 刷到天上去、也会压垮大屏。
+   * 服务端把它聚合成「整轮状态」，按 500ms 节流且有变化才推，因此它天然是一份
+   * 可被覆盖的**状态**（重连后拿到最新一帧就够）。
+   */
+  SHAKE: 23,
+  /** 默契问答实时状态（后端 → 大屏，data 为 QuizStateDto JSON） */
+  QUIZ: 24,
+  /** 接福气实时状态（后端 → 大屏，data 为 CatchStateDto JSON） */
+  CATCH: 25,
+  /** 心动投票实时状态（后端 → 大屏，data 为 VoteStateDto JSON） */
+  VOTE: 26,
 } as const;

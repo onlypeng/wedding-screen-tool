@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>内部按<b>是否持久化</b>拆成两族：
  * <ul>
- *     <li>{@link Intent 意图}：现场操作完就该被记住（弹幕开关、公告、中奖名单），
+ *     <li>{@link Intent 意图}：现场操作完就该被记住（弹幕开关、摇一摇开关、公告、中奖名单），
  *         每次变更写库（{@code site_setting} 表 key=runtime，v2 格式）；</li>
  *     <li>{@link Live 实时}：大屏播放进度等瞬态数据，只存内存、绝不写库。</li>
  * </ul>
@@ -46,6 +46,40 @@ public class SiteRuntimeState {
     private static final class Intent {
         /** 观众是否还能发弹幕。初始值来自 site.features.send-bullet */
         final AtomicBoolean bulletEnabled = new AtomicBoolean(true);
+        /**
+         * 现场是否开放「全场摇一摇」。初始值来自 site.features.shake-game。
+         *
+         * <p><b>它只是第二层</b>：站点开关（{@code site.features.shake-game}，管理台可覆盖）
+         * 决定「本场是否提供这个玩法」，关掉之后小程序入口一并消失；这里决定「此刻要不要开」，
+         * 供司仪在致辞、交换戒指这些环节一键暂停 —— 改配置要保存、要重进页面，现场来不及。
+         * 两者是<b>「与」</b>的关系：站点关掉时，这里再怎么按也开不起来。
+         */
+        final AtomicBoolean shakeEnabled = new AtomicBoolean(true);
+        /**
+         * 摇一摇是否由司仪<b>手动开轮</b>（true = 手动，false = 自动循环，<b>默认</b>）。
+         *
+         * <p>自动模式是「任何时刻进来的宾客都能立刻参与」的那一档（一轮结束自动开下一轮），
+         * 适合迎宾 / 候场这种「一直有人来、没人盯着后台」的时段。手动模式则把开局权交给司仪：
+         * 点「开始新一轮」才起倒计时，到点结算后<b>停住</b>等司仪宣布名次，不再自动开下一轮 ——
+         * 游戏环节要有明确的「开始 / 结束」仪式感时用它。
+         *
+         * <p><b>它只管「谁来开局」，不管「能不能摇」</b>：能不能摇仍由
+         * {@code ShakeService.shakeEnabled()}（站点 ∧ 现场）决定，两者正交。
+         * 手动模式下把 {@link #shakeEnabled} 关掉，照样是「收摊、不计数」。
+         *
+         * <p><b>默认 false 是刻意的</b>：改成默认 true 会让所有已部署的现场「突然不再自动开轮」
+         * —— 司仪不知道要按按钮，宾客只会看到榜单一直不动。
+         */
+        final AtomicBoolean shakeManual = new AtomicBoolean(false);
+        /**
+         * 三款互动小游戏的现场开关（与 {@link #shakeEnabled} 同一层：此刻开不开）。
+         *
+         * <p>它们<b>没有「手动 / 自动」那一维</b>：默契问答 / 接福气 / 心动投票
+         * 本来就恒为「司仪开轮」（题目、时长都要现场定），不存在自动循环模式。
+         */
+        final AtomicBoolean quizEnabled = new AtomicBoolean(true);
+        final AtomicBoolean catchEnabled = new AtomicBoolean(true);
+        final AtomicBoolean voteEnabled = new AtomicBoolean(true);
         /** 大屏上正在展示的主持人公告；空串表示没有 */
         final AtomicReference<String> announce = new AtomicReference<>("");
         /** 大屏上正在展示的中奖名单（JSON 字符串 [{userName,prizeName,avatarUrl}]）；空串表示不展示 */
@@ -82,10 +116,14 @@ public class SiteRuntimeState {
         this.siteSettingService = siteSettingService;
     }
 
-    /** 初始值来自配置（site.features.send-bullet，兼容回退 send-bullet-able） */
+    /** 初始值来自配置（site.features.send-bullet / shake-game） */
     @Autowired
     public void initFromConfig(SiteConfigProp siteConfigProp) {
         intent.bulletEnabled.set(siteConfigProp.getFeatures().isSendBullet());
+        intent.shakeEnabled.set(siteConfigProp.getFeatures().isShakeGame());
+        intent.quizEnabled.set(siteConfigProp.getFeatures().isQuizGame());
+        intent.catchEnabled.set(siteConfigProp.getFeatures().isCatchGame());
+        intent.voteEnabled.set(siteConfigProp.getFeatures().isVoteGame());
     }
 
     // ==================================================================
@@ -112,8 +150,10 @@ public class SiteRuntimeState {
                     ? node.get("intent")
                     : node;
             applyIntent(src);
-            log.info("[运行态] 已从数据库恢复：弹幕={}，公告={}字，中奖名单={}",
+            log.info("[运行态] 已从数据库恢复：弹幕={}，摇一摇={}（{}开轮），公告={}字，中奖名单={}",
                     intent.bulletEnabled.get() ? "开放" : "静默",
+                    intent.shakeEnabled.get() ? "开放" : "暂停",
+                    intent.shakeManual.get() ? "手动" : "自动",
                     intent.announce.get().length(),
                     intent.winners.get().isEmpty() ? "无" : "展示中");
         } catch (Exception e) {
@@ -132,6 +172,15 @@ public class SiteRuntimeState {
         // 更早的库没有 cueBaseline：缺字段时清空（它只是「本次仪式」的临时基线，
         // 重启后本就不该拿旧基线当起点）
         intent.cueBaseline.set(src.path("cueBaseline").asText(""));
+        // 摇一摇开关是后加的：旧库没有这个键，缺字段保留 initFromConfig 播种的配置值。
+        // 若这里默认成 false，老库升级后摇一摇会「自己关掉」——那是最难查的一类回归。
+        intent.shakeEnabled.set(src.path("shakeEnabled").asBoolean(intent.shakeEnabled.get()));
+        // 手动模式同样是后加的：旧库没有这个键时保持默认的「自动循环」，别把现场悄悄切成手动
+        intent.shakeManual.set(src.path("shakeManual").asBoolean(intent.shakeManual.get()));
+        // 三款小游戏同样是后加的：缺键时保留配置播种值，别让老库升级后玩法「自己关掉」
+        intent.quizEnabled.set(src.path("quizEnabled").asBoolean(intent.quizEnabled.get()));
+        intent.catchEnabled.set(src.path("catchEnabled").asBoolean(intent.catchEnabled.get()));
+        intent.voteEnabled.set(src.path("voteEnabled").asBoolean(intent.voteEnabled.get()));
     }
 
     // ==================================================================
@@ -155,6 +204,85 @@ public class SiteRuntimeState {
         intent.bulletEnabled.set(initial);
         persist();
         return initial;
+    }
+
+    /**
+     * 现场是否开放「全场摇一摇」。
+     *
+     * <p>这只是<b>运行态那一层</b>；能不能摇要问 {@code ShakeService.shakeEnabled()}，
+     * 它算的是「站点开关 ∧ 这里」。
+     */
+    public boolean isShakeEnabled() {
+        return intent.shakeEnabled.get();
+    }
+
+    /** @return 变更后的状态 */
+    public boolean setShakeEnabled(boolean enabled) {
+        intent.shakeEnabled.set(enabled);
+        persist();
+        return enabled;
+    }
+
+    /**
+     * 摇一摇是否处于<b>手动开轮</b>模式（true = 司仪点「开始新一轮」才开；false = 自动循环）。
+     *
+     * <p>它<b>不参与</b>「能不能摇」的判定 —— 那件事在 {@code ShakeService.shakeEnabled()}
+     * （站点 ∧ 现场）。这里只回答「轮次由谁开始」。
+     */
+    public boolean isShakeManual() {
+        return intent.shakeManual.get();
+    }
+
+    /**
+     * 切换手动 / 自动开轮模式。
+     *
+     * <p><b>切换本身不开局也不收摊</b>：自动→手动时，正在跑的那一轮照常跑到点再结算
+     * （突然掐掉会让摇到一半的宾客很莫名），结算后停住等司仪；手动→自动时，
+     * 若当前是空闲态，{@code ShakeService.tick()} 会在下一个节拍自动开一轮。
+     *
+     * @return 变更后的模式
+     */
+    public boolean setShakeManual(boolean manual) {
+        intent.shakeManual.set(manual);
+        persist();
+        return manual;
+    }
+
+    // ------------------------------------------------------------------
+    //  三款互动小游戏的现场开关（与摇一摇同一层：此刻开不开）
+    // ------------------------------------------------------------------
+
+    public boolean isQuizEnabled() {
+        return intent.quizEnabled.get();
+    }
+
+    /** @return 变更后的状态 */
+    public boolean setQuizEnabled(boolean enabled) {
+        intent.quizEnabled.set(enabled);
+        persist();
+        return enabled;
+    }
+
+    public boolean isCatchEnabled() {
+        return intent.catchEnabled.get();
+    }
+
+    /** @return 变更后的状态 */
+    public boolean setCatchEnabled(boolean enabled) {
+        intent.catchEnabled.set(enabled);
+        persist();
+        return enabled;
+    }
+
+    public boolean isVoteEnabled() {
+        return intent.voteEnabled.get();
+    }
+
+    /** @return 变更后的状态 */
+    public boolean setVoteEnabled(boolean enabled) {
+        intent.voteEnabled.set(enabled);
+        persist();
+        return enabled;
     }
 
     public String getAnnounce() {
@@ -233,8 +361,14 @@ public class SiteRuntimeState {
             intentNode.put("bulletEnabled", intent.bulletEnabled.get());
             intentNode.put("announce", intent.announce.get());
             intentNode.put("winners", intent.winners.get());
-            // v2 格式扩为 6 个意图字段（+ cueActive/cueRestore/cueBaseline）。旧库只有前三个，
-            // applyIntent 缺字段保留当前值 → 向后兼容照常加载。
+            // v2 格式共 11 个意图字段（+ shakeEnabled/shakeManual/quiz|catch|voteEnabled/
+            // cueActive/cueRestore/cueBaseline）。旧库只有前三个，applyIntent 缺字段
+            // 保留当前值 → 向后兼容照常加载。
+            intentNode.put("shakeEnabled", intent.shakeEnabled.get());
+            intentNode.put("shakeManual", intent.shakeManual.get());
+            intentNode.put("quizEnabled", intent.quizEnabled.get());
+            intentNode.put("catchEnabled", intent.catchEnabled.get());
+            intentNode.put("voteEnabled", intent.voteEnabled.get());
             intentNode.put("cueActive", intent.cueActive.get());
             intentNode.put("cueRestore", intent.cueRestore.get());
             intentNode.put("cueBaseline", intent.cueBaseline.get());

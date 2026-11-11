@@ -198,6 +198,27 @@ export function createWsClient(url: string): WsClient {
   };
 }
 
+/**
+ * 把 WS 消息的 `data` 还原成对象（**解信封的第二层**）。
+ *
+ * <p>WS 只解析信封那一层（`{code,msg,data}`）；`data` 是 JSON 字符串还是对象取决于发送方，
+ * 本工程的广播**一律用字符串**，所以每条订阅都要再解一层。忘记解的后果是**静默的类型错误** ——
+ * `as T` 硬转不报错，字段却全是 `undefined`，症状离现场很远（历史上表现为「开关点了没反应」）。
+ * 因此这里统一收敛成一个入口，订阅处只写 `asData<T>(message.data)`。
+ *
+ * <p>解析失败返回 `null`（调用方据此沿用上一份状态，绝不让它把大屏打白）。
+ */
+export function asData<T>(raw: unknown): T | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'string') return raw as T;
+  try {
+    const parsed = JSON.parse(raw) as T;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 // ----------------------------------------------------------------------
 //  大屏客户端（向后兼容的具名导出）
 // ----------------------------------------------------------------------

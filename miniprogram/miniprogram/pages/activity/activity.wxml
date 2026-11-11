@@ -1,97 +1,99 @@
-<image src="../../img/wedding.jpg" mode="" class="bg" />
-<!-- 顶部 -->
-<view class="wrapper">
-    <view wx:if="{{true}}">
-        <view class="countdown-title" animation="{{animationData}}" style="font-size: {{fontSize}}rpx;" bindtap="toManage"> 开奖倒计时 </view>
+<!--
+  活动页（抽奖）
+  强调色由服务端下发：根节点注入 --wb-accent，页面所有强调位都读这个变量，
+  所以运营在管理台改一次强调色，这里不用发版就跟着变。
+-->
+<view class="stage" style="--wb-accent: {{accent}};">
+
+    <!--
+        L0 背景层：照片 + 渐隐罩（保证白色文字压在任何照片上都读得清）。
+
+        这里是**唯一允许 aspectFill 的地方**：它的本意就是铺满整屏、溢出部分由边缘吃掉，
+        是「氛围」不是「内容」—— 上面还有 .stage-mask 渐隐罩，不存在「把人脸裁没了」。
+        其余所有 `<image>` 一律 aspectFit（见 tools/verify-images.js 第 ② 节）。
+    -->
+    <image class="stage-bg" src="{{bg || '../../img/wedding.jpg'}}" mode="aspectFill" />
+    <view class="stage-mask"></view>
+
+    <!-- L1 品牌抬头 -->
+    <view class="stage-brand" wx:if="{{title}}">{{title}}</view>
+
+    <!-- L2 活动标题（管理入口已移出小程序，这里不再挂连点手势） -->
+    <view class="hero-title" animation="{{animationData}}" style="font-size: {{fontSize}}rpx; color: {{accent}};">
+        {{act.title}}</view>
+
+    <!-- L3 开奖倒计时 -->
+    <view class="countdown">
+        <view class="countdown-label">距开奖还有</view>
         <view class="countdown-box">
-            <t-count-down wx:if="{{time > 0}}" format="DD:HH:mm:ss" t-class-count="external-count" t-class-split="external-split" content="default" time="{{ time }}" splitWithUnit millisecond size="large" bind:finish="finishActivity" />
-            <t-count-down wx:if="{{time <= 0}}" format="DD:HH:mm:ss" t-class-count="external-count" t-class-split="external-split" content="default" time="{{ 0 }}" splitWithUnit millisecond size="large" />
+            <t-count-down wx:if="{{time > 0}}" format="DD:HH:mm:ss" t-class-count="external-count" t-class-split="external-split"
+                content="default" time="{{ time }}" splitWithUnit millisecond size="large" bind:finish="finishActivity" />
+            <t-count-down wx:else format="DD:HH:mm:ss" t-class-count="external-count" t-class-split="external-split"
+                content="default" time="{{ 0 }}" splitWithUnit millisecond size="large" />
         </view>
     </view>
-</view>
-<!-- 底部 -->
-<view class="wrapperBottom">
-    <view class="wrap">
-        <view class="btn-join" bindtap="joinActivity" wx:if="{{!join && !open}}">
-            <span class="jump-text">点击</span>
-            <span class="jump-text">送</span>
-            <span class="jump-text">祝福</span>
-            <span class="jump-text">参与</span>
-            <span class="jump-text">抽</span>
-            <span class="jump-text">奖</span>
+
+    <!-- L4 主行动：跳动的爱心 + 文案（文案从爱心上方移到下方独立区块，不再互相压字） -->
+    <view class="action">
+        <view class="wrap {{busy ? 'is-busy' : ''}}" wx:if="{{!join && !open}}" bindtap="joinActivity">
+            <view class="heart heart--left"></view>
+            <view class="heart heart--right"></view>
         </view>
 
-        <view class="btn-is-join" bindtap="showStatus" wx:if="{{join && !open}}">
-            已参与，等待开奖
+        <view class="action-text" wx:if="{{!join && !open}}">
+            <text class="jump-text" wx:for="{{joinChars}}" wx:key="*this"
+                style="animation-delay: {{index * 0.15}}s">{{item}}</text>
         </view>
-        <view class="btn-win" wx:if="{{join && open && !win}}">
-            未中奖，谢谢参与~
+
+        <view class="action-text action-text--static" bindtap="showStatus" wx:if="{{join && !open}}">
+            {{act.joinedText}}
         </view>
-        <view class="btn-is-win" bindtap="showStatus" wx:if="{{join && open && win}}">
+        <view class="action-text action-text--static" wx:if="{{join && open && !win}}">
+            {{act.loseText}}
+        </view>
+        <view class="action-text action-text--static" bindtap="showStatus" wx:if="{{join && open && win}}">
             已中奖：{{prizeName}}
         </view>
-        <view class="box-left"></view>
-        <view class="box-right"></view>
     </view>
 
-
-    <view class="bottomWrapper">
-        <view class="text">
-            {{activityInfo.activityDesc}}
-        </view>
-        <view class="prizeList">
-            <view class="prizeTitle">
-                奖品列表
+    <!-- L5 玻璃面板：活动说明 + 奖品 -->
+    <view class="panel">
+        <view wx:if="{{errorTip}}" class="panel-error" bindtap="retry">{{errorTip}}</view>
+        <block wx:else>
+            <view class="panel-desc" wx:if="{{activityInfo.activityDesc}}">{{activityInfo.activityDesc}}</view>
+            <view class="prize" wx:if="{{act.showPrizeList && activityInfo.prizeList.length}}">
+                <view class="prize-title">奖品列表</view>
+                <view class="prize-chips">
+                    <view class="prize-chip" wx:for="{{activityInfo.prizeList}}" wx:key="index">
+                        {{item.prizeName}} × {{item.count}}
+                    </view>
+                </view>
             </view>
-            <view class="prizeListItem">
-                <block wx:for="{{activityInfo.prizeList}}" wx:key="index">
-                    <view class="wave-text">{{item.prizeName +" * " + item.count}}</view>
-                </block>
-            </view>
-        </view>
+        </block>
     </view>
 </view>
 
+<!-- L6 结果弹窗 -->
 <t-popup visible="{{visible}}" bind:visible-change="onVisibleChange" placement="center">
-    <view class="block">
-        <view class="wrapperSuccess">
-            <view class="success">
-                <view class="arc radus">
-                    <image src="../../img/successLeft.png" style="width: 44px; height: 40px;position: absolute;top: -40rpx;right: 30rpx;" mode="" />
-                    温馨提示
-                    <image src="../../img/successTop.png" style="width: 44px; height: 40px;left: -50rpx;position: absolute; top: 40rpx;" mode="" />
-                </view>
+    <view class="wb-dialog" style="--wb-accent: {{accent}};">
+        <view class="dialog-arc">
+            <image class="dialog-deco dialog-deco--left" src="../../img/successLeft.png" mode="aspectFit" />
+            <image class="dialog-deco dialog-deco--top" src="../../img/successTop.png" mode="aspectFit" />
+            <view class="dialog-arc__text">温馨提示</view>
+        </view>
 
-                <block wx:if="{{join && !open}}">
-                    <view class="acquire">
-                        已参与，等待开奖
-                    </view>
-                </block>
+        <view class="dialog-body">
+            <view class="dialog-result" wx:if="{{join && !open}}">{{act.joinedText}}</view>
+            <view class="dialog-result" wx:if="{{join && open && !win}}">{{act.loseText}}</view>
+            <block wx:if="{{join && open && win}}">
+                <view class="dialog-result dialog-result--win">{{act.winText}} {{prizeName}} × 1</view>
+                <view class="dialog-openid">中奖编号：{{openid}}</view>
+            </block>
+            <view class="dialog-result" wx:if="{{!join}}">{{act.missedText}}</view>
+        </view>
 
-                <block wx:if="{{join && open && !win}}">
-                    <view class="acquire">
-                        未中奖，谢谢参与~
-                    </view>
-                </block>
-
-                <block wx:if="{{join && open && win}}">
-                    <view class="acquire">
-                        恭喜你，已中奖！
-                        {{prizeName}} * 1
-                    </view>
-                    <view class="openid">中奖编号：{{openid}}</view>
-                </block>
-
-                <block wx:if="{{!join}}">
-                    <view class="acquire">
-                        哎呀，手速慢了~
-                    </view>
-                </block>
-
-                <view class="btnGood" bindtap="onClose">
-                    好的
-                </view>
-            </view>
+        <view class="wb-dialog__footer">
+            <view class="wb-btn dialog-btn" bindtap="onClose">{{act.okText}}</view>
         </view>
     </view>
 </t-popup>

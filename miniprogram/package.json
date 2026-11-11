@@ -2,7 +2,11 @@
   "name": "wedding-miniprogram",
   "version": "1.0.0",
   "description": "婚礼活动小程序（抽奖 + 弹幕 + 管理端）",
-  "scripts": {},
+  "scripts": {
+    "verify:ui": "node tools/verify-ui.js",
+    "verify:bullet": "node tools/verify-bullet-bg.js",
+    "verify:images": "node tools/verify-images.js"
+  },
   "keywords": [],
   "author": "",
   "license": "",

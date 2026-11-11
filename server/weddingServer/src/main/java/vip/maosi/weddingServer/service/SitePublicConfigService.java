@@ -13,6 +13,7 @@ import vip.maosi.weddingServer.util.JsonUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 /**
  * 组装「最终下发给前端的那份公开配置」（移植自主仓库，取值顺序一致）：
@@ -48,6 +49,54 @@ public class SitePublicConfigService {
     /** 配置自检只跑一次（挂在这里而非启动事件：本方法必然被调用，不依赖时序） */
     private final AtomicBoolean checked = new AtomicBoolean(false);
 
+    /**
+     * 小程序互动页配置：以 {@code PublicConfigDto.Mini} 的字段默认值为底，
+     * 只把「真的填了值」的 yaml / 覆盖值盖上去。
+     *
+     * <p><b>为什么要逐个判空、而不是整体 new：</b>这批字段的语义里「空串」表示
+     * 「沿用小程序内置的那份」，如果无脑 setter 传空串，管理台一保存（哪怕没碰
+     * 小程序那一栏）就会把全部文案冲成空白 —— 小程序端虽然也有兜底，但两边
+     * 不一致时最难查。这里统一在服务端收口，小程序永远拿到非空文案。
+     *
+     * @return 可直接下发的 mini 分组
+     */
+    private PublicConfigDto.Mini miniConfig() {
+        val mini = new PublicConfigDto.Mini();
+        val act = siteConfigProp.getMini() == null ? null : siteConfigProp.getMini().getActivity();
+        val bul = siteConfigProp.getMini() == null ? null : siteConfigProp.getMini().getBullet();
+        if (act != null) {
+            if (StringUtils.isNotBlank(act.getTitle())) mini.getActivity().setTitle(act.getTitle());
+            if (StringUtils.isNotBlank(act.getJoinText())) mini.getActivity().setJoinText(act.getJoinText());
+            if (StringUtils.isNotBlank(act.getJoinedText())) mini.getActivity().setJoinedText(act.getJoinedText());
+            if (StringUtils.isNotBlank(act.getWinText())) mini.getActivity().setWinText(act.getWinText());
+            if (StringUtils.isNotBlank(act.getLoseText())) mini.getActivity().setLoseText(act.getLoseText());
+            if (StringUtils.isNotBlank(act.getOkText())) mini.getActivity().setOkText(act.getOkText());
+            if (StringUtils.isNotBlank(act.getMissedText())) mini.getActivity().setMissedText(act.getMissedText());
+            if (StringUtils.isNotBlank(act.getAccent())) mini.getActivity().setAccent(act.getAccent());
+            // bgImage 空串是有意义的（= 用小程序内置背景），所以不做非空过滤，只把 null 归一成空串
+            mini.getActivity().setBgImage(StringUtils.defaultString(act.getBgImage()));
+            mini.getActivity().setShowPrizeList(act.isShowPrizeList());
+        }
+        if (bul != null) {
+            if (StringUtils.isNotBlank(bul.getPlaceholder())) mini.getBullet().setPlaceholder(bul.getPlaceholder());
+            if (StringUtils.isNotBlank(bul.getSendText())) mini.getBullet().setSendText(bul.getSendText());
+            if (StringUtils.isNotBlank(bul.getEmptyText())) mini.getBullet().setEmptyText(bul.getEmptyText());
+            if (StringUtils.isNotBlank(bul.getOffText())) mini.getBullet().setOffText(bul.getOffText());
+            if (StringUtils.isNotBlank(bul.getAccent())) mini.getBullet().setAccent(bul.getAccent());
+            mini.getBullet().setShowSwiper(bul.isShowSwiper());
+        }
+        val shake = siteConfigProp.getMini() == null ? null : siteConfigProp.getMini().getShake();
+        if (shake != null) {
+            if (StringUtils.isNotBlank(shake.getTitle())) mini.getShake().setTitle(shake.getTitle());
+            if (StringUtils.isNotBlank(shake.getTipText())) mini.getShake().setTipText(shake.getTipText());
+            if (StringUtils.isNotBlank(shake.getAccent())) mini.getShake().setAccent(shake.getAccent());
+            // durationSec 只有 > 0 才覆盖：配置里漏填（0）时沿用 DTO 默认的 30 秒，
+            // 否则小程序倒计时会一开局就是 0
+            if (shake.getDurationSec() > 0) mini.getShake().setDurationSec(shake.getDurationSec());
+        }
+        return mini;
+    }
+
     /** 当前生效的公开配置 */
     public PublicConfigDto effective() {
         val site = siteConfigProp;
@@ -63,7 +112,9 @@ public class SitePublicConfigService {
                         .setContact(site.getBrand().getContact())
                         .setTitle(site.getBrand().getTitle()))
                 .setMap(new PublicConfigDto.MapConfig()
+                        .setProvider(site.getMap().getProvider())
                         .setAk(site.getMap().getAk())
+                        .setAmapKey(site.getMap().getAmapKey())
                         .setLongitude(site.getMap().getLongitude())
                         .setLatitude(site.getMap().getLatitude())
                         .setZoom(site.getMap().getZoom())
@@ -74,7 +125,12 @@ public class SitePublicConfigService {
                         .setDesc(site.getShare().getDesc())
                         .setImageUrl(site.getShare().getImageUrl()))
                 .setFeatures(new PublicConfigDto.Features()
-                        .setSendBullet(site.getFeatures().isSendBullet()))
+                        .setSendBullet(site.getFeatures().isSendBullet())
+                        .setShakeGame(site.getFeatures().isShakeGame())
+                        .setQuizGame(site.getFeatures().isQuizGame())
+                        .setCatchGame(site.getFeatures().isCatchGame())
+                        .setVoteGame(site.getFeatures().isVoteGame()))
+                .setMini(miniConfig())
                 .setInvite(new PublicConfigDto.Invite())
                 .setScreen(new PublicConfigDto.Screen()
                         .setTemplate(site.getScreen().getTemplate())
@@ -128,6 +184,56 @@ public class SitePublicConfigService {
             warnMissingConfig(merged);
         }
         return merged;
+    }
+
+    /** {@link #effectiveWithin1s()} 的缓存时长（毫秒）。包内可见：单测要按它推进注入的时钟 */
+    static final long EFFECTIVE_TTL_MS = 1000L;
+
+    /** 生效配置的短缓存（见 {@link #effectiveWithin1s()}） */
+    private volatile PublicConfigDto cachedEffective;
+    private volatile long cachedEffectiveAt;
+
+    /** 可注入的时钟（单测用，避免为了验证过期而 sleep） */
+    private LongSupplier clock = System::currentTimeMillis;
+
+    /** 单测替换时钟 */
+    public void setClock(LongSupplier clock) {
+        this.clock = clock == null ? System::currentTimeMillis : clock;
+    }
+
+    /**
+     * 生效配置的 1 秒缓存（yaml 默认值 + 管理台覆盖值 + 服务端派生值都已合并）。
+     *
+     * <p><b>为什么「按配置拦截请求」的代码必须走这里，而不能读 {@code siteConfigProp}：</b>
+     * 管理台存的覆盖值只会在 {@link #effective()} 里深合并进 DTO，<b>从不回写配置对象</b>。
+     * 校验方若直接读配置对象，就会出现「管理台关了摇一摇 → 小程序入口没了 → 服务端照收上报」
+     * 这种最难查的半失效：前端看起来一切正常，只有大屏还在被刷。
+     *
+     * <p><b>为什么要缓存：</b>{@link ShakeService} 每 500ms tick 一次，{@link #effective()}
+     * 每次都要读库 + 深合并 + 拼一整份配置 DTO（实测稳态 16~78ms），直接放进去等于持续空转。
+     * 开关是人手点的，1 秒的生效延迟没有观感影响。
+     *
+     * <p>刻意复用 {@link #effective()} 而不是另拼一份：两处各拼一套，以后加字段必然漏一处。
+     *
+     * <p><b>返回的是缓存里的同一个实例，调用方只读</b>：不要 set 它，
+     * 那会把快照改脏（最长 1 秒内所有调用方都读到被改过的值）。
+     * 需要新字段就加一个薄访问器（见 {@link #effectiveBlessEffect()}），别再开第二个缓存。
+     */
+    public PublicConfigDto effectiveWithin1s() {
+        val now = clock.getAsLong();
+        val cached = cachedEffective;
+        if (cached == null || now - cachedEffectiveAt >= EFFECTIVE_TTL_MS) {
+            val fresh = effective();
+            cachedEffective = fresh;
+            cachedEffectiveAt = now;
+            return fresh;
+        }
+        return cached;
+    }
+
+    /** 生效的功能开关（只读）。所有「按开关拒收请求」的代码都该读它 */
+    public PublicConfigDto.Features effectiveFeatures() {
+        return effectiveWithin1s().getFeatures();
     }
 
     /**
@@ -299,6 +405,18 @@ public class SitePublicConfigService {
     }
 
     /**
+     * 仅解析 invite 段（yaml 默认 + 覆盖值合并），供 RSVP 开关等服务端判断使用。
+     *
+     * <p>读不到一律回默认实例：配置坏了不该让宾客的回执表单凭空消失
+     * （默认 {@code rsvpEnabled=true}，与前端不渲染入口的降级方向一致）。
+     */
+    public PublicConfigDto.Invite effectiveInvite() {
+        val config = effective();
+        if (config == null || config.getInvite() == null) return new PublicConfigDto.Invite();
+        return config.getInvite();
+    }
+
+    /**
      * 音乐播放模式归一（Q6 旧值兼容）。
      *
      * <p>历史配置/front-end 用 {@code loop} / {@code order} 表达「按序循环」，
@@ -356,7 +474,12 @@ public class SitePublicConfigService {
         if (StringUtils.isBlank(siteConfigProp.getAdmin().getPassword())) {
             warnings.add("SITE_ADMIN_PASSWORD 未设置 —— 管理台将无法登录");
         }
-        if (StringUtils.isBlank(config.getMap().getAk())) {
+        // 按当前服务商报缺的那一项：报成另一家的 key 会让人去填一个根本用不到的值
+        if ("amap".equalsIgnoreCase(config.getMap().getProvider())) {
+            if (StringUtils.isBlank(config.getMap().getAmapKey())) {
+                warnings.add("地图用的是高德，但高德 Key 未设置 —— 地图不会加载");
+            }
+        } else if (StringUtils.isBlank(config.getMap().getAk())) {
             warnings.add("SITE_MAP_BAIDU_AK 未设置（或管理台里被清空）—— 地图不会加载");
         }
         if (config.getMap().getLongitude() == 0 && config.getMap().getLatitude() == 0) {
@@ -365,8 +488,13 @@ public class SitePublicConfigService {
         if (StringUtils.isBlank(config.getBrand().getTitle())) {
             warnings.add("SITE_BRAND_TITLE 未设置 —— 邀请函标题等文案会是空的");
         }
-        if (!isWechatConfigured()) {
-            warnings.add("微信 appid / secret 未配置 —— 小程序登录与分享不可用，其余功能正常");
+        // 小程序与公众号分开报：合在一起会让「只配了小程序」的情况被说成
+        // 「小程序登录不可用」—— 实际登录是好的，缺的只是分享（前科的误导来源）。
+        if (!isMiniProgramConfigured()) {
+            warnings.add("小程序 appid / secret 未配置 —— 小程序登录不可用（其余功能正常）");
+        }
+        if (!isPublicProgramConfigured()) {
+            warnings.add("公众号 appid / secret 未配置 —— 分享相关能力不可用（不影响小程序登录）");
         }
 
         if (warnings.isEmpty()) {
@@ -381,14 +509,60 @@ public class SitePublicConfigService {
 
     /** 小程序与公众号密钥都配好了才算微信能力可用 */
     public boolean isWechatConfigured() {
+        return isMiniProgramConfigured() && isPublicProgramConfigured();
+    }
+
+    /**
+     * 只判**小程序**的 appId / appSecret 是否配了真值。
+     *
+     * <p>为什么不能直接用 {@link #isWechatConfigured()}：那个要求小程序与公众号
+     * 四件套齐全，而「小程序登录」（{@code /wx/silentLogin}）实际只用到小程序这两项。
+     * 用四件套判定会在「只配了小程序、没配公众号」时误报成未配置 —— 明明能登录，
+     * 却提示用户去配密钥，属于把人往沟里带。
+     */
+    public boolean isMiniProgramConfigured() {
         val wechat = tokenProp == null ? null : tokenProp.getWechat();
-        if (wechat == null) return false;
-        boolean mini = wechat.getMiniProgram() != null
-                && StringUtils.isNotBlank(wechat.getMiniProgram().appId)
-                && StringUtils.isNotBlank(wechat.getMiniProgram().appSecret);
-        boolean pub = wechat.getPublicProgram() != null
-                && StringUtils.isNotBlank(wechat.getPublicProgram().appId)
-                && StringUtils.isNotBlank(wechat.getPublicProgram().appSecret);
-        return mini && pub;
+        return wechat != null
+                && wechat.getMiniProgram() != null
+                && isRealSecret(wechat.getMiniProgram().appId)
+                && isRealSecret(wechat.getMiniProgram().appSecret);
+    }
+
+    /**
+     * 只判**公众号**的 appId / appSecret 是否配了真值（分享 / accessToken 用）。
+     *
+     * <p>与小程序那套分开判：两者用途不同，混在一起报告会让「只配了小程序」的
+     * 情况被说成「小程序登录不可用」—— 实际登录是好的，缺的只是分享。
+     */
+    public boolean isPublicProgramConfigured() {
+        val wechat = tokenProp == null ? null : tokenProp.getWechat();
+        return wechat != null
+                && wechat.getPublicProgram() != null
+                && isRealSecret(wechat.getPublicProgram().appId)
+                && isRealSecret(wechat.getPublicProgram().appSecret);
+    }
+
+    /**
+     * 真假密钥判定：**占位值不算「已配置」**。
+     *
+     * <p>存在的理由：占位值是非空串，`isNotBlank` 一路放行 ⇒ 启动自检不报、
+     * `wechatEnabled` 还被置成 true，而直到真去登录时才由微信回
+     * `errcode 40013 invalid appid`。小程序侧看到的现象只是
+     * 「静默登录失败，请重试」，**从现象完全看不出是配置问题**（前科：`test-mini-appid`）。
+     *
+     * <p>只做保守匹配 —— 真实 appid（`wx` 开头 18 位）与 secret（32 位）都不会命中。
+     */
+    public static boolean isRealSecret(String value) {
+        if (StringUtils.isBlank(value)) return false;
+        val v = value.trim().toLowerCase();
+        // 全 x / 全横线这类明显的模板填充
+        if (v.chars().allMatch(c -> c == 'x' || c == '-' || c == '_')) return false;
+        return !(v.startsWith("test-")
+                || v.startsWith("xxx")
+                || v.contains("change-me")
+                || v.contains("change_me")
+                || v.contains("your-")
+                || v.contains("your_")
+                || v.contains("placeholder"));
     }
 }

@@ -41,9 +41,12 @@ site:
     address: ""
     contact: ""
     title: ""
-  # 邀请函地图（百度 BD-09 坐标；0 = 未配置，前端隐藏地图）
+  # 邀请函地图（0 = 未配置，前端隐藏地图）
+  # provider 决定坐标系：baidu = BD-09，amap = GCJ-02（两套差几百米，换服务商要换算）
   map:
+    provider: ${SITE_MAP_PROVIDER:baidu}
     ak: ${SITE_MAP_BAIDU_AK:}
+    amap-key: ${SITE_MAP_AMAP_KEY:}
     longitude: 0
     latitude: 0
     zoom: 15
@@ -61,6 +64,39 @@ site:
   # 功能开关
   features:
     send-bullet: true
+    # 全场摇一摇：关掉则服务端不再开轮/不计数，小程序隐藏入口。
+    # 它是唯一「宾客一动就占大屏中央」的玩法，致辞等环节必须能单独关掉。
+    shake-game: true
+    # 三款互动小游戏各自独立开关：本场只想玩其中一两个时，关掉的会从小程序入口彻底消失。
+    quiz-game: true
+    catch-game: true
+    vote-game: true
+  # 小程序互动页（抽奖页 / 弹幕页 / 祝福页 / 摇一摇页）的文案与配色。
+  # 默认值必须与 PublicConfigDto.Mini 逐字段一致；留 '' 表示「用小程序内置的那份」。
+  mini:
+    activity:
+      title: 开奖倒计时
+      join-text: 点击送祝福 参与抽奖
+      joined-text: 已参与，等待开奖
+      win-text: 恭喜你，已中奖！
+      lose-text: 未中奖，谢谢参与~
+      ok-text: 好的
+      missed-text: 哎呀，手速慢了~
+      accent: '#E08A76'
+      bg-image: ''
+      show-prize-list: true
+    bullet:
+      placeholder: 新婚快乐~
+      send-text: 立即发送
+      empty-text: 赶快发送祝福吧~
+      off-text: 弹幕已关闭，请稍后再来~
+      accent: '#E08A76'
+      show-swiper: true
+    shake:
+      title: 摇一摇
+      tip-text: 用力摇动手机，冲上大屏榜单！
+      accent: '#E08A76'
+      duration-sec: 30               # 单轮时长（服务端夹取 10–300）
   # 大屏展示配置（password 为大屏专属访问密码，绝不进公开配置）
   screen:
     template: full
@@ -101,6 +137,11 @@ site:
   # 曲库媒体（音频落盘目录）
   media:
     storage-path: ${SITE_MEDIA_PATH:./data/media}
+  # 宾客头像落盘目录（AvatarService）。
+  # 头像不进媒体库：它不是婚礼的展示资产，只是「这个人是谁」的标识，
+  # 混进媒体库会让现场挑照片时一屏自拍夹在婚礼照片中间。
+  avatar:
+    storage-path: ${SITE_AVATAR_PATH:./data/avatar}
 
 # JWT 鉴权配置（各环境可用 application-{profile}.yaml 覆盖 secret）
 jwt:
@@ -117,6 +158,12 @@ jwt:
     - /activity/getActivityPrizes
     - /activity/getActivityWinList
     - /bullet/getBulletList
+    # 摇一摇轮次状态：大屏与小程序都要在首屏/重连后对齐，无需身份
+    - /shake/state
+    # 三款互动小游戏的当前状态（公开读）：大屏刷新 / 重连后据此对齐，不依赖 WS 回放
+    - /quiz/state
+    - /catch/state
+    - /vote/state
     - /image/list
     - /image/screen-list
     - /manage/login
@@ -126,7 +173,21 @@ jwt:
     - /media/raw/**
     - /media/meta
     - /image/raw/**
+    # 出席回执（RSVP）：宾客免注册，X-Guest-Key 头识别身份，不走 JWT。
+    # 精确到三条路径、不写 /invite/**：留言板（comments）尚未实现，
+    # 通配会把未来那条面一并放进白名单。
+    - /invite/rsvp
+    - /invite/rsvp/mine
+    - /invite/rsvp/summary
+    # 邀请函访问口令校验（私密锁解锁；服务端比较哈希，带 IP 限流）
+    - /invite/unlock
     - /image/thumb/**
+    # 宾客头像（公开读）：大屏弹幕与小程序「我的」都按直链取，两端都没有 USER Token
+    - /avatar/raw/**
     - /ws/weddingShow
     - /error
     - /favicon.ico
+    # 公众号「JS接口安全域名」校验文件（放在 resources/static/ 下）。
+    # 微信校验是匿名 GET，不带 Token —— 不放行就会被 JwtAuthFilter 挡成 401，
+    # 后台点「保存」永远提示校验失败，而文件其实一直都在。
+    - /MP_verify_*.txt

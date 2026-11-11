@@ -55,7 +55,7 @@
 | --- | --- | --- | --- | --- |
 | P1-01 | 新增 `site_setting` 表（key/longtext JSON/update_date）与 `media` 表（name/filename/file_type/file_size/media_kind/file_data/group_name/tags/screen_enabled） | `wedding_show.sql` 增补两表 DDL（用 `CREATE TABLE IF NOT EXISTS`，保证脚本重复执行安全）+ Domain/Mapper | P0 | Given 全新空库；When 执行 `wedding_show.sql` 两次；Then 建表成功无报错、既有 7 表数据不被清除。 |
 | P1-02 | 管理台 API 族 `/admin/api/**`：`overview`、`activity/list\|save\|delete`、`prize/list\|save\|delete`、`activity/draw`（手动开奖）、`activity/reset`（重置，可清参与记录）、`join/list`、`win/list\|got\|revoke`、`bullet/list\|delete\|clear`、`user/list\|ban`、`image/list\|upload\|delete\|display` | `BE` 新增 `AdminController`（路径/参数/响应形状照主仓库），除复用登录外全部要求 ADMIN JWT Bearer | P0 | Given 携带 ADMIN Token；When 调用上述各接口；Then 请求参数与响应 `data` 形状与主仓库一致，行为（增删改、开奖、撤销）等价。Given 无 Token/过期；When 调用；Then HTTP 401。 |
-| P1-03 | 登录签发管理 Token | 复用 worktree 既有 `GET /manage/login?pwd=`（JWT `{token,role:"ADMIN",expiresIn:7200}`），**不新增** `/admin/api/login` 端点 | P0 | Given 正确密码；When 登录；Then 返回的 Token 可访问全部 `/admin/api/**`。 |
+| P1-03 | 登录签发管理 Token | 复用 worktree 既有 `/manage/login`（JWT `{token,role:"ADMIN",expiresIn:7200}`；2026-10-23 起改 `POST` body `{pwd}`，原 `GET ?pwd=` 已废弃），**不新增** `/admin/api/login` 端点 | P0 | Given 正确密码；When 登录；Then 返回的 Token 可访问全部 `/admin/api/**`。 |
 | P1-04 | 概览统计 8 项（活动数/参与人次/中奖记录/已核销/弹幕数/图片数/用户数/封禁数） | `BE` `GET /admin/api/overview` → `AdminOverviewDto`（8 字段） | P0 | Given 有各表样例数据；When 查询概览；Then 8 项计数与 DB 实际一致。 |
 | P1-05 | 中奖名单 CSV 导出（按活动筛选、附件下载、中文文件名 RFC 5987） | `BE` `GET /admin/api/win/export?activityId=`（ADMIN），`Content-Disposition` 带 `filename*` | P0 | Given 有中奖记录；When 导出；Then 浏览器下载 CSV，文件名中文正常，内容列与主仓库一致（姓名/奖品/时间/领取状态）。 |
 | P1-06 | 站点设置管理：`GET/POST /admin/api/setting/public`（JSON patch 深合并、只传改动字段）、`POST /admin/api/setting/reset` | `BE` 新增 `AdminSettingController` + `SiteSettingService`（覆盖值存 `site_setting` key=public；敏感字段回读脱敏） | P0 | Given 管理台只提交 `{"screen":{"template":"polaroid"}}`；When 保存；Then 其余字段保持原值、响应返回合并后生效配置。When 调 reset；Then 覆盖值清空回到 yaml 默认。 |
@@ -118,6 +118,9 @@
 | P4-09 | 地图选点组件：点选/拖动/搜索/反查地点名/坐标回填（iframe `map-picker` 等价方案，AK 经 URL 参数进 iframe） | `/admin` 邀请函编辑器内地图选点 | P0 | Given 点击地图某点；When 保存；Then `map.longitude/latitude/placeName` 更新且邀请函地图跟过去（BD-09，无需换算）。 |
 | P4-10 | 视频邀约：`invite.videoUrl`（仅支持视频板块的布局显示该标签页） | 编辑器「视频」页 + `/invitation` 视频板块 | P1 | Given 选 classic 模板；When 打开编辑器；Then 无视频标签页（与主仓库一致）；选支持的模板时出现。 |
 | P4-11 | 模板库：8 套内置静态模板可预览、可选用（即 P4-02 的模板在管理台以库形式呈现） | `/admin` 邀请函 Tab 内「模板选择器」（缩略图 + 名称） | P0 | Given 打开模板选择器；When 选 night；Then 邀请函切换为 night 且预览同步。 |
+| P4-13 | ★ **私密邀请（访问口令）**（2026-10-24 新增） | 管理台「公共设置 → 访问口令」设口令 ⇒ 服务端哈希落库（`AccessCodeCrypto`，pepper 抗彩虹表）、公开配置只带 `accessCodeHash`；宾客端门由 `invite-common.js`（静态 8 模板）/ `AccessGate.tsx`（classic）渲染，校验走 `POST /invite/unlock`（服务端比较 + 同 IP 60s≤6 次限流）；解锁记忆按哈希做 localStorage key（换口令即失效） | P0 | Given 设了口令；When 未解锁访客打开；Then 全屏口令屏；输对进、输错拦；管理台只能看「有没有锁」。验收：`verify-invite-lock.mjs`。 |
+| P4-14 | ★ **一键拨号**（2026-10-24 新增） | `brand.contact` 像电话号码（7~15 位）时，模板结尾 / classic 第 6 屏 / 手写页 `data-site="contact"` 渲染 `tel:` 链接（`site-config.js` 的 `applyContact` + `invite-tpl.js` closing + `Section6.tsx` 三处同一判定）；姓名形态只显示文字 | P1 | Given 填电话号码；When 打开；Then 三处布局都是可点 `tel:`；填姓名时无链接。验收：`verify-invite-dial.mjs`。 |
+| P4-12 | ★ **一客一链接 / 送呈专属姓名**（2026-10-22 新增能力，非主仓库移植项） | URL `?to=姓名` ⇒ 封面「谨呈 · 姓名」（`invite-common.js` 轮询锚点注入，8 套静态模板通用；classic 走 `GuestSalute.tsx`）；回执表单「称呼」预填（`invite-forms.js`，mine 优先）；管理台「一客一链接」卡片批量生成链接（`GuestLinkCard.tsx`） | P0 | Given 管理台生成 `?to=张三` 链接；When 微信打开；Then 封面显示「谨呈 张三」、回执称呼预填张三；无参数时页面与此前完全一致；布局跳转/壳页分流均透传查询串。验收：`verify-invite-guest-link.mjs`。 |
 
 ---
 
@@ -128,7 +131,7 @@
 | 维度 | 主仓库（as-is） | worktree 移植后（to-be） | 对交互的影响 |
 | --- | --- | --- | --- |
 | 凭证携带 | `X-Admin-Token` 请求头（兼容 `?token=` 查询参数） | `Authorization: Bearer <adminToken>` | 前端 `request.ts` 已支持注入，**无交互差异**；`?token=` 兼容不移植（无小程序管理场景需求，见 §6-Q8） |
-| 登录端点 | `GET /admin/api/login` | 沿用 `GET /manage/login?pwd=`（已实现），不新增端点 | 无影响 |
+| 登录端点 | `GET /admin/api/login` | 沿用 `/manage/login`（已实现；2026-10-23 起 `POST` body `{pwd}`），不新增端点 | 无影响 |
 | Token 形态 | `base64url(过期时间).HMAC(管理密码派生)` | JWT（HS256，`jwt.secret`，role=ADMIN） | 无交互差异；改密码使旧 Token 失效的语义在 JWT 下由「secret 不变、密码在登录时校验」近似等价——**注意**：主仓库「改密码即全端失效」在 JWT 方案下不成立，Token 到期（2h）或后端重启前仍有效，属可接受差异（见 §6-Q9） |
 | 失效响应 | HTTP 200 + 业务码 403 | HTTP 401（未登录/过期）、HTTP 403（已登录但角色不足） | 前端 401 处理已就绪（`useAdminAuth`/`setUnauthorizedHandler`）；管理台交互不变 |
 | TTL | `site.admin.token-ttl-seconds`（默认 7200） | `jwt.admin-expire`（已为 7200） | 无差异 |
@@ -194,7 +197,7 @@
 | N3 | **照片墙指挥/实时进度/媒体走带**（`ScreenPhotoConductor`、`ScreenClockService`、`/photo-jump`、`/photo-ctrl`、`/media-seek`、`/music-ctrl`、`live-state` 轮询、WS code 9/10/12/14） | 不移植；P3 的模板/动画/填充/音乐已满足模块清单的「展示模板/切换动画/填充方式/背景音乐（曲目/音量/开关）」 | 属「远程遥控器」级增强，非清单要求；`/admin/api/screen/status`（在线台数）仍在 P0 范围 |
 | N4 | **资源缓存同步**（Cache Storage、WS code 15/16、`cache-sync.ts`/`offline.ts`） | 不移植 | 现场网络优化项，非清单要求 |
 | N5 | **模板包/创建模板/邀请函实例/快照短链**（`TemplateController`、`TemplateComposer`、`Invitation/TemplateVersion/TemplateField/InvitationSnapshot` 域、`SnapshotController /s/**`、ZIP 上传与版本发布） | 不移植（「模板库」本轮取「8 套内置静态模板 + 选择器」口径，见 §6-Q1） | 体系庞大（含运行时建表与渲染服务），与「8 套静态模板」是两代方案；主理人清单中的编辑器五标签页不依赖模板包体系 |
-| N6 | **出席回执 RSVP 与留言板**（`InviteGuestController`、`AdminInviteController`、`InviteRsvp/InviteComment`） | 不移植；`PublicConfigDto` 的 `rsvpEnabled/commentsEnabled` 字段可随配置结构一并下发（前端不消费） | 不在模块清单内 |
+| N6 | **出席回执 RSVP 与留言板**（`InviteGuestController`、`AdminInviteController`、`InviteRsvp/InviteComment`） | **RSVP 已于 2026-10-21 补全**（推翻原「不移植」结论：`invite-forms.js` 的表单 UI 一直在，服务端却是零实现，宾客点提交只会 401）；**留言板（comments）仍不移植**，`commentsEnabled` 默认已改 false，等端点落地再翻回 | RSVP 是邀请函的核心交互（新人要名单、宾客要回执）；留言板缺后端，开关默认关住不承诺 |
 | N7 | **小程序头像体系**（`AvatarController`、`POST /wx/avatar`、`chooseAvatar`/`type=nickname`、`ensureProfile` 引导） | 不移植（小程序本轮零改动） | 不在模块清单内 |
 | N8 | **部署物与工程脚本**（`deploy/nginx.conf`、`docker-compose.yml`、`scripts/serve-web.mjs`、`npm run dev/e2e/smoke` 体系、H2 本地库） | 不移植；worktree 保持自身 Next dev / mvn 工作流；「新增后端路径同步改 4 处代理」的坑以文档形式提醒架构师（若同域反代需覆盖 `/config/**`、`/media/**`、`/image/raw/**`、`/admin/api/**`、`/ws/**`） | worktree 部署形态独立（PRD Q9 旧口径：前后端分别部署，Next.js 静态导出或 Node 运行） |
 | N9 | **RuntimeMigration v1→v2 历史数据迁移**（`site_setting` runtime key 格式升级） | 不移植（worktree 无历史数据；`SiteRuntimeState` 直接按 v2 形状落地；建表用 `CREATE TABLE IF NOT EXISTS` 保证幂等） | 无存量可迁 |
@@ -207,7 +210,7 @@
 | # | 问题 | 默认取值建议 |
 | --- | --- | --- |
 | Q1 | 「模板库」口径：仅 **8 套内置静态模板 + 管理台选择器**，还是包含主仓库的**模板包/创建模板/版本发布/邀请函实例/快照**全体系（`TemplateController` 等 6 个域对象 + 运行时建表）？ | **仅 8 套静态模板 + 选择器（P0）**；模板包全体系列为非目标 N5，待主理人裁决是否另立项。理由：清单中编辑器五标签页不依赖模板包体系，全量移植工作量约为本轮其余部分之和。 |
-| Q2 | RSVP 出席回执与留言板是否本轮移植？ | **不移植**（非目标 N6），`rsvpEnabled/commentsEnabled` 配置字段随结构下发但前端不消费。 |
+| Q2 | RSVP 出席回执与留言板是否本轮移植？ | **RSVP：已移植**（2026-10-21，见 N6 行）；`commentsEnabled` 随结构下发且被 `invite-forms.js` 消费，留言板不移植、默认关。 |
 | Q3 | 视频库与视频推送是否本轮移植？ | **不移植**（非目标 N1）。 |
 | Q4 | 图片展示形态：新增 `/image/raw/{id}` 直链（P1-13/P3-09）后，`/image/list` 的 Base64 `fileData` 字段是否保留？ | **保留**（契约不变，宾客端小程序仍依赖）；Web 大屏与管理台渐切直链。 |
 | Q5 | 大屏访问密码（`/config/screen-verify` + 密码门）是否本轮移植？下发清单未列，但属主仓库大屏现役能力。 | **移植（P3-11，P1）**：成本低、现场防误触价值高；若主理人裁剪则一并去掉。 |

@@ -1,0 +1,177 @@
+
+
+/* ==================== 话题 ==================== */
+
+.vote {
+    padding: var(--wb-space-8) var(--wb-space-6) var(--wb-space-6);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-sm);
+    margin-bottom: var(--wb-space-6);
+}
+
+.vote-q {
+    font-size: var(--wb-font-lg);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+    text-align: center;
+}
+
+.vote-sub {
+    margin-top: var(--wb-space-2);
+    text-align: center;
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-300);
+    letter-spacing: 2rpx;
+}
+
+/* ==================== 两块站队 ==================== */
+
+.vs {
+    display: flex;
+    align-items: stretch;
+}
+
+/*
+ * 两块等宽、中间夹一个「VS」：二选一在手机上必须一眼看懂，
+ * 用 flex:1 而不是写死宽度，长文案会自动换行而不是溢出。
+ */
+.side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--wb-space-6) var(--wb-space-4);
+    border: 2rpx solid var(--wb-color-border);
+    border-radius: var(--wb-radius-lg);
+    background-color: var(--wb-color-cream-50);
+    transition: transform var(--wb-duration-fast) var(--wb-ease-standard);
+}
+
+.side--hover {
+    transform: scale(0.97);
+}
+
+/* 我站这边：描边用强调色，与「赢了」的香槟金底区分开 */
+.side--mine {
+    border-color: var(--wb-accent);
+    background-color: var(--wb-tint-accent);
+}
+
+/* 公布后领先的一边：香槟金底，一眼看出结果 */
+.side--win {
+    border-color: var(--wb-color-champagne);
+    background: var(--wb-gradient-champagne);
+}
+
+.vs-mid {
+    flex-shrink: 0;
+    width: 64rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-300);
+}
+
+.side-tag {
+    width: 48rpx;
+    height: 48rpx;
+    border-radius: var(--wb-radius-full);
+    background-color: var(--wb-color-cream-200);
+    color: var(--wb-color-ink-700);
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-semibold);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* A / B 各自一个色系，与下面两根百分比条一一对应，不用看图例就分得清 */
+.side--a .side-tag {
+    background-color: var(--wb-tint-accent);
+    color: var(--wb-color-coral-dark);
+}
+
+.side--b .side-tag {
+    background-color: var(--wb-tint-gold);
+    color: var(--wb-color-champagne-dark);
+}
+
+.side-text {
+    margin-top: var(--wb-space-3);
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-medium);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+    text-align: center;
+    word-break: break-all;
+}
+
+.side-state {
+    margin-top: var(--wb-space-3);
+    font-size: var(--wb-font-xs);
+    color: var(--wb-accent);
+}
+
+/* ==================== 百分比条 ==================== */
+
+.ratio {
+    margin-top: var(--wb-space-6);
+}
+
+.ratio-row {
+    margin-bottom: var(--wb-space-4);
+}
+
+.ratio-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--wb-space-2);
+    font-size: var(--wb-font-sm);
+}
+
+.ratio-name {
+    flex: 1;
+    min-width: 0;
+    color: var(--wb-color-ink-700);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ratio-num {
+    flex-shrink: 0;
+    margin-left: var(--wb-space-4);
+    color: var(--wb-color-champagne-dark);
+    font-weight: var(--wb-weight-medium);
+    font-variant-numeric: tabular-nums;
+}
+
+.ratio-track {
+    height: 16rpx;
+    border-radius: var(--wb-radius-pill);
+    background-color: var(--wb-color-cream-200);
+    overflow: hidden;
+}
+
+.ratio-fill {
+    height: 100%;
+    border-radius: var(--wb-radius-pill);
+    transition: width var(--wb-duration-slow) var(--wb-ease-decelerate);
+}
+
+/* A 用强调色、B 用香槟金：两根条一眼分得清，不需要看图例 */
+.ratio-fill--a {
+    background: var(--wb-gradient-accent);
+}
+
+.ratio-fill--b {
+    background: var(--wb-gradient-champagne);
+}
+
+/* 状态文案用共享的 .wb-note（见 styles/components.wxss） */

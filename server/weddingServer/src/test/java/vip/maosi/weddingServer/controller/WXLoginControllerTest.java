@@ -13,6 +13,7 @@ import vip.maosi.weddingServer.domain.User;
 import vip.maosi.weddingServer.security.JwtAuthFilter;
 import vip.maosi.weddingServer.security.JwtProp;
 import vip.maosi.weddingServer.security.JwtTokenService;
+import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.service.UserService;
 import vip.maosi.weddingServer.service.wx.WXService;
 import vip.maosi.weddingServer.support.TestSecurityHelper;
@@ -37,10 +38,18 @@ class WXLoginControllerTest {
 
     private WXService wxService;
 
+    /**
+     * 凭证判定默认是「已配置真值」—— silentLogin 失败的常规用例要拿到
+     * `code=-1 / 静默登录失败，请重试`，不能被「未配置密钥」那支抢走。
+     */
+    private SitePublicConfigService sitePublicConfigService;
+
     @BeforeEach
     void setUp() {
         wxService = Mockito.mock(WXService.class);
         UserService userService = Mockito.mock(UserService.class);
+        sitePublicConfigService = Mockito.mock(SitePublicConfigService.class);
+        when(sitePublicConfigService.isMiniProgramConfigured()).thenReturn(true);
 
         JwtProp jwtProp = TestSecurityHelper.jwtProp();
         JwtTokenService jwtTokenService = new JwtTokenService(jwtProp);
@@ -50,6 +59,7 @@ class WXLoginControllerTest {
         ReflectionTestUtils.setField(controller, "userService", userService);
         ReflectionTestUtils.setField(controller, "jwtTokenService", jwtTokenService);
         ReflectionTestUtils.setField(controller, "jwtProp", jwtProp);
+        ReflectionTestUtils.setField(controller, "sitePublicConfigService", sitePublicConfigService);
 
         JwtAuthFilter filter = new JwtAuthFilter(jwtProp, jwtTokenService);
         mockMvc = MockMvcBuilders.standaloneSetup(controller).addFilters(filter).build();
@@ -81,6 +91,18 @@ class WXLoginControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(-1))
                 .andExpect(jsonPath("$.msg").value("静默登录失败，请重试"));
+    }
+
+    @Test
+    @DisplayName("silentLogin 失败 + 服务端没配小程序密钥 → 明说是配置问题，不再伪装成重试")
+    void silentLogin_failure_withoutCredentials_shouldBlameConfig() throws Exception {
+        when(wxService.silentLogin("bad")).thenReturn(null);
+        when(sitePublicConfigService.isMiniProgramConfigured()).thenReturn(false);
+
+        mockMvc.perform(get("/wx/silentLogin").param("code", "bad"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-2))
+                .andExpect(jsonPath("$.msg").value("服务端未配置小程序 AppID/AppSecret，无法登录"));
     }
 
     @Test

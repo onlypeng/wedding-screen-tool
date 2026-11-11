@@ -152,6 +152,20 @@ class ScreenConsolePhase3ControllerTest {
     }
 
     @Test
+    @DisplayName("status：现场无大屏但管理台控制台在线 → lifecycle=ACTIVE，且 online 仍为 0")
+    void status_activeWhenAdminWatchOnline() throws Exception {
+        // 「打开大屏控制」本身就是一个真实消费者（ADMIN_WATCH 观察会话）：
+        // 否则控制台一进来就显示『已停摆』，看着像故障、其实只是现场屏还没开。
+        when(sessionManagerUtils.onlineCount(SessionKeys.WEDDING_SHOW.name())).thenReturn(0);
+        when(sessionManagerUtils.onlineCount(SessionKeys.ADMIN_WATCH.name())).thenReturn(1);
+        mockMvc.perform(get("/admin/api/screen/status").header(JwtAuthFilter.HEADER, admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lifecycle").value("ACTIVE"))
+                // 控制台**只算消费者、不算在线大屏**：online 必须仍是 0
+                .andExpect(jsonPath("$.data.online").value(0));
+    }
+
+    @Test
     @DisplayName("status：有大屏在线 → lifecycle=ACTIVE（一/二期旧行为不回退）")
     void status_activeWhenOnline() throws Exception {
         mockMvc.perform(get("/admin/api/screen/status").header(JwtAuthFilter.HEADER, admin()))

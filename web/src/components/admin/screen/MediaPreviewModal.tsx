@@ -9,12 +9,20 @@
  * 三种形态：
  *   - image：`<img>` 原图（直连 `/image/raw/{id}`）；
  *   - audio：`<audio controls autoPlay>`（后端 `/media/raw` 支持 Range，可拖进度）；
- *   - video：`<video controls autoPlay playsInline>`。
+ *   - video：`<video controls playsInline>`，**桌面自动播、手机不自动播**。
  *
  * 弹窗由用户点击触发，因此「带声自动播」一定被浏览器放行（不需要静音兜底）。
+ *
+ * <h3>为什么视频在手机上不自动播（2026-11-08）</h3>
+ * 这里是手机看「大屏控制视频列表」时唯一的播放器：手指点开 👁 往往只是想确认是哪一段，
+ * 一点就带着声音播起来既耗流量又吓人。所以视频的「自动播」改成 **effect 里的 play() +
+ * `isTouchDevice()` 判断**，而不是给元素挂 `autoPlay` —— 属性在服务端渲染时就已落地，
+ * 水合前浏览器就起播了，手机端根本拦不住。
+ * 音乐（audio）保持自动播：点开就是来听那一段的。
  */
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { isTouchDevice } from '@/lib/touchDevice';
 import Modal from './Modal';
 
 export type MediaPreviewKind = 'image' | 'audio' | 'video';
@@ -67,6 +75,14 @@ export default function MediaPreviewModal({ item, onClose }: MediaPreviewModalPr
     onClose();
   }, [onClose]);
 
+  /** 视频：桌面自动播、触屏设备不播（理由见文件头） */
+  useEffect(() => {
+    if (item.kind !== 'video') return;
+    const el = mediaRef.current;
+    if (!el || isTouchDevice()) return;
+    void el.play().catch(() => undefined);
+  }, [item.kind, item.src]);
+
   return (
     <Modal
       title={`预览${KIND_LABEL[item.kind]} · ${item.title}`}
@@ -101,7 +117,6 @@ export default function MediaPreviewModal({ item, onClose }: MediaPreviewModalPr
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
             src={item.src}
             controls
-            autoPlay
             playsInline
             className="max-h-[62vh] w-full rounded-md bg-black"
           />

@@ -19,7 +19,7 @@ const PORT = 9271;
 const PWD = 'test-admin-pwd';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 const auth = { Authorization: `Bearer ${token}` };
 const getJson = (p) => fetch(`${API}${p}`, { headers: auth }).then((r) => r.json());

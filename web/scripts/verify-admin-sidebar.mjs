@@ -34,7 +34,7 @@ const check = (name, ok, extra = '') => {
 /** 改造前的顶栏结构（用于实测「原来占多高」，而不是拍脑袋估） */
 const OLD_HEADER_HTML = `<header class="sticky top-0 z-10 border-b border-gray-200 bg-white"><div class="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 py-3"><nav class="flex flex-wrap items-center gap-1"><button class="rounded-md px-3 py-1.5 text-sm bg-rose-600 font-medium text-white">概览</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">抽奖活动</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">弹幕管理</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">媒体库</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">用户</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">邀请函</button><button class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100">大屏控制</button></nav><button class="shrink-0 rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-600 transition-colors hover:bg-gray-100">退出登录</button></div></header>`;
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) {
   console.log('SKIP  拿不到管理员 token（后端 8899 在跑吗？）');
@@ -87,8 +87,18 @@ try {
     return r.result.value;
   };
   const setViewport = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sessionId);
-  // 3s：dev 模式下首屏要现编译，2.2s 时 DOM 可能还没挂上（曾出现侧栏取不到 → 判据假失败）
-  const reload = async () => { await send('Page.navigate', { url: `${WEB}/admin` }, sessionId); await sleep(3000); };
+  // 轮询等管理台壳，不要固定 sleep：dev 模式下 /admin 可能正在现编译，
+  // 也可能先跳一次 /invitation（无 token 时），3s 偶发不够 ⇒ 采样时壳还没挂上，
+  // 判据全假失败（实测复现过：同一份代码两连跑，第二跑 section ① 全 undefined）
+  const waitShell = async (label) => {
+    for (let i = 0; i < 60; i += 1) {
+      if (await ev(`Boolean(document.querySelector('[data-testid="admin-sidebar"]'))`)) return true;
+      await sleep(500);
+    }
+    console.log(`  ✗ ${label}：等不到管理台壳（60s）`);
+    return false;
+  };
+  const reload = async () => { await send('Page.navigate', { url: `${WEB}/admin` }, sessionId); await waitShell('reload 后'); };
 
   await setViewport(1366, 768);
   await send('Page.navigate', { url: `${WEB}/admin` }, sessionId);
@@ -149,7 +159,10 @@ try {
   })()`);
   // 60px：nav 左右 8px 内边距后，图标按钮正好 44×44（WCAG 触控目标下限）
   check('侧栏收起到 60px', Math.abs(rail.w - 60) <= 1, `${rail.w}px`);
-  check('7 个入口全在', rail.count === 7, `${rail.count} 个`);
+  // 5 个：概览 / 媒体库 / 邀请函 / 大屏控制 / 小程序
+  // （抽奖·弹幕·用户已并入「小程序」子导航；互动游戏已并入大屏控制的「互动控制台」卡；
+  //   2026-11-08「回执」并入邀请函页的一级页签，左导航因此从 6 项收成 5 项）
+  check('5 个入口全在', rail.count === 5, `${rail.count} 个`);
   check('图标仍显示', rail.svgVisible >= 18, `图标 ${rail.svgVisible}px`);
   check('文案已隐藏（display:none）', rail.labelDisplay === 'none' && rail.labelW === 0, `display=${rail.labelDisplay}`);
   check('文案仍留在 DOM 里（端到端脚本靠文本找入口）', rail.textContent.includes('大屏控制'), `「${rail.textContent}」`);
@@ -186,11 +199,35 @@ try {
   // ---------------------------------------------------------------- ④ 记忆
   console.log('\n============ ④ 刷新后仍记得折叠 ============');
   await reload();
+  /*
+   * ★ 必须**轮询到折叠态真的生效**再量。折叠状态是在 mount 后的 effect 里从
+   * localStorage 读出来的（SSR 首帧一律按展开渲染，避免水合不一致）——
+   * 冷启动/刚编译完时，量得太早会读到「还没水合」的展开宽度（实测 208px、偶发 84px 过渡中值），
+   * 于是同一条断言一会儿绿一会儿红。这里等 `data-collapsed` 变成 '1' 且宽度稳定。
+   */
+  const collapsedApplied = await (async () => {
+    for (let i = 0; i < 60; i += 1) {
+      const ok = await ev(`(() => {
+        const a = document.querySelector('[data-testid="admin-sidebar"]');
+        if (!a || a.dataset.collapsed !== '1') return false;
+        const w = Math.round(a.getBoundingClientRect().width);
+        return w >= 50 && w <= 80;
+      })()`);
+      if (ok) return true;
+      await sleep(250);
+    }
+    return false;
+  })();
   const after = await ev(`(() => {
     const a = document.querySelector('[data-testid="admin-sidebar"]');
     return { collapsed: a.dataset.collapsed, w: Math.round(a.getBoundingClientRect().width), ls: localStorage.getItem('wedding-admin-nav-collapsed') };
   })()`);
-  check('刷新后仍是收起态', after.collapsed === '1' && after.w === 60, `w=${after.w} localStorage=${after.ls}`);
+  check('刷新后折叠态已重新应用（轮询到生效）', collapsedApplied, `w=${after.w} ls=${after.ls}`);
+  // 宽度用带宽不用严格相等：收起态约 60px，展开约 200px+，实测遇到过
+  // 亚像素取整 61 的偶发假红（2026-10-24 复跑一次绿一次红）——带宽仍然
+  // 能抓住「没记住折叠」（那会是 200+），但不再被 1px 的取整抖动咬。
+  check('刷新后仍是收起态', after.collapsed === '1' && after.w >= 50 && after.w <= 80,
+    `w=${after.w} localStorage=${after.ls}`);
 
   // ---------------------------------------------------------------- ⑥ 网格列数
   console.log('\n============ ⑤ 控制台网格列数（内容区变窄后） ============');
@@ -207,9 +244,10 @@ try {
   })()`);
   check('1366 下仍是 3 列', grid.n === 3, `${grid.n} 列 × ${grid.first}px（容器 ${grid.w}px）`);
 
-  // ---------------------------------------------------------------- 七个 Tab 冒烟
-  console.log('\n============ ⑥ 七个 Tab 冒烟（横向溢出 / 内容非空） ============');
-  const TAB_KEYS = ['overview', 'activity', 'bullets', 'mediaLibrary', 'users', 'invite', 'screen'];
+  // ---------------------------------------------------------------- 六个 Tab 冒烟
+  console.log('\n============ ⑥ 五个 Tab 冒烟（横向溢出 / 内容非空） ============');
+  // 2026-11-08：回执并入「邀请函」（页内一级页签），左导航从 6 项收成 5 项
+  const TAB_KEYS = ['overview', 'mediaLibrary', 'invite', 'screen', 'mini'];
   for (const key of TAB_KEYS) {
     await ev(`(() => { const b = document.querySelector('[data-tab="${key}"]'); if (b) b.click(); return 1; })()`);
     await sleep(1400);

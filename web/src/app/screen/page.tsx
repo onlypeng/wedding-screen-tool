@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import BackgroundFx, { normalizeBackground } from '@/components/screen/BackgroundFx';
 import ImagesCarousel from '@/components/screen/ImagesCarousel';
 import BulletLayer from '@/components/screen/BulletLayer';
+import ShakeOverlay from '@/components/screen/ShakeOverlay';
+import QuizOverlay from '@/components/screen/QuizOverlay';
+import CatchOverlay from '@/components/screen/CatchOverlay';
+import VoteOverlay from '@/components/screen/VoteOverlay';
 import MusicPlayer from '@/components/screen/MusicPlayer';
 import VideoOverlay from '@/components/screen/VideoOverlay';
 import AnnounceBanner from '@/components/screen/AnnounceBanner';
@@ -237,6 +241,12 @@ export default function ScreenPage() {
           // 其余（含旧的动作类 code 3/4/5/6/8/10/11/12/13/14）一律忽略：
           // 状态已由快照承载，重复处理会导致「同一件事做两遍」。
           // 未知 code 静默忽略是既有兼容红线（未来 code 到达旧大屏不会被打挂）。
+          //
+          // 例外由子树自己消费，不走这里：
+          //   · code 23~26 各互动玩法（摇一摇 / 默契问答 / 接福气 / 心动投票）
+          //     → 各自的 Overlay（高频事件，独立通道）
+          // 它们的订阅是自包含的，所以本页对这些 code 的「忽略」是**正确行为**，
+          // 不是漏接 —— 将来别为了「统一」把它们的处理搬到这里来。
           break;
       }
     });
@@ -311,6 +321,18 @@ export default function ScreenPage() {
         enabled={overlay ? overlay.bulletEnabled : true}
         clearSignal={overlay ? overlay.clearSeq : 0}
       />
+      {/* 摇一摇榜单（code 23）—— 高频事件，刻意不进快照，所以也不从这里传 props：
+          每条上报都递增 rev 会把快照刷爆，服务端把它聚合成整轮状态后按 500ms 节流推送，
+          并每 2s 心跳重播，因此它本身就是可覆盖的状态。
+          组件自己订阅 WS，本页只负责把它放进图层顺序里。 */}
+      <ShakeOverlay />
+      {/* 另外三款互动玩法（code 24/25/26）—— 与摇一摇同一套约定：
+          高频事件、刻意不进快照，所以同样不从这里传 props，各自订阅 WS。
+          本页只负责把它们按 z-index 排进图层（问答 13 / 接福气 14 / 投票 15：
+          都在弹幕 10 之上、视频 20 之下，视频在播时游戏层不会糊住画面）。 */}
+      <QuizOverlay />
+      <CatchOverlay />
+      <VoteOverlay />
       {/* masterMute = 大屏声音总开关（配置 screen.masterMute）。
           音乐与视频**各自都要**把它接进去 —— 它是全场静音，不是「音乐专用」。
           musicMute = **只静音背景音乐**（配置 screen.musicMute），只接给音乐 ——

@@ -1,0 +1,7 @@
+{
+    "usingComponents": {
+        "t-icon": "tdesign-miniprogram/icon/icon"
+    },
+    "navigationBarTitleText": "互动",
+    "navigationBarBackgroundColor": "#FDF8F2"
+}

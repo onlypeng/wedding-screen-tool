@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import ConfirmDialog from './ConfirmDialog';
 import { ListError, ListLoading } from './ListStates';
 import { useAsyncGuard } from '@/lib/useAsyncGuard';
+import { clampExistingImages } from '@/lib/adminApi';
 import MediaBatchBar from './media-lib/MediaBatchBar';
 import MediaBatchModal from './media-lib/MediaBatchModal';
 import MediaEditModal from './media-lib/MediaEditModal';
@@ -54,6 +55,8 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
   const [batchOpen, setBatchOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<MediaRow | null>(null);
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [confirmClamp, setConfirmClamp] = useState(false);
+  const [clampBusy, setClampBusy] = useState(false);
 
   /**
    * 忙碌态一律由「互斥守卫」驱动，而不是裸 `useState`：
@@ -117,6 +120,38 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
     });
   };
 
+  /**
+   * 存量一键治理（P0-2 收尾）：把库里超限的图按上传同一套规则原地重编码。
+   *
+   * <p>为什么要二次确认：这一步会<b>替换库里的字节</b>（原图不可恢复）。
+   * 但它是安全的——id 不变，share.imageUrl / 邀请函照片 / 大屏勾选全部不断
+   * 引用；本来就合规的图一个字节不动；重复点是幂等的。
+   */
+  const doClampExisting = () =>
+    runBusy(async () => {
+      setClampBusy(true);
+      try {
+        const res = await clampExistingImages();
+        if (res.code !== 200 || !res.data) {
+          showToast(res.msg || '治理失败，请稍后重试', 'error');
+          return;
+        }
+        const r = res.data;
+        const mb = (r.savedBytes / 1048576).toFixed(1);
+        showToast(
+          r.clamped > 0
+            ? `治理完成：${r.clamped} 张被压缩，共节省 ${mb}MB（${r.scanned} 张扫描，${r.untouched} 张本就合规）`
+            : `无需治理：${r.scanned} 张图全都合规`,
+        );
+        setConfirmClamp(false);
+        await lib.reload();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '治理失败，请稍后重试', 'error');
+      } finally {
+        setClampBusy(false);
+      }
+    });
+
   const uploadEntries = Array.from(lib.uploads.entries());
 
   const paneProps = {
@@ -143,6 +178,7 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
                 type="button"
                 onClick={() => lib.setKind(tab.key)}
                 aria-current={on}
+                data-media-kind={tab.key}
                 className={
                   'inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm transition-all ' +
                   (on
@@ -179,6 +215,8 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
         onToggleBatchMode={() => setBatchMode((v) => !v)}
         onCreateGroupApply={applyCreateGroup}
         onCreateTagApply={applyCreateTag}
+        onClampExisting={lib.kind === 'image' ? () => setConfirmClamp(true) : undefined}
+        clampBusy={clampBusy}
       />
 
       {batchMode ? (
@@ -262,6 +300,20 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
           pool={lib.pool}
           onClose={() => setBatchOpen(false)}
           onApply={applyBatch}
+        />
+      ) : null}
+
+      {confirmClamp ? (
+        <ConfirmDialog
+          title="治理存量超大图"
+          message={
+            '把图片库里超过 1920 边的图按上传同一套规则原地压缩（可能转为 JPEG）。' +
+            '图片 id 不变，分享封面 / 邀请函照片 / 大屏勾选的引用都不会断；' +
+            '本来就合规的图一个字节不动，重复点是幂等的。原图字节不可恢复，确定继续吗？'
+          }
+          confirmText="开始治理"
+          onCancel={() => setConfirmClamp(false)}
+          onConfirm={doClampExisting}
         />
       ) : null}
 

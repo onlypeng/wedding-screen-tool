@@ -1,0 +1,527 @@
+/**
+ * 通用组件层 —— 现代轻奢婚礼
+ *
+ * 约定：
+ * 1. 类名统一 wb- 前缀，避免与 TDesign 冲突；
+ * 2. 色值/间距/圆角一律 var(--wb-*)，本文件不出现裸色值；
+ * 3. 强调位（按钮、高亮）用 var(--wb-accent)，可被服务端下发的强调色覆盖；
+ * 4. 页面 wxss 只写「该页独有」的布局，能复用的一律调这里的类。
+ */
+
+@import "/styles/tokens.wxss";
+
+/* ==================== 页面与分区 ==================== */
+
+.wb-page {
+    min-height: 100vh;
+    padding: var(--wb-space-8) var(--wb-space-8) calc(var(--wb-space-8) + env(safe-area-inset-bottom));
+    background-color: var(--wb-color-cream-100);
+}
+
+.wb-section {
+    margin-bottom: var(--wb-space-8);
+}
+
+.wb-section-title {
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    letter-spacing: 1rpx;
+}
+
+.wb-section-desc {
+    margin-top: var(--wb-space-2);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+}
+
+/* 底部安全区占位（固定输入栏、底部按钮条用） */
+.wb-safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* ==================== 主数字（摇一摇次数 / 福气值…） ==================== */
+
+/*
+ * 摇一摇与接福气原本各自写了一份 .hero / .hero-num / .hero-label，
+ * 字号一个 140 一个 120 —— 单页看不出来，两个玩法挨着切就散了。
+ * 收敛到这里，两页共用同一副「大数字 + 说明」骨架。
+ */
+.wb-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--wb-space-8) var(--wb-space-6) var(--wb-space-10);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-sm);
+    margin-bottom: var(--wb-space-6);
+}
+
+/* 大数字是本区的主角：用强调色 + 大字号，让「动一下就有反馈」成立 */
+.wb-hero__num {
+    font-size: 140rpx;
+    font-weight: var(--wb-weight-bold);
+    line-height: 1.1;
+    color: var(--wb-accent);
+    /* 数字宽度会变（9 → 10），等宽数字避免整块左右抖 */
+    font-variant-numeric: tabular-nums;
+}
+
+.wb-hero__label {
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-300);
+    letter-spacing: 2rpx;
+}
+
+/* ==================== 卡片 ==================== */
+
+/*
+ * 白卡压在奶油底上，只靠阴影边缘会「糊」—— 加一道 1rpx 细边把轮廓收干净，
+ * 这是整站卡片看着是否精致的关键一处（八个页面共用，改这里等于改全站）。
+ */
+.wb-card {
+    background-color: var(--wb-color-white);
+    border: 1rpx solid var(--wb-color-border);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-sm);
+    padding: var(--wb-space-8);
+    overflow: hidden;
+}
+
+/* 入口卡（互动中心那种「图标在上、文字在下」的竖版卡）：结构与 .wb-cell 不同，
+   所以不复用横向的 .wb-cell，而是这一份竖版 —— 两者共用同一套圆角/阴影/细边。 */
+.wb-entry {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: calc((100% - var(--wb-space-6)) / 2);
+    margin-bottom: var(--wb-space-6);
+    padding: var(--wb-space-8) var(--wb-space-6);
+    background-color: var(--wb-color-white);
+    border: 1rpx solid var(--wb-color-border);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-sm);
+    transition: transform var(--wb-duration-fast) var(--wb-ease-standard);
+}
+
+.wb-entry--hover {
+    transform: scale(0.97);
+    background-color: var(--wb-color-cream-50);
+}
+
+.wb-entry__badge {
+    position: absolute;
+    top: var(--wb-space-2);
+    right: var(--wb-space-2);
+    padding: 0 var(--wb-space-2);
+    font-size: var(--wb-font-xs);
+    line-height: var(--wb-lh-tight);
+    color: var(--wb-color-white);
+    background-color: var(--wb-color-ink-300);
+    border-radius: var(--wb-radius-full);
+}
+
+.wb-entry__icon {
+    width: 96rpx;
+    height: 96rpx;
+    border-radius: var(--wb-radius-full);
+    background: var(--wb-tint-gold-weak);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--wb-space-6);
+}
+
+.wb-entry__title {
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-tight);
+    /* 两列卡：标题只给一行，超长省略 —— 否则一张卡被标题撑高、同排另一张跟着拉长，网格就不齐了 */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wb-entry__desc {
+    margin-top: var(--wb-space-1);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+    /* 说明最多两行：玩法文案长短不一，不夹住的话同排两张卡高低不一（实测 4 条入口里
+       「摇一摇」的说明比「投个票」长一倍，第二排就错位了）。 */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+/* ==================== 按钮 ==================== */
+
+.wb-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 96rpx;
+    border-radius: var(--wb-radius-pill);
+    background: var(--wb-gradient-accent);
+    color: var(--wb-color-white);
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-semibold);
+    letter-spacing: 2rpx;
+    box-shadow: var(--wb-shadow-md);
+    transition: transform var(--wb-duration-fast) var(--wb-ease-standard);
+}
+
+.wb-btn:active {
+    transform: scale(0.98);
+}
+
+/* ==================== 列表单元 ==================== */
+
+.wb-cell {
+    display: flex;
+    align-items: center;
+    min-height: 128rpx;
+    padding: var(--wb-space-6) var(--wb-space-8);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-lg);
+    margin-bottom: var(--wb-space-4);
+    box-shadow: var(--wb-shadow-xs);
+}
+
+.wb-cell__body {
+    flex: 1;
+    min-width: 0;
+}
+
+.wb-cell__title {
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-medium);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+}
+
+.wb-cell__desc {
+    margin-top: var(--wb-space-1);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+}
+
+.wb-cell__extra {
+    margin-left: var(--wb-space-4);
+    flex-shrink: 0;
+}
+
+/* 自写箭头：不依赖图标库里是否存在 chevron 图标 */
+.wb-cell__chevron {
+    width: 16rpx;
+    height: 16rpx;
+    border-top: 3rpx solid var(--wb-color-ink-300);
+    border-right: 3rpx solid var(--wb-color-ink-300);
+    transform: rotate(45deg);
+}
+
+/* ==================== 空状态 ==================== */
+
+.wb-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--wb-space-16) var(--wb-space-8);
+}
+
+.wb-empty__icon {
+    width: 96rpx;
+    height: 96rpx;
+    margin-bottom: var(--wb-space-6);
+    opacity: 0.9;
+}
+
+.wb-empty__text {
+    font-size: var(--wb-font-base);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+    text-align: center;
+}
+
+/* ==================== 提示横幅 ==================== */
+
+.wb-banner {
+    display: flex;
+    align-items: center;
+    padding: var(--wb-space-4) var(--wb-space-6);
+    border-radius: var(--wb-radius-md);
+    font-size: var(--wb-font-sm);
+    line-height: var(--wb-lh-base);
+    margin-bottom: var(--wb-space-6);
+}
+
+.wb-banner--info {
+    background-color: var(--wb-tint-info);
+    color: var(--wb-color-info);
+}
+
+.wb-banner--warning {
+    background-color: var(--wb-tint-warning);
+    color: var(--wb-color-warning);
+}
+
+/* ==================== 弹窗 ==================== */
+
+.wb-dialog {
+    width: 560rpx;
+    border-radius: 40rpx;
+    background-color: var(--wb-color-white);
+    overflow: hidden;
+    box-shadow: var(--wb-shadow-lg);
+}
+
+/* 弹窗底部：只负责留白，按钮自己带高度 */
+.wb-dialog__footer {
+    padding: 0 var(--wb-space-8) var(--wb-space-10);
+}
+
+/* ==================== 页头 / 页脚（全站同一副骨架） ==================== */
+
+/*
+ * 为什么把抬头收进共享层：八个页面原本各自写一份 `.head` / `.footer`，
+ * 字距、留白、页脚字间距都不一样 —— 单个页面看不出问题，来回切就散了。
+ * 抽出来之后「婚礼的调性」只在这一个地方定义。
+ */
+.wb-page-head {
+    padding: var(--wb-space-6) var(--wb-space-2) var(--wb-space-8);
+}
+
+.wb-page-head__title {
+    position: relative;
+    padding-left: var(--wb-space-5);
+    font-size: var(--wb-font-lg);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    letter-spacing: 2rpx;
+    line-height: var(--wb-lh-tight);
+}
+
+/* 左侧那道香槟金竖线：整站唯一的「装饰性」元素，用它把各页抬头串成一套 */
+.wb-page-head__title::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 6rpx;
+    bottom: 6rpx;
+    width: 6rpx;
+    border-radius: var(--wb-radius-full);
+    background: var(--wb-gradient-champagne);
+}
+
+.wb-page-head__sub {
+    margin-top: var(--wb-space-2);
+    padding-left: var(--wb-space-5);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+}
+
+.wb-page-foot {
+    margin-top: var(--wb-space-10);
+    text-align: center;
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-300);
+    letter-spacing: 2rpx;
+}
+
+/* ==================== 统计条（参与人数 / 总次数…） ==================== */
+
+.wb-stat {
+    display: flex;
+    margin-bottom: var(--wb-space-8);
+}
+
+.wb-stat__item {
+    flex: 1;
+    padding: var(--wb-space-5) 0;
+    text-align: center;
+    background-color: var(--wb-color-cream-200);
+    border-radius: var(--wb-radius-md);
+}
+
+/*
+ * 用相邻兄弟选择器而不是 `:first-child { margin-right }`：
+ * 后者只在「正好两项」时好看，第三项开始就会贴在一起 —— 接福气那页有三项。
+ */
+.wb-stat__item+.wb-stat__item {
+    margin-left: var(--wb-space-4);
+}
+
+.wb-stat__num {
+    font-size: var(--wb-font-xl);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-champagne-dark);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--wb-lh-tight);
+}
+
+.wb-stat__label {
+    margin-top: var(--wb-space-1);
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-500);
+}
+
+/* ==================== 倒计时进度条 ==================== */
+
+.wb-cd {
+    margin-top: var(--wb-space-6);
+}
+
+.wb-cd__track {
+    height: 12rpx;
+    border-radius: var(--wb-radius-full);
+    background-color: var(--wb-color-ink-100);
+    overflow: hidden;
+}
+
+.wb-cd__fill {
+    height: 100%;
+    border-radius: var(--wb-radius-full);
+    background: var(--wb-gradient-accent);
+    transition: width var(--wb-duration-base) var(--wb-ease-standard);
+}
+
+.wb-cd__text {
+    margin-top: var(--wb-space-3);
+    text-align: center;
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+}
+
+/* ==================== 「等待开始」占位 ==================== */
+
+.wb-wait {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--wb-space-12) var(--wb-space-8);
+    text-align: center;
+}
+
+.wb-wait__title {
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+}
+
+.wb-wait__hint {
+    margin-top: var(--wb-space-3);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+}
+
+/* 等待态上方的图标：与标题之间要留一口气，别贴着 */
+.wb-wait__icon {
+    margin-bottom: var(--wb-space-6);
+    opacity: 0.9;
+}
+
+/* ==================== 行内提示（已作答 / 已投票 / 小贴士） ==================== */
+
+/*
+ * 问答与投票原本各写一份 .note，只有上边距不同（一个 4 一个 2）。
+ * 这种「差一点点」的重复最难被发现，也最该收进共享层。
+ */
+.wb-note {
+    margin-top: var(--wb-space-4);
+    text-align: center;
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-champagne-dark);
+}
+
+/* 中性提示：还没动手时才说的一句话，不该抢已作答那句的注意力 */
+.wb-note--tip {
+    color: var(--wb-color-ink-300);
+}
+
+/* ==================== 实时榜单（摇一摇 / 问答 / 接福气 / 投票共用） ==================== */
+
+.wb-rank {
+    margin-top: var(--wb-space-4);
+}
+
+.wb-rank__row {
+    display: flex;
+    align-items: center;
+    padding: var(--wb-space-4) var(--wb-space-6);
+    margin-bottom: var(--wb-space-3);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-md);
+    box-shadow: var(--wb-shadow-xs);
+}
+
+/* 自己那一行描边高亮：昵称重名时可能高亮错人，但榜单本来就没带 openid（隐私优先） */
+.wb-rank__row--me {
+    border: 2rpx solid var(--wb-accent);
+    background-color: var(--wb-tint-accent);
+}
+
+.wb-rank__no {
+    width: 56rpx;
+    height: 56rpx;
+    flex-shrink: 0;
+    border-radius: var(--wb-radius-full);
+    background-color: var(--wb-color-cream-200);
+    color: var(--wb-color-ink-500);
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-semibold);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/*
+ * 前三名换成香槟金：一眼能看出「头部」，不需要额外图例。
+ *
+ * 只给一个 --top 而不是按名次逐个写 --1/--2/--3：
+ * 类名要靠拼接生成的话（class="wb-rank__no--{{rank}}"），tools/verify-ui.js 的静态检查
+ * 会把它当成未定义的类名报出来 —— 断言工具看不见的选择器，等于以后没法回归。
+ */
+.wb-rank__no--top {
+    background: var(--wb-gradient-champagne);
+    color: var(--wb-color-white);
+}
+
+.wb-rank__avatar {
+    width: 64rpx;
+    height: 64rpx;
+    border-radius: var(--wb-radius-full);
+    border: 1rpx solid var(--wb-color-border);
+    margin: 0 var(--wb-space-4);
+    flex-shrink: 0;
+    /* aspectFit 后横图会在上下留白、竖图在左右留白，得给个底色才不是突兀的一块白 */
+    background-color: var(--wb-color-cream-200);
+}
+
+.wb-rank__name {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--wb-font-base);
+    color: var(--wb-color-ink-900);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.wb-rank__value {
+    flex-shrink: 0;
+    margin-left: var(--wb-space-4);
+    font-size: var(--wb-font-md);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-champagne-dark);
+    font-variant-numeric: tabular-nums;
+}

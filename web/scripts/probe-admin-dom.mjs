@@ -11,7 +11,7 @@ const PORT = 9262;
 const PWD = 'test-admin-pwd';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 
 const profile = mkdtempSync(path.join(tmpdir(), 'edge-dump-'));

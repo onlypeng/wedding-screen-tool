@@ -17,7 +17,10 @@ import vip.maosi.weddingServer.support.TestSecurityHelper;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,13 +66,27 @@ class ManageControllerTest {
         ReflectionTestUtils.setField(controller, "siteRuntimeState", siteRuntimeState);
 
         JwtAuthFilter filter = new JwtAuthFilter(jwtProp, jwtTokenService);
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).addFilters(filter).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new vip.maosi.weddingServer.error.GlobalErrorHandler())
+                .addFilters(filter).build();
+    }
+
+    /**
+     * POST /manage/login：密码走 JSON body。
+     *
+     * <p>GET 查询串传口令会落进 access log / 浏览器历史 / 代理日志，已废弃
+     * （端点改成 POST 后 GET 直接 405，见 {@code login_getMethod_shouldReject}）。
+     */
+    private static MockHttpServletRequestBuilder loginPost(String pwd) {
+        return post("/manage/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pwd\":\"" + pwd + "\"}");
     }
 
     @Test
     @DisplayName("manage/login 密码正确 → 签发 ADMIN Token（含 token/role/expiresIn）")
     void login_success_shouldReturnAdminToken() throws Exception {
-        mockMvc.perform(get("/manage/login").param("pwd", ADMIN_PWD))
+        mockMvc.perform(loginPost(ADMIN_PWD))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.msg").value("登录成功"))
@@ -81,7 +98,7 @@ class ManageControllerTest {
     @Test
     @DisplayName("manage/login 密码错误 → code = -3")
     void login_wrongPwd_shouldReturnMinus3() throws Exception {
-        mockMvc.perform(get("/manage/login").param("pwd", "wrong"))
+        mockMvc.perform(loginPost("wrong"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(-3))
                 .andExpect(jsonPath("$.msg").value("密码错误"));
@@ -154,10 +171,10 @@ class ManageControllerTest {
     void login_prefersSiteAdminPassword() throws Exception {
         siteConfigProp.getAdmin().setPassword("site-pwd-1");
         // 旧键仍是 test-admin-pwd：site 键已配置时应优先
-        mockMvc.perform(get("/manage/login").param("pwd", "site-pwd-1"))
+        mockMvc.perform(loginPost("site-pwd-1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
-        mockMvc.perform(get("/manage/login").param("pwd", ADMIN_PWD))
+        mockMvc.perform(loginPost(ADMIN_PWD))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(-3));
     }
@@ -180,8 +197,30 @@ class ManageControllerTest {
         MockMvc fresh = MockMvcBuilders.standaloneSetup(controller)
                 .addFilters(new JwtAuthFilter(jwtProp, new JwtTokenService(jwtProp))).build();
 
-        fresh.perform(get("/manage/login").param("pwd", ""))
+        fresh.perform(loginPost("whatever-not-empty"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(-3));
+    }
+
+    @Test
+    @DisplayName("GET /manage/login → 400 + code -1（查询串传口令的旧门已焊死）")
+    void login_getMethod_shouldReject() throws Exception {
+        // 状态码照线上真实行为断言：GlobalErrorHandler 把「方法不支持」映射成 400
+        // （本项目的错误统一走 {code,msg} 信封，不是裸 405）
+        mockMvc.perform(get("/manage/login").param("pwd", ADMIN_PWD))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(-1))
+                .andExpect(jsonPath("$.msg").value(org.hamcrest.Matchers.containsString("不支持GET请求方式")));
+    }
+
+    @Test
+    @DisplayName("POST /manage/login 空密码体 → code -3（业务信封，不走校验机制）")
+    void login_blankBody_shouldReturnMinus3() throws Exception {
+        mockMvc.perform(post("/manage/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pwd\":\"\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-3))
+                .andExpect(jsonPath("$.msg").value("密码不能为空"));
     }
 }

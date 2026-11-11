@@ -1,263 +1,258 @@
-## 👩‍❤️‍👨👩‍❤️‍👨WeddingShow-婚庆项目👩‍❤️‍👨👩‍❤️‍👨
+# 婚礼大屏工具
 
-> 2023年10月11日更新：我在2023年10月已完成婚礼，项目也在我的婚礼上使用过了，稳定无BUG，亲友们也在积极参与，也调动了大家的热情，也为婚礼添加了一些不同的元素。
->
-> 开源本项目，欢迎大家fork，star
->
-> 有BUG欢迎提issue
+> 把「请柬 · 现场大屏 · 宾客互动 · 后台控制」收进一套系统的婚礼现场工具。
 
-> ✨重构说明：项目已由「四端分仓」重构为「Web 单体（Next.js）+ 原生小程序 + 单一后端」的结构。
-> 原独立的 `H5/`、`bigScreen/`、`activity-miniProgram/` 已分别合并进 `web/` 与 `miniprogram/`，并统一改用 **JWT（`Authorization: Bearer`）** 鉴权。
+婚礼现场通常要同时跑好几摊：给亲友发的 H5 请柬、投影上的照片墙与弹幕、宾客扫码参与的抽奖/互动，
+以及一个能把这些串起来的后台。**婚礼大屏工具**把四端做成一个仓库、一个后端、一套配置：
 
----
-
-## 🗂 项目结构
-
-| 文件夹                    | 语言/框架                | 项目说明                                                            |
-| ------------------------- | ------------------------ | ------------------------------------------------------------------- |
-| 🚀`web/`                   | Next.js 14 / React 18 / TS | Web 单体：`/invitation` 婚礼邀请函（H5）+ `/screen` 大屏（轮播弹幕） |
-| 🚀`miniprogram/`           | 原生小程序 / TS          | 婚庆抽奖活动、发送弹幕、后台管理的小程序                            |
-| 🚀`server/weddingServer/`  | Java 17 / Spring Boot 3  | 后台服务（含 JWT 鉴权、WebSocket 大屏推送）                         |
-| 🚀`docs/`                  | Markdown                 | 需求文档（PRD）与系统架构设计文档                                   |
-| 🚀`wedding_show.sql`       | MySQL                    | 数据库结构                                                          |
-
-> 邀请函页面 fork 自 Github 开源项目，进行了部分优化修改，添加了微信分享卡片效果展示。
-
-架构分层与 API 契约详见 [`docs/02-architecture.md`](docs/02-architecture.md)，需求详见 [`docs/01-prd.md`](docs/01-prd.md)。
+| 端 | 入口 | 说明 |
+| --- | --- | --- |
+| 💌 邀请函 | `/invitation` | 手机竖屏逐屏动画请柬，9 套模板，支持照片槽位、地图导航、微信分享、私密口令、出席回执 |
+| 🖥 现场大屏 | `/screen` | 照片墙 + 弹幕 + 互动玩法，投到投影/电视上，由管理台实时控制 |
+| 🎛 管理台 | `/admin` | 大屏控制台、统一媒体库、邀请函编辑器、小程序数据（抽奖 / 弹幕 / 用户） |
+| 📱 小程序 | `miniprogram/` | 抽奖、发弹幕、摇一摇 / 答题 / 投票 / 接喜等现场玩法 |
+| ⚙️ 后端 | `server/weddingServer/` | 配置中心、媒体库、图片管道、WebSocket 推送、JWT 鉴权、微信登录与分享签名 |
 
 ---
 
-### 🌈部署说明
+## 目录
 
-## ✅Web 单体（`web/`，Next.js）
+- [功能一览](#功能一览)
+- [技术栈](#技术栈)
+- [仓库结构](#仓库结构)
+- [快速开始](#快速开始)
+- [配置分层](#配置分层)
+- [两条必须遵守的约定](#两条必须遵守的约定)
+- [验收脚本](#验收脚本)
+- [常见问题](#常见问题)
+- [文档索引](#文档索引)
+- [许可证与来源](#许可证与来源)
 
-路由：`/` → 重定向到 `/invitation`；`/invitation` 婚礼邀请函；`/screen` 大屏轮播与弹幕；`/admin` 管理台（大屏控制台 + 统一媒体库）。
+---
 
-🥰启动说明（在 `web/` 目录下执行）：
+## 功能一览
+
+**邀请函（`/invitation`）**
+
+- 7 屏纵向翻页（触摸 / 滚轮），逐元素入场 + 二次退场（`data-time` / `data-sec` / `data-sectime`）；
+- 9 套模板：`classic`（React 逐屏）+ 8 套静态长页（`chinese / cream / film / forest / garden / ins / modern / night`）；
+- 照片按「槽位」填充，支持焦点拖拽裁剪；每套模板独立照片组（切模板不互相覆盖）；
+- 地点选点与一键导航（高德 / 百度双服务商，坐标系随服务商存）；
+- 微信分享卡片、私密访问口令、一客一链接（`?to=称呼`）、出席回执（RSVP）。
+
+**现场大屏（`/screen`）**
+
+- 照片墙 4 模板（`full / frame / polaroid / kenburns`）+ 切换特效（淡入、滑动、翻页、百叶窗、擦除等）与随机模式；
+- 动态背景（星空 / 爱心 / 花瓣 / 光斑 / 雪）与流星等氛围元素；
+- 弹幕、摇一摇、答题、投票等互动玩法，由管理台开关；
+- 断网占位、资源预取缓存、预览通道（`role=preview`，不占在线台数）。
+
+**管理台（`/admin`）**
+
+- 大屏控制台：预览 / 现场快捷 / 环节编排（cue）/ 图片 / 音乐 / 视频 六张实时卡；
+- 统一媒体库：音乐、图片、视频三子库分离，分组与标签、批量操作、缩略图管道；
+- 邀请函编辑器：模板、照片、文案、音乐、视频、地图六个页签 + 实时手机预览；
+- 小程序数据：抽奖活动与中奖名单、弹幕审核、用户管理。
+
+**小程序（`miniprogram/`）**
+
+- 抽奖（参与 / 开奖 / 中奖名单）、弹幕发送（60 字、2 秒频控，服务端兜底）；
+- 摇一摇 / 答题 / 投票 / 接喜等互动玩法；
+- 头像是独立直链（`/avatar/raw/**`），不进媒体库。
+
+---
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| Web | Next.js 14（App Router）· React 18 · TypeScript · Tailwind CSS |
+| 后端 | Java 17 · Spring Boot 3.1 · MyBatis · WebSocket · JWT |
+| 数据库 | MySQL（生产）/ SQLite（本机调试 `profiles=test,sqlite`） |
+| 小程序 | 原生微信小程序 · TypeScript |
+| 验收 | Node 脚本 + Chrome DevTools Protocol（无头 Edge 驱动） |
+
+---
+
+## 仓库结构
+
+```
+wedding-screen-tool/
+├── web/                        Next.js 单体（邀请函 / 大屏 / 管理台 / 静态邀请函模板）
+│   ├── src/app/                路由：/invitation /screen /admin
+│   ├── src/components/
+│   │   ├── invitation/         经典逐屏（Section0..6 + 动画引擎）
+│   │   ├── screen/             大屏渲染（照片墙、动态背景、弹幕、互动）
+│   │   └── admin/              管理台（控制台 / 媒体库 / 邀请函编辑器 / 小程序）
+│   ├── src/lib/                纯逻辑：配置、媒体地址、坐标换算、大屏控制台类型
+│   ├── public/invite/          8 套静态邀请函模板 + 公共 JS/CSS
+│   └── scripts/                验收脚本（verify-* / probe-* / shot-*）
+├── server/weddingServer/       Spring Boot 后端
+│   ├── src/main/java/.../      controller / service / mapper / dto / meta / security / ws
+│   ├── src/main/resources/     application*.yaml（含公开配置的默认值）
+│   └── src/test/resources/     sqlite profile 与建表脚本（调试库）
+├── miniprogram/                原生微信小程序
+├── docs/                       需求与架构文档（索引见 docs/README.md）
+└── wedding_show.sql            MySQL 库结构与初始数据
+```
+
+---
+
+## 快速开始
+
+### 0. 环境
+
+- Node.js ≥ 18、npm
+- JDK 17、Maven 3.9
+- 微信开发者工具（只有跑小程序时需要）
+
+### 1. 后端（默认 8899）
 
 ```bash
-npm install        # 安装依赖
-npm run dev        # 开发模式（默认 http://localhost:3000）
-npm run build      # 生产构建
-npm run start      # 启动生产服务（默认 3000 端口）
+cd server/weddingServer
+
+# 首次：编译 + 生成依赖清单（cp.txt）
+mvn -DskipTests test-compile
+mvn -DskipTests dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+
+# 起本机调试后端（profiles=test,sqlite，首次启动自动建表并灌演示数据）
+node run-debug-backend.cjs
 ```
 
-🥰需要进行修改的地方：环境变量（复制 `.env.example` 为 `.env.local`）
+- 就绪判定：`curl http://127.0.0.1:8899/config/public` 返回 `200`；
+- 找不到 `java` 时脚本会直接提示两种解法：设 `JAVA_HOME`（推荐）或 `JAVA_BIN`；
+  它按 `JAVA_BIN` → `JAVA_HOME/bin/java` → Windows 常见安装目录 → `PATH` 依次查找；
+- 调试库是 SQLite（`target/` 下的文件），删掉即回到干净状态；
+- 生产：`mvn -DskipTests package` 后 `java -jar`，用 `application-prod.yaml`（MySQL，结构见 `wedding_show.sql`）；
+- 微信能力（小程序登录、公众号分享签名）需要真凭证，按下面任一种提供，**不进仓库**：
+  - 环境变量：`WX_MINI_APPID` / `WX_MINI_APPSECRET`（可选 `WX_PUBLIC_APPID` / `WX_PUBLIC_APPSECRET`）；
+  - 本地文件：`server/weddingServer/.local-secrets.json`（已 gitignore）。
+
+### 2. 前端（默认 3000）
 
 ```bash
-# web/.env.local
-NEXT_PUBLIC_API_BASE_URL=http://192.168.1.24:8888   # 后端 REST 地址，勿加 /api 前缀
-NEXT_PUBLIC_WS_URL=ws://192.168.1.24:8888/ws/weddingShow  # 后端 WebSocket 地址
+cd web
+cp .env.example .env.local     # 按需改后端 / WS 地址
+npm install
+npm run dev
 ```
 
-> 邀请函的微信分享卡片依赖后端 `getH5Config` 签名与公众号 JS 安全域名，需在后端配置 `share.*` 与公众号 `app-id/app-secret`（见后文后端配置），并在微信后台设置 JS 安全域名为你的部署地址。
+| 页面 | 地址 |
+| --- | --- |
+| 邀请函 | http://localhost:3000/invitation |
+| 现场大屏 | http://localhost:3000/screen |
+| 管理台 | http://localhost:3000/admin |
 
-### 🎛 管理台（`/admin`）
+管理台密码来自后端配置：调试库默认 `test-admin-pwd`（见 `src/test/resources/application-test.yaml`）。
 
-登录后进入管理台（沿用后端 `admin-password` / JWT 鉴权）。除活动、奖项、选手、弹幕、用户等既有页签外，提供两大核心操作台：
+> 用手机或另一台设备访问时，**必须用局域网 IP**（如 `http://192.168.10.13:3000`），
+> 不能用 `localhost` —— 原因见「两条必须遵守的约定」。
 
-**统一媒体库（`媒体库` 页签）** —— 音乐 / 图片 / 视频**三子库严格分离**（音乐/视频走 `media`、图片走 `image`），共用同一套工具栏与批量内核：
+### 3. 小程序
 
-- 上传（可多选、串行）、下载、单条编辑、删除（二次确认）；
-- **分组**（单选归属，含 `全部分组` 兜底）与**标签**（多选 chips，需同时命中）筛选，搜索框可搜“名称 / 文件名 / 分组 / 标签”；
-- 支持「新建分组 / 新建标签并就地应用到已勾选项」（未勾选时无法创建）；
-- **批量模式**：全选当前可见项、批量编辑（分组 / 标签 / 是否进大屏）、批量下载、批量删除；
-- 图片子库额外提供「一键推送刷新大屏」，通知大屏图片墙即时刷新。
+用微信开发者工具打开 `miniprogram/` 目录：
 
-**大屏控制台（`大屏控制` 页签）** —— 页头快捷 + 状态带 + **6 张实时卡片**：
-
-- 页头快捷：⟳ 刷新状态、📋 复制大屏地址、📦 缓存大屏资源、🧹 清理缓存、🔒 大屏密码；右侧显示「实时通道正常 / 实时通道异常 · 5s 轮询中」；
-- 6 张卡（网格，响应式 3 → 2 → 1 列）：**预览** → **现场快捷** → **环节编排（cue）** → **图片** → **音乐** → **视频**；预览卡内含 2×2 **状态带**（大屏连接 / 观众弹幕 / 控制器生命周期 / 活动）；
-- **缓存同步与清理**：📦「缓存大屏资源」通知在线大屏预取照片墙 / 音乐 / 视频（幂等、只补差额），随后短时轮询显示进度（`同步中 n/N` → `完成 n/N`）；🧹「清理缓存」带二次确认，可勾选 **「连本机一起清理」**（不勾选=只清在线大屏；勾选=连管理台浏览器本机缓存一并清除——本机与大屏同源，缓存是同一份桶）。
-
-### 🖥 大屏（`/screen`）
-
-- **动态背景 6 预设**：`none / stars / hearts / petals / bokeh / snow`（未知值一律回落 `stars`，容错优先）；
-- **照片墙 4 模板**：`full / frame / polaroid / kenburns`；**切换动画**：`fade / slide / cube / flip / coverflow + random`；
-- **随机入场特效**：`random` 模式下为每张照片随机挑选入场动画（`fx-zoom / fx-slide-left / fx-slide-right / fx-rot / fx-blur / fx-drop / fx-flip / fx-heart`，相邻两张不重复）；
-- **断网占位提示**：离线（WS 断连 >5s 或浏览器 `navigator.onLine === false`）且当前照片直链与 Base64 兜底都取不到时，显示「网络已断开 · 正在重连」占位层；恢复联网自动撤下并重新拉取。
-
-### 💌 邀请函（`/invitation`）
-
-- 7 屏纵向翻页（触摸 / 滚轮），逐屏入场动画；支持 **二次退场（`data-sec`）**：元素入场后停留 `data-sectime` 再切退场关键帧（`zoomOut` / `flipOutY` / `bounceOutUp` …；`flashing` / `pulseing` / `shake` 为循环退场），离屏/重进从 0 重放；
-- 首屏加载花字为**打字机**逐字输出（`Typewriter`，复刻原 `Printer.print` 节奏，带闪烁光标）。
-
-## ✅小程序（`miniprogram/`，原生微信小程序）
-
-发弹幕，送祝福，参与抽奖~（弹幕是所有发布人都会显示）
-
-> 📮 弹幕发送限制：单条**最多 60 字**，同一用户两次发送**间隔至少 2 秒**。小程序端做预校验，服务端（`BulletSendGuard`）**同样强制兜底**，客户端绕过校验也会被拒（超长/过频返回非 200 业务错误码）。
-
-**🎯连续在 1s 内点击小程序“首页”的“开奖倒计时”文字 5 次可以进入管理后台，输入密码即可进行中奖人查看、用户禁用、禁止发送弹幕、轮播图修改操作。**
-
-🥰启动说明：
-1. 下载微信开发者工具
-2. 申请 appid
-3. 微信后台获取 appid 对应的 secret，填入后端 yaml（见后文）
-4. 用微信开发者工具打开仓库根目录下的 **`miniprogram/`**（工程根，`project.config.json` 已配置 `miniprogramRoot: ./miniprogram/`）
-
-> `miniprogram/miniprogram/miniprogram_npm/` 为已在旧工程构建好的 npm 产物（tdesign-miniprogram、dayjs），已随仓库提供，开箱可运行；如需重建，可在开发者工具中执行「工具 → 构建 npm」。
-
-🥰需要修改的地方：接口地址 `miniprogram/miniprogram/utils/baseUrl.ts`（按小程序版本 `envVersion` 自动切换三环境）
-
-```ts
-const GDEnvs: Record<string, string> = {
-    develop: 'http://192.168.1.24:8888', // 开发版
-    trial: 'http://192.168.1.24:8888',   // 体验版
-    release: 'https://XXXXX.com',        // 正式版（部署方替换）
-}
-```
-
-## ✅后端（`server/weddingServer/`，Spring Boot 3）
-
-🥰启动说明：
-1. Maven 加载依赖
-2. 启动 Spring Boot 项目
-3. 默认端口 8888
-
-> ⚠️ 若环境变量中存在 `SERVER_PORT`，Spring Boot 会覆盖 `server.port`，请显式指定端口启动：
-> `java -jar weddingServer-0.0.1-SNAPSHOT.jar --server.port=8888`
-
-🥰需要修改的地方：`application.yaml` 激活相应 profile
-
-```yaml
-spring:
-  profiles:
-    active: prod
-```
-
-以及对应 `application-{profile}.yaml` 中的参数（数据库、微信、分享、管理密码、JWT）：
-
-```yaml
-spring:
-  datasource:
-    #测试环境
-    url: jdbc:mysql://localhost:3306/wedding_show?serverTimezone=GMT%2B8&characterEncoding=utf-8
-    username: xxxxxx
-    password: xxxxxx
-    hikari:
-      max-lifetime: 30000
-
-# JWT 鉴权配置（secret 必须替换为强随机串，≥32 字节；请勿使用占位值上线）
-jwt:
-  secret: your-very-strong-random-secret-at-least-32-bytes
-  user-expire: 604800   # 小程序用户 Token 有效期（秒）= 7 天
-  admin-expire: 7200    # 管理端 Token 有效期（秒）= 2 小时
-
-token:
-  wechat:
-    # 小程序配置
-    mini-program:
-      app-id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-      app-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-    # 公众号配置
-    public-program:
-      app-id: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-      app-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-
-# 分享 H5 配置（邀请函微信分享卡片四要素）
-share:
-  link: http://weddingshow.xxxxx.com/
-  title: xx和xx婚礼邀请函~
-  desc: 测试描述
-  image-url: http://xxxx.xxxxx.com/logo.jpg
-
-admin-password: xxxxx     # 小程序管理端登录密码
-send-bullet-able: true    # 是否允许宾客发送弹幕
-```
-
-**DockerFile** 文件可以用于 docker 镜像打包。
-
-### 🔐 JWT 鉴权说明
-
-- 登录接口成功后返回 **Token**（放在统一响应体的 `data` 对象中）：
-  - 小程序静默登录 `GET /wx/silentLogin` → `{ token, openid, role: "USER", expiresIn: 604800 }`
-  - 管理端登录 `GET /manage/login` → `{ token, role: "ADMIN", expiresIn: 7200 }`
-- 后续受保护请求统一在请求头携带：`Authorization: Bearer <token>`
-- **小程序用户 Token 有效期 7 天，管理端 Token 有效期 2 小时；无 refresh，过期后重新登录**。
-- Web 前端邀请函/大屏仅访问公开接口，无需 Token。
-- 后端通过自定义 `JwtAuthFilter` + 可配置白名单实现鉴权（未使用 Spring Security）；未授权返回 `HTTP 401`。
-
-### 🗄 数据库
-
-- 建库脚本：`wedding_show.sql`。**注意：中奖领取状态依赖 `activity_win.is_get` 列**（已在脚本中补齐）。
-- 小程序活动参数均可直接在数据库中配置，包括：
-
-  ✨奖品列表配置　✨中奖人数配置　✨开奖时间　✨活动文字描述等
-
-  **🎯修改位置：`activity`(活动) 和 `activity_prize`(活动奖品) 数据库表**
-
-| 字段(activity)    | 说明                  |
-| ----------------- | --------------------- |
-| activity_name     | 活动名称              |
-| activity_end_date | 活动结束时间,开奖时间 |
-| win_num           | 中奖人数              |
-| code              | timePrize ，抽奖code  |
-| activity_desc     | 活动描述              |
-
-| 字段(activity_prize) | 说明     |
-| -------------------- | -------- |
-| prize_name           | 奖品名称 |
-| count                | 数量     |
-| activity_id          | 活动id   |
-| order                | 排序码   |
-
-只需要一条活动(activity)数据，直接对应多个奖品(activity_prize)就行。(activity_prize)中的 activity_id 需要对应上 (activity) 的 id。
-
-注意：前端获取活动的 code 默认写的是 **timePrize**，无需特别修改，保持默认就行。
+1. `miniprogram/miniprogram/utils/baseUrl.ts` 改联调地址（真机需要 HTTPS 且已备案的域名，
+   或在小程序里开启「不校验合法域名」调试模式）；
+2. `project.config.json` 填自己的 `appid`；
+3. 后端地址要能从手机访问（同一局域网 / 内网穿透 / 反向代理）。
 
 ---
 
-### 🥰展示效果
+## 配置分层
 
-<table>
-  <tr>
-    <td>
-      <img decoding="async" src="http://static.wpaini.com/Snipaste_2023-06-30_13-52-57.png" width="100%">
-    </td>
-     <td>
-      <img decoding="async" src="http://static.wpaini.com/bbe8e2f9fd81ee1f0a54ca79840aff0.jpg" width="100%">
-     </td>
-  </tr>
-</table>
+```
+application.yaml              公共默认值（端口、JWT、公开配置的出厂值…）
+application-test.yaml         test profile（调试密码、占位凭证…）
+application-sqlite.yaml       sqlite 数据源 + schema/data 脚本位置
+application-prod.yaml         生产 profile（MySQL、真实域名）
+```
 
-大屏效果：
+- 管理台里保存的任何设置都写进 `site_setting.public`（JSON），读取时由 `SitePublicConfigService`
+  合并到出厂默认值之上；前端只认 `GET /config/public` 这一份「生效配置」。
+- **新增公开配置字段要一次改 8 处**（后端 DTO / 配置 Prop / `effective()` / yaml 默认值 /
+  小程序 `siteConfig.ts` / 管理台 `publicConfig.ts` / 前端类型 / 页面消费点），
+  漏一处就会出现「后台能改、前端读不到」。
 
-<table>
-  <tr>
-      <img decoding="async" src="http://static.wpaini.com/Snipaste_2023-06-30_14-20-20.png" width="100%">
-  </tr>
-</table>
+---
 
-小程序效果：
+## 两条必须遵守的约定
 
-<table>
-  <tr>
-      <td>
-        <img decoding="async" src="http://static.wpaini.com/507e031f63a8621bb161e99df5b9e9b.jpg" width="100%">
-      </td>
-      <td>
-        <img decoding="async" src="http://static.wpaini.com/be74c3b6dc719d13bd1b4cb16531564.jpg" width="100%">
-      </td>
-  </tr>
-  <tr>
-      <td>
-        <img decoding="async" src="http://static.wpaini.com/7d130fd7cacbeadf227e0af93248cb7.jpg" width="100%">
-      </td>
-     <td>
-        <img decoding="async" src="http://static.wpaini.com/e344c24843f35e1d2ac3bfebbeb4667.jpg" width="100%">
-      </td>
-  </tr>
-</table>
+### ① 媒体地址只给站内相对路径
 
-后端截图：
+照片 / 音乐 / 视频地址一律输出 `/image/raw/{id}`、`/media/raw/{id}` 这类**相对路径**，
+由 `next.config.mjs` 的 rewrites 在服务端转发到后端（`/image/raw`、`/image/thumb`、`/media`、`/avatar/raw`）。
 
-<table>
-  <tr>
-      <img decoding="async" src="http://static.wpaini.com/Snipaste_2023-06-29_17-31-36.png" width="100%">
-  </tr>
-</table>
+> 为什么不能拼后端绝对地址：服务端渲染时没有 `window`，拼出来是 `http://localhost:8899/...`，
+> 而客户端水合时算的是当前域名。React 水合**不修正属性**，后续重渲染又会判定「没变」，
+> 于是真实 DOM 永远停在 `localhost:8899` —— 本机打开一切正常，**手机打开全部裂图**。
 
-> 后记：这个项目开始是受到另一个开源项目的启发，想自己写一套自己用，感觉这样比较有意思。有需要的朋友可以拿去用，或者有更好的创意可以提建议或者PR
+### ② 新增后端路径要同步登记转发 + 白名单
 
-**如果以上说明看了之后依然觉得麻烦，可以给发邮件联系我，有偿帮忙部署**
+- `web/next.config.mjs` 的 `rewrites`：漏一条就是「外网 404、本机正常」；
+- 需要公开访问的接口还要同步 `jwt.white-list`（四个 yaml 各一份），并且**只登记精确路径**，
+  不要写 `/invite/:path*` 这类通配 —— 会把 8 套静态模板页一起截走，整页 401 白屏。
+
+---
+
+## 验收脚本
+
+`web/scripts/` 下共 100+ 个脚本，分三类：
+
+| 前缀 | 数量 | 用途 |
+| --- | --- | --- |
+| `verify-*` | 72 | 端到端验收：把「已经修好的行为」钉住，改坏了立刻红 |
+| `probe-*` | 36 | 排查探针：采样动画帧、量尺寸、抓网络、读像素 |
+| `shot-*` | 11 | 截图脚本（改造前后对比、版式复核） |
+
+```bash
+cd web
+node scripts/verify-invite-classic-fixes.mjs   # 单个跑
+npm run verify:screen                          # 常用入口（见 package.json）
+npm run verify:invite
+```
+
+运行前提：
+
+1. 后端 8899、前端 3000 已启动；
+2. **用局域网地址**（脚本会自动探测本机 IPv4），不要用 `localhost` ——
+   `toViewerHost()` 对 `localhost` 会直连 8899、绕过 rewrites，测出来是「假绿」；
+3. 脚本会自己拉起无头 Edge（不污染你的浏览器），产物落在 `web/.logs/`。
+
+---
+
+## 常见问题
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 手机打开邀请函照片全裂、接口全挂 | 页面里出现了 `localhost:8899`：检查是否有人把媒体地址改回了绝对地址（见「约定 ①」） |
+| 大屏一直「重连中」 | WebSocket 地址不对，或反向代理没做 upgrade（`/ws` 需要 Upgrade 头） |
+| 地图能显示、搜不出地点 | 高德「Web 服务」Key 走不了 JS 插件搜索（`USERKEY_PLAT_NOMATCH`）；百度浏览器 AK 走不了 REST（`240`）。搜索/逆地理由后端 `/admin/api/map/**` 调 REST，前端失败再退回页内 JS |
+| 邀请页白屏 + 控制台 `_rd` 报错 | 百度地图主脚本只在 `map.provider = baidu` 时注入，它内部的 `document.write` 会清空整页 |
+| `next dev` 刚起来就退出 | `.next` 里文件较多时，Next 自清理会被 safe-delete 批量拦截；先把 `web/.next` 整体挪走再启动 |
+| `mvn` 在 Git Bash 里卡住 | 用 PowerShell 跑 `mvn.cmd`（Git Bash 的 `cmd //c` 会挂住） |
+| 8899 端口被占用 | 改 `web/.env.local` 与 `next.config.mjs` 的兜底端口 |
+| 管理台改了照片、预览不变 | 预览走 `?__edit=1&__draft=…`；经典主题与静态模板都支持，若仍是旧图，检查是否改了别的模板的照片组 |
+
+---
+
+## 文档索引
+
+`docs/` 下有 17 份 PRD 与架构文档（含大量「为什么这么改」的决策记录），完整索引见
+[`docs/README.md`](docs/README.md)。最常看的几份：
+
+- [`docs/02-architecture.md`](docs/02-architecture.md) —— 总体架构与任务分解
+- [`docs/06-architecture-port.md`](docs/06-architecture-port.md) —— 邀请函 / 大屏移植与同源转发
+- [`docs/08-architecture-screen-console.md`](docs/08-architecture-screen-console.md) —— 大屏控制台
+- [`docs/11-architecture-media-library.md`](docs/11-architecture-media-library.md) —— 统一媒体库
+- [`docs/10-effects-fidelity-audit.md`](docs/10-effects-fidelity-audit.md) —— 特效保真测绘（含踩坑复盘）
+
+---
+
+## 许可证与来源
+
+- 许可证：[GPL-2.0](LICENSE)（沿用上游）。
+- 邀请函的视觉与逐屏动画源自开源项目 **WeddingShow**（MSamor）。本项目在其基础上重构为
+  「Web 单体（Next.js）+ 原生小程序 + 单一后端」，并补齐大屏控制台、统一媒体库、互动玩法、
+  微信分享与大量稳定性修复。
+- 仓库内的照片、音乐等素材仅用于演示，实际使用前请替换成自己的素材。

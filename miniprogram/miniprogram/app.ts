@@ -12,6 +12,20 @@ import { setToken } from './utils/token'
 App<IAppOption>({
     globalData: {},
     onLaunch() {
+        this.ensureLogin()
+    },
+
+    /**
+     * 静默登录换取 USER Token，成功后顺带把用户资料取回来。
+     *
+     * <p>抽成方法而不是写在 onLaunch 里，是为了**可重试**：早先只有 onLaunch 里那一次，
+     * 一旦失败（现场 Wi-Fi 抖动 / 服务端没配凭证）`tokenPromise` 就永久 rejected，
+     * 于是 utils/auth 的 `whenTokenReady` 永远等不到回调 —— 页面表现为
+     * 「点参与没反应、也不弹任何提示」，且按钮会一直卡在 loading 态。
+     * 现在任何地方都能再调一次（`getApp<IAppOption>().ensureLogin()`）。
+     */
+    ensureLogin(): Promise<void> {
+        const app = this
         const tokenPromise = new Promise<void>((resolve, reject) => {
             wx.login({
                 success: (loginRes) => {
@@ -19,14 +33,14 @@ App<IAppOption>({
                         .then((res) => {
                             if (res.code == 200 && res.data && res.data.token) {
                                 const token = res.data.token
-                                this.globalData.token = token
+                                app.globalData.token = token
                                 setToken(token)
                                 api.getUserInfo().then((resUser) => {
                                     if (resUser.code == 200) {
-                                        this.globalData.userInfo = resUser.data
+                                        app.globalData.userInfo = resUser.data
                                         resolve()
                                     } else {
-                                        reject()
+                                        reject(new Error(resUser.msg || '获取用户信息失败'))
                                     }
                                 }).catch((err) => reject(err))
                             } else {
@@ -43,7 +57,8 @@ App<IAppOption>({
             })
         })
 
-        // 将 tokenPromise 保存在 app 实例中，供 utils/auth 等待 Token 就绪
-        this.globalData.tokenPromise = tokenPromise
+        // 存进 globalData，供 utils/auth 等待 Token 就绪；每次重试都替换成新的
+        app.globalData.tokenPromise = tokenPromise
+        return tokenPromise
     },
 })

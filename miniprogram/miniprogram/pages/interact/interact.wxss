@@ -1,0 +1,15 @@
+
+
+/* ==================== 入口网格 ==================== */
+
+.grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+/*
+ * 入口卡本身（.wb-entry）是共享件，见 styles/components.wxss。
+ * 这里只留网格：两列等宽用 calc 而不是 gap，是因为小程序对 flex gap 的支持
+ * 随基础库/系统波动，用「宽度 ÷ 2 + space-between」在任何版本上表现都一样。
+ */

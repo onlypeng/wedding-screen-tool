@@ -6,9 +6,9 @@
  * 变化点（仅共享状态与外壳，业务逻辑不变）：
  * - 活动列表 / 当前选中活动改由父容器下发（props.activities / selectedId），
  *   本区**不再**自拉活动列表、**不再**渲染活动选择器；
- * - 折叠期不挂载 → `getWinnerList` 不发；展开后才拉取当前活动的中奖预览；
+ * - 常显（不再折叠）：进入本页即拉一次当前活动的中奖预览；
  * - 开奖 / 重新开奖 / 重置成功后：`reloadActivities()` 刷新活动列表，
- *   并 `notifyWinnersChanged()` 触发 ③中奖名单（若已展开）同步刷新。
+ *   并 `notifyWinnersChanged()` 触发 ③中奖名单同步刷新。
  *
  * 全部高危操作走 ConfirmDialog 二次确认（文案语义不变）。
  */
@@ -126,12 +126,12 @@ export default function DrawSection({
       {loading && <ListLoading rows={3} />}
       {!loading && error && <ListError message={error} onRetry={() => void reloadActivities()} />}
       {!loading && !error && !current && (
-        <ListEmpty text="还没有活动（或在顶部选择「全部活动」），请先在①「活动与奖品」创建 / 选择。" />
+        <ListEmpty text="还没有活动（或在顶部选择「全部活动」），请先在上方 ① 活动与奖品里创建 / 选择。" />
       )}
 
       {!loading && !error && current && (
         <>
-          <div className="rounded-md border border-gray-200 bg-white p-4">
+          <div className="rounded-lg border border-gray-100 bg-gray-50/70 px-4 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-sm font-semibold text-gray-900">{current.activityName}</span>
@@ -190,23 +190,30 @@ export default function DrawSection({
             </div>
           </div>
 
-          <div className="mt-5">
-            <p className="mb-2 text-sm font-semibold text-gray-900">
-              当前中奖名单
+          {/*
+            中奖预览：胶囊流而不是竖排列表。
+            以前每人一张卡片、竖着排，两个中奖人就占掉 100px 高；而正下方 ③ 中奖名单
+            本来就有完整列表（带核销 / 撤销 / 分页），这里只要「谁中了什么」一眼可读即可。
+          */}
+          <div className="mt-4">
+            <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-gray-900">
+              刚开出的名单
               {!winnersLoading && (
-                <span className="ml-2 text-sm font-normal text-gray-500">共 {winners.length} 人</span>
+                <span className="text-xs font-normal text-gray-500">
+                  共 {winners.length} 人 · 核销与完整名单见下方 ③
+                </span>
               )}
             </p>
-            {winnersLoading && <ListLoading rows={3} />}
+            {winnersLoading && <ListLoading rows={2} />}
             {!winnersLoading && winners.length === 0 && (
               <ListEmpty text="暂无中奖记录。点上方「开奖」生成名单。" />
             )}
             {!winnersLoading && winners.length > 0 && (
-              <ul className="space-y-2">
+              <ul className="flex flex-wrap gap-2">
                 {winners.map((w) => (
                   <li
                     key={w.id}
-                    className="flex items-center gap-3 rounded-md border border-gray-200 bg-white p-2.5"
+                    className="flex items-center gap-2 rounded-full border border-gray-200 bg-white py-1 pl-1 pr-3"
                   >
                     {w.avatarUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element -- 头像为外链 URL，无需 next/image
@@ -214,14 +221,14 @@ export default function DrawSection({
                         src={w.avatarUrl}
                         alt={w.userName}
                         loading="lazy"
-                        className="h-8 w-8 shrink-0 rounded-full object-cover"
+                        className="h-6 w-6 shrink-0 rounded-full object-cover"
                       />
                     ) : (
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs text-gray-500">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs text-gray-500">
                         {(w.userName || '嘉').slice(0, 1)}
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 truncate text-sm text-gray-900">
+                    <span className="max-w-[9rem] truncate text-sm text-gray-900">
                       {w.userName || '（无昵称）'}
                     </span>
                     <span className="shrink-0 text-xs text-gray-500">{w.prizeName}</span>

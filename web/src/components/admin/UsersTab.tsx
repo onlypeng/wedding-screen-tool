@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { banUser, getUserPage } from '@/lib/adminApi';
 import type { PageResultDto, User } from '@/types/models';
+import AvatarCell from './AvatarCell';
 import ConfirmDialog from './ConfirmDialog';
 import { ListEmpty, ListError, ListLoading, Pager } from './ListStates';
 import type { ShowToast } from './useToast';
@@ -134,7 +135,7 @@ export default function UsersTab({ showToast }: UsersTabProps) {
             <thead className="border-b border-gray-100 text-xs text-gray-500">
               <tr>
                 <th className="px-3 py-2">#</th>
-                <th className="px-3 py-2">昵称</th>
+                <th className="px-3 py-2">用户</th>
                 <th className="px-3 py-2">openid</th>
                 <th className="px-3 py-2">地区</th>
                 <th className="px-3 py-2">状态</th>
@@ -147,7 +148,12 @@ export default function UsersTab({ showToast }: UsersTabProps) {
                 return (
                   <tr key={u.id} className="border-b border-gray-50 last:border-0">
                     <td className="px-3 py-2 text-gray-400">{u.id}</td>
-                    <td className="px-3 py-2 text-gray-900">{u.nickName || '（无昵称）'}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <AvatarCell uid={u.id} src={u.avatarUrl} name={u.nickName} />
+                        <span className="min-w-0 truncate text-gray-900">{u.nickName || '（无昵称）'}</span>
+                      </div>
+                    </td>
                     <td className="px-3 py-2 font-mono text-xs text-gray-500">
                       {(u.openid || '').slice(0, 16)}
                       {u.openid && u.openid.length > 16 ? '…' : ''}

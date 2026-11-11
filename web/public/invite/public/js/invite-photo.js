@@ -19,29 +19,53 @@
 
   var clamp = function (v, lo, hi) { return Math.min(hi, Math.max(lo, v)); };
 
-  /** 默认焦点：居中、不放大 */
+  /** 默认焦点：居中、满幅裁切（与管理台 PhotoCropper.defaultFocal 一致，改一处要改两处） */
   function defaultFocal() { return { x: 50, y: 50, s: 1 }; }
 
-  /** 从配置读某个槽位的焦点（invite.photoFocal） */
+  /**
+   * 缩放区间：1 = 满幅裁切（cover），>1 放大，<1 退成整图（contain，四周留底色）。
+   * ⚠️ 与管理台 `PhotoCropper.MIN_SCALE / MAX_SCALE` 是同一组数字的两份拷贝 ——
+   * 改一边必须改另一边，`miniprogram/tools/../web/scripts/verify-invite-focal.mjs` 钉着。
+   */
+  var MIN_S = 0.6, MAX_S = 3;
+
+  /** 从 frame 当前状态读焦点：drag 起步要用它，别用挂载那一刻的旧值 */
+  function focalFromAttr(frame) {
+    var parts = (frame.getAttribute('data-focal') || '50,50,1').split(',');
+    return { x: +parts[0] || 50, y: +parts[1] || 50, s: +parts[2] || 1 };
+  }
+
+  /**
+   * 从配置读某个槽位的焦点（`invite.photoFocal`，**按模板分桶**）。
+   *
+   * 同一个槽位号在不同模板里的相框形状不一样（有的是竖幅、有的是横条），
+   * 所以每个模板单独存一份 `{模板: {槽位: {x,y,s}}}`，只查当前模板那一桶 ——
+   * 拿不到（这个槽没调过 / 这个模板还没配）就回落居中满幅，由 CSS 自动裁。
+   */
   function focalOf(slot) {
-    var map = (global.__SITE__ && global.__SITE__.invite && global.__SITE__.invite.photoFocal) || {};
-    var f = map[String(slot)];
+    var cfg = global.__SITE__ && global.__SITE__.invite;
+    var all = (cfg && cfg.photoFocal) || {};
+    var layout = (cfg && cfg.layout) || 'classic';
+    var bucket = all[layout] || {};
+    var f = bucket[String(slot)];
     if (!f) return defaultFocal();
     return {
       x: clamp(Number(f.x) || 50, 0, 100),
       y: clamp(Number(f.y) || 50, 0, 100),
-      s: clamp(Number(f.s) || 1, 1, 3)
+      s: clamp(Number(f.s) || 1, MIN_S, MAX_S)
     };
   }
 
-  /** 把焦点应用到 frame 里的 img：object-position 定焦点，transform 放大 */
+  /** 把焦点应用到 frame 里的 img：object-position 定焦点，transform 缩放 */
   function applyFocal(frame, focal) {
     // frame 既可以是 .ip-frame 容器，也可以直接是 <img>（老布局的普通照片槽）
     var img = frame && frame.tagName === 'IMG' ? frame : (frame ? frame.querySelector('img') : null);
     if (!img) return;
     var f = focal || focalOf(frame.getAttribute('data-slot'));
+    // s < 1 = 想看整张图：cover 永远铺满、做不到「留白看全貌」，这时退成 contain
+    img.style.objectFit = f.s < 1 ? 'contain' : 'cover';
     img.style.objectPosition = f.x + '% ' + f.y + '%';
-    if (f.s > 1) {
+    if (Math.abs(f.s - 1) > 0.001) {
       // 缩放围绕焦点：origin 用百分比（x% y% 同时也是 object-position 的语义）
       img.style.transformOrigin = f.x + '% ' + f.y + '%';
       img.style.transform = 'scale(' + f.s + ')';
@@ -78,10 +102,7 @@
     if (frame.getAttribute('data-focal-edit') === '1') return;
     frame.setAttribute('data-focal-edit', '1');
 
-    var f = (function () {
-      var parts = (frame.getAttribute('data-focal') || '50,50,1').split(',');
-      return { x: +parts[0] || 50, y: +parts[1] || 50, s: +parts[2] || 1 };
-    })();
+    var f = focalFromAttr(frame);
     var slot = frame.getAttribute('data-slot');
     var drag = null;
     var reportTimer = 0;
@@ -98,6 +119,11 @@
 
     frame.addEventListener('pointerdown', function (e) {
       if (!slot) return;
+      /*
+        每次按下都重读 data-focal：管理台改过焦点之后（含「还没保存」的实时预览），
+        沿用挂载那一刻那份会让照片一拖就跳回旧焦点 —— 看着像自己的拖动没生效。
+      */
+      f = focalFromAttr(frame);
       drag = { x: e.clientX, y: e.clientY, fx: f.x, fy: f.y };
       frame.setPointerCapture && frame.setPointerCapture(e.pointerId);
       e.preventDefault();
@@ -114,11 +140,13 @@
     frame.addEventListener('pointercancel', function () { if (drag) { drag = null; report(); } });
     frame.addEventListener('wheel', function (e) {
       if (!slot) return;
+      // 同上：滚轮也要从当前 data-focal 起步
+      f = focalFromAttr(frame);
       // 满屏封面会吃掉整页滚轮 —— 只在「已放大」或触控板捏合（ctrl+wheel）时
       // 拦下来缩放，其余放行页面滚动，别把编辑预览的滚动锁死。
       if (f.s <= 1 && !e.ctrlKey) return;
       e.preventDefault();
-      f.s = clamp(f.s * (e.deltaY < 0 ? 1.08 : 0.925), 1, 3);
+      f.s = clamp(f.s * (e.deltaY < 0 ? 1.08 : 0.925), MIN_S, MAX_S);
       applyFocal(frame, f);
       report();
     }, { passive: false });

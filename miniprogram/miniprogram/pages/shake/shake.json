@@ -1,0 +1,8 @@
+{
+    "usingComponents": {
+        "t-icon": "tdesign-miniprogram/icon/icon"
+    },
+    "navigationBarTitleText": "摇一摇",
+    "navigationBarBackgroundColor": "#FDF8F2",
+    "disableScroll": false
+}

@@ -39,3 +39,7 @@ build/
 
 # 说明：application-prod.yaml 以「占位模板」形式纳入版本管理（密钥由部署方注入）。
 # 如需忽略真实密钥文件，请在本地使用 application-prod-local.yaml。
+
+# 本地微信 / 公众号真实密钥（勿入库）：
+#   run-debug-backend.cjs 会读取它并以命令行参数注入，覆盖 application-test.yaml 的占位值
+/.local-secrets.json

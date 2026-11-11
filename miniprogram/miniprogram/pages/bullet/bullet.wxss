@@ -1,141 +1,359 @@
-page {
-    background-color: #dbf8fe;
-}
 
-.wrapper {
-    position: relative;
-    margin-top: 430rpx;
-    padding-bottom: 150rpx;
-}
 
-.scrollView {
-    overflow-y: scroll;
-    padding-bottom: 10rpx;
-}
+/* ==================== 氛围背景（跟随大屏 screen.background） ====================
+   为什么这一层独立存在：宾客掏出手机发祝福时，抬头看见的是大屏那一幕 ——
+   低头见到同一套意向的底色与微光，两块屏才像「同一场婚礼」，而不是两个产品。
 
-.imageSwiper {
-    width: 750rpx;
-    height: 100%;
-    border-radius: 8rpx;
-}
+   四条硬约束（改这里前请先读）：
+     ① **必须 pointer-events: none**：它是全屏固定层，一旦能吃点击，
+        整页列表与底部输入框就全废了（现象是「点哪儿都没反应」）；
+     ② **不用 filter: blur 做光晕**：用 radial-gradient 自带的软边。小程序的 blur 代价
+        远高于收益（web 端 `BackgroundFx` 实测：有 blur ≈ 240-280ms/帧）；
+     ③ keyframes 里**不出现 CSS 变量**：低版本基础库对「关键帧内 var()」支持不稳，
+        所以动画只做纯位移，透明度 / 水平微调都由内联 style 静态给出（见 bullet.ts）；
+     ④ **不引入中间变量**：每种背景的部件各自直接 `var(--wb-bg-{kind}-*)`。看着啰嗦，
+        但 `tools/verify-ui.js` [1] 只从 `styles/*.wxss` 收集变量定义 —— 页面 wxss 里
+        自造的 `--wb-*` 会被判成「引用了未定义变量」；何况 `tokens.wxss` 是唯一色板，
+        页面层的职责是引用，不是再包一层。
+   ============================================================================ */
 
-.pupBox {
+.wb-bg {
     position: fixed;
-    bottom: 0;
     left: 0;
     right: 0;
-    box-shadow: 0 0 10rpx rgb(194, 194, 194);
-}
-
-.t-input {
-    background-color: #e4faff !important;
-}
-
-.bulletBox {
-    height: 128rpx;
-    width: 700rpx;
-    background-color: #ffffff;
-    box-shadow: 0rpx 0rpx 10rpx #d8d8d8;
-    margin: 0 auto;
-    margin-top: 10rpx;
-    border-radius: 6rpx;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    justify-content: flex-start;
-    align-items: center;
-}
-
-.t-notice-bar--info {
-    background-color: transparent !important;
-    width: 500rpx;
-    margin: 0 auto;
-}
-
-.sendMsgShow {
-    text-align: center;
-    padding-top: 100rpx;
-    font-size: 50rpx;
-    color: #d54941;
-}
-
-.bulletTime {
-    position: absolute;
-    bottom: 0rpx;
-    right: 20rpx;
-    font-size: 24rpx;
-    color: #3a4047;
-}
-
-.t-class-content {
-    font-size: 40rpx !important;
-    color: #d54941;
-}
-
-.card-theme {
-    padding-bottom: 9rpx;
-    height: 420rpx;
-    position: fixed;
-    z-index: 9999;
     top: 0;
+    bottom: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* 两团光晕各压一角（避免对称得像水印），颜色由各自的背景类给 */
+.wb-bg__glow {
+    position: absolute;
+    border-radius: 50%;
+}
+
+.wb-bg__glow--a {
+    top: -220rpx;
+    left: -180rpx;
+    width: 660rpx;
+    height: 660rpx;
+}
+
+.wb-bg__glow--b {
+    top: 140rpx;
+    right: -240rpx;
+    width: 760rpx;
+    height: 760rpx;
+}
+
+/* 漂浮元素：从屏幕底部外侧缓缓上升，1600rpx 覆盖到最长的常见视口 */
+.wb-bg__mote {
+    position: absolute;
+    bottom: -80rpx;
+    border-radius: var(--wb-radius-full);
+    animation-name: wbMoteRise;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+/* 爱心改用字形，圆点背景要让出来（其余背景根本不渲染这个节点） */
+.wb-bg__glyph {
+    font-size: 100%;
+    line-height: 1;
+}
+
+.wb-bg--hearts .wb-bg__mote {
+    background-color: transparent;
+}
+
+@keyframes wbMoteRise {
+    from {
+        transform: translate3d(0, 0, 0);
+    }
+
+    to {
+        transform: translate3d(0, -1600rpx, 0);
+    }
+}
+
+/* ---- 9 种：每种 4 条染色规则，DOM 与动画全复用 ----
+   色值全在 styles/tokens.wxss §16（那里是唯一色板，页面内不写裸色值）。 */
+
+/* stars 星空：暖米底 + 香槟金星点 */
+.wb-bg--stars {
+    background-color: var(--wb-bg-stars-wash);
+}
+
+.wb-bg--stars .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-stars-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--stars .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-stars-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--stars .wb-bg__mote {
+    background-color: var(--wb-bg-stars-mote);
+}
+
+/* hearts 爱心：淡粉底 + 玫红桃心（唯一走字形的背景） */
+.wb-bg--hearts {
+    background-color: var(--wb-bg-hearts-wash);
+}
+
+.wb-bg--hearts .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-hearts-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--hearts .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-hearts-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--hearts .wb-bg__glyph {
+    color: var(--wb-bg-hearts-mote);
+}
+
+/* petals 樱花：樱白底 + 樱粉花瓣 */
+.wb-bg--petals {
+    background-color: var(--wb-bg-petals-wash);
+}
+
+.wb-bg--petals .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-petals-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--petals .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-petals-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--petals .wb-bg__mote {
+    background-color: var(--wb-bg-petals-mote);
+}
+
+/* bokeh 光斑：冷灰白底 + 暖金/紫罗兰虚化光斑 */
+.wb-bg--bokeh {
+    background-color: var(--wb-bg-bokeh-wash);
+}
+
+.wb-bg--bokeh .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-bokeh-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--bokeh .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-bokeh-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--bokeh .wb-bg__mote {
+    background-color: var(--wb-bg-bokeh-mote);
+}
+
+/* snow 飘雪：冰蓝白底 + 天蓝雪点 */
+.wb-bg--snow {
+    background-color: var(--wb-bg-snow-wash);
+}
+
+.wb-bg--snow .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-snow-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--snow .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-snow-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--snow .wb-bg__mote {
+    background-color: var(--wb-bg-snow-mote);
+}
+
+/* aurora 极光：青白底 + 青绿/紫罗兰光帘 */
+.wb-bg--aurora {
+    background-color: var(--wb-bg-aurora-wash);
+}
+
+.wb-bg--aurora .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-aurora-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--aurora .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-aurora-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--aurora .wb-bg__mote {
+    background-color: var(--wb-bg-aurora-mote);
+}
+
+/* fireflies 萤火：苔白底 + 萤黄微光 */
+.wb-bg--fireflies {
+    background-color: var(--wb-bg-fireflies-wash);
+}
+
+.wb-bg--fireflies .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-fireflies-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--fireflies .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-fireflies-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--fireflies .wb-bg__mote {
+    background-color: var(--wb-bg-fireflies-mote);
+}
+
+/* confetti 彩带：干净彩白底 + 品红/青双晕 */
+.wb-bg--confetti {
+    background-color: var(--wb-bg-confetti-wash);
+}
+
+.wb-bg--confetti .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-confetti-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--confetti .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-confetti-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--confetti .wb-bg__mote {
+    background-color: var(--wb-bg-confetti-mote);
+}
+
+/* bubbles 气泡：水蓝白底 + 浅青光晕 */
+.wb-bg--bubbles {
+    background-color: var(--wb-bg-bubbles-wash);
+}
+
+.wb-bg--bubbles .wb-bg__glow--a {
+    background: radial-gradient(circle, var(--wb-bg-bubbles-glow-a) 0%, transparent 70%);
+}
+
+.wb-bg--bubbles .wb-bg__glow--b {
+    background: radial-gradient(circle, var(--wb-bg-bubbles-glow-b) 0%, transparent 70%);
+}
+
+.wb-bg--bubbles .wb-bg__mote {
+    background-color: var(--wb-bg-bubbles-mote);
+}
+
+/* ==================== 轮播 ==================== */
+
+.swiper-card {
+    margin: var(--wb-space-8);
+    border-radius: var(--wb-radius-lg);
+    overflow: hidden;
+    box-shadow: var(--wb-shadow-md);
+    /* 抬到氛围背景层（z-index 0）之上 —— 内容必须永远盖得住装饰层 */
+    position: relative;
+    z-index: var(--wb-z-base);
+}
+
+.swiper {
+    height: 420rpx;
+    background-color: var(--wb-color-cream-200);
+}
+
+/*
+  图片改为 aspectFit（不裁切）后的配套：留白区要有底色。
+  婚礼照横竖混排，竖图在这条大横幅里左右会空出两大块 —— 没底色的话那里是
+  swiper 的默认白，看着像「图片坏了缺一角」；有底色才看得出是刻意留白。
+*/
+.swiper-img {
+    width: 100%;
+    height: 100%;
+    background-color: var(--wb-color-cream-200);
+}
+
+/* ==================== 列表 ==================== */
+
+.list-wrap {
+    padding: 0 var(--wb-space-8);
+    /* 同 .swiper-card：抬到氛围层之上 */
+    position: relative;
+    z-index: var(--wb-z-base);
+}
+
+/* 没有轮播时不该在顶部留一块空 */
+.list-wrap--alone {
+    padding-top: var(--wb-space-8);
+}
+
+.bullet-card {
+    display: flex;
+    align-items: flex-start;
+    padding: var(--wb-space-6);
+    margin-bottom: var(--wb-space-4);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-xs);
+}
+
+.bullet-avatar {
+    width: 80rpx;
+    height: 80rpx;
+    border-radius: var(--wb-radius-full);
+    border: 1rpx solid var(--wb-color-border);
+    margin-right: var(--wb-space-6);
+    flex-shrink: 0;
+    /* aspectFit 后的留白底色：自拍多半不是正方形，圆形头像里空出来的一圈要有底，
+       否则是突兀的一坨白 —— 旁边卡片本身是纯白，就看不出「头像是张照片」了 */
+    background-color: var(--wb-color-cream-200);
+}
+
+.bullet-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.bullet-text {
+    font-size: var(--wb-font-base);
+    line-height: var(--wb-lh-loose);
+    color: var(--wb-color-ink-900);
+    word-break: break-all;
+}
+
+.bullet-meta {
+    margin-top: var(--wb-space-3);
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-300);
+}
+
+.list-footer {
+    padding: var(--wb-space-8) 0;
+    text-align: center;
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-300);
+}
+
+/* ==================== 底部输入栏 ==================== */
+
+/* 新弹幕气泡：浮在输入栏上方，不随列表滚动（点在「等会儿再看」的人身上） */
+.new-tip {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(180rpx + env(safe-area-inset-bottom));
+    z-index: var(--wb-z-float);
+    padding: var(--wb-space-4) var(--wb-space-6);
+    border-radius: var(--wb-radius-pill);
+    background-color: var(--wb-accent);
+    color: var(--wb-color-cream-50);
+    font-size: var(--wb-font-sm);
+    box-shadow: var(--wb-shadow-md);
+}
+
+.input-bar {
+    position: fixed;
     left: 0;
     right: 0;
-    background-color: #dbf8fe;
-    box-shadow: 0 0 10rpx rgb(209, 209, 209);
+    bottom: 0;
+    z-index: var(--wb-z-float);
+    padding: var(--wb-space-4) var(--wb-space-6);
+    background-color: var(--wb-color-cream-50);
+    border-top: 1rpx solid var(--wb-color-border);
+    box-shadow: var(--wb-shadow-float-up);
 }
 
-.scale-candidate {
-    height: 126px !important;
-}
-
-@keyframes color-change {
-    0% {
-        color: red;
-    }
-
-    25% {
-        color: rgb(247, 0, 255);
-    }
-
-    50% {
-        color: rgb(23, 56, 248);
-    }
-
-    75% {
-        color: rgb(233, 229, 24);
-    }
-
-    100% {
-        color: rgb(243, 32, 85);
-    }
-}
-
-.colorful-text {
-    animation-name: color-change, zoom;
-    animation-duration: 5s, 2s;
-    animation-timing-function: linear, ease-in-out;
-    animation-iteration-count: infinite, infinite;
-    animation-direction: alternate;
-
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
-    width: 500rpx;
-
-    margin-left: 30rpx;
-}
-
-.colorful-text::-webkit-scrollbar {
-    display: none;
-}
-
-@keyframes zoom {
-    0% {
-        transform: scale(1);
-    }
-
-    100% {
-        transform: scale(1.2);
-    }
+/* TDesign input 内部是浅蓝底，这里用外部样式类盖回奶油色 */
+.bullet-input {
+    background-color: var(--wb-color-cream-200) !important;
+    border-radius: var(--wb-radius-pill) !important;
 }

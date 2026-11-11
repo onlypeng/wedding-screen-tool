@@ -102,6 +102,7 @@ public class ScreenService {
     /** 「时长查不到」的负缓存时长（毫秒）：避免未知时长的曲目让 500ms 的 tick 反复打库 */
     private static final long DURATION_MISS_TTL_MS = 30_000L;
 
+
     /** 所有状态读写的互斥锁：快照整体替换 / 序列化必须一致，不能边改边发 */
     private final Object lock = new Object();
 
@@ -374,6 +375,18 @@ public class ScreenService {
                     ? (int) (((index % total) + total) % total)
                     : Math.max(0, index);
             p.setIndex(next).setEnteredAt(now()).setSeq(p.getSeq() + 1);
+            /*
+             * 暂停中跳张：把「暂停起点」也一起挪到此刻。
+             *
+             * <p>否则紧接着的 `resume` 会按 `now - pausedAt` 把**整段暂停时长**顺延进
+             * `enteredAt` —— 于是刚跳到的这张要「暂停了多久就再等多久」才翻页。
+             * 现场表现是「暂停一会儿 → 手动跳一张 → 点继续 → 轮播不动了」（实测暂停 3 分钟
+             * 就卡 3 分钟，控制台一切正常、后端零日志）。
+             *
+             * <p>语义上也该如此：跳张已经把这一张的停留时间重置为满额，
+             * 暂停补偿就没有「剩余时间」可保了。
+             */
+            if (p.isPaused()) p.setPausedAt(now());
         }
         publish();
     }
@@ -795,6 +808,8 @@ public class ScreenService {
                 val elapsed = now() - p.getEnteredAt();
                 if (elapsed >= intervalMs) {
                     val steps = elapsed / intervalMs;
+                    // 一格恒一张（2026-11-07 删掉并排）：所有屏共用同一个 index，
+                    // 不再需要「按这块屏的几何跳步」——那正是多屏进度冲突的根源。
                     val wrapped = p.getIndex() + steps >= total;
                     p.setIndex((int) ((p.getIndex() + steps) % total));
                     p.setEnteredAt(p.getEnteredAt() + steps * intervalMs);
@@ -965,11 +980,35 @@ public class ScreenService {
         return true;
     }
 
+    /**
+     * 若推算值与上报值差超过容差，则以实际为准重新定位。返回是否改动。
+     *
+     * <h3>★ 非循环：只接受「往前纠偏」（2026-11-06「视频一直重复循环开头」）</h3>
+     *
+     * <p>纠偏的本意是「客户端比时间轴快了，把它拉回来」；但一块**卡住的屏**（缓冲、
+     * 被系统挂起、标签页冻结）会以 {@code playing=true} + 停在原地的 {@code current}
+     * 反复上报 —— 双向纠偏会把这些上报当成权威，把服务端的播放头一路往回拽。
+     * 之后每块屏的漂移纠正又按这个「被拽回去的」播放头 seek，于是**整场视频反复回到开头**。
+     *
+     * <p>往回跳只能由**显式指令**触发（{@code media-seek} / 重推 / next），它们都会
+     * {@code seq+1} 并直接改 {@code position}，不依赖这条路径。所以非循环时只认
+     * {@code reported > computed}：客户端超前 → 跟着它；客户端落后 → 一个字节都不动，
+     * 由它自己的漂移纠正往前追。
+     *
+     * <h3>循环：仍然双向采纳</h3>
+     *
+     * <p>循环时「现在第几秒」只有元素自己知道（它按自己的解码时长绕回），服务端推算
+     * 出来的值一到片尾就没意义。客户端那边（{@code VideoOverlay.expectedTimeOf}）
+     * 已经**放弃按快照对齐**，所以把上报当成权威不会引起 seek 打架；
+     * 保留双向采纳，控制台的进度条才能跟着一圈圈走，而不是死在 0。
+     */
     private static boolean rebaseIfDrifted(boolean playing, double reported,
                                            ScreenSnapshotDto.Video v) {
         if (!playing || reported < 0) return false;
         val computed = v.getPosition() + (now() - v.getPositionedAt()) / 1000.0;
-        if (Math.abs(reported - computed) <= DRIFT_TOLERANCE_SECONDS) return false;
+        val diff = reported - computed;
+        val accept = v.isLoop() ? Math.abs(diff) > DRIFT_TOLERANCE_SECONDS : diff > DRIFT_TOLERANCE_SECONDS;
+        if (!accept) return false;
         v.setPosition(reported).setPositionedAt(now());
         return true;
     }

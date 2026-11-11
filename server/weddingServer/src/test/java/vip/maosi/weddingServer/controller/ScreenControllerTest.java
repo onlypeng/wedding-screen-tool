@@ -48,6 +48,11 @@ class ScreenControllerTest {
 
     private SiteRuntimeState siteRuntimeState;
     private SessionManagerUtils sessionManagerUtils;
+    /**
+     * 提到字段上：摇一摇的用例要单独改「管理台覆盖值」，
+     * 才能验证「恢复默认」取的是**生效值**而不是 yaml 原值。
+     */
+    private SiteSettingService siteSettingService;
 
     @BeforeEach
     void setUp() {
@@ -58,7 +63,7 @@ class ScreenControllerTest {
         when(sessionManagerUtils.onlineCount(SessionKeys.WEDDING_SHOW.name())).thenReturn(2);
 
         SiteConfigProp siteConfigProp = new SiteConfigProp();
-        SiteSettingService siteSettingService = mock(SiteSettingService.class);
+        siteSettingService = mock(SiteSettingService.class);
         when(siteSettingService.rawOverride()).thenReturn(null);
         when(siteSettingService.mergeInto(any())).thenAnswer(inv -> inv.getArgument(0));
         SitePublicConfigService sitePublicConfigService = new SitePublicConfigService();
@@ -141,6 +146,57 @@ class ScreenControllerTest {
         verify(sessionManagerUtils).sendMessageToAll(eq("WEDDING_SHOW"), eq("弹幕开关"),
                 eq("false"), eq(DefinedCode.BULLET_SWITCH));
         org.assertj.core.api.Assertions.assertThat(siteRuntimeState.isBulletEnabled()).isFalse();
+    }
+
+    @Test
+    @DisplayName("shake-switch：写运行态，且**不发新指令码**（状态由 code 23 的常规推送带出）")
+    void shakeSwitch_writesRuntimeWithoutNewCode() throws Exception {
+        mockMvc.perform(post("/admin/api/screen/shake-switch").param("enabled", "false")
+                        .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(false));
+
+        org.assertj.core.api.Assertions.assertThat(siteRuntimeState.isShakeEnabled()).isFalse();
+        // 刻意不新增 WS 码：SHAKE(23) 的载荷本来就带 enabled，ShakeService 下一次 tick 就会推。
+        // 这条断言防的是「顺手 broadcast 一个新码」—— 那会多一条要在两端同时维护的契约，
+        // 而大屏端根本没有对应的 case，等于发了一条没人认得的消息。
+        verify(sessionManagerUtils, never()).sendMessageToAll(eq("WEDDING_SHOW"), anyString(),
+                anyString(), any(DefinedCode.class));
+    }
+
+    @Test
+    @DisplayName("shake-reset：恢复成站点配置的**生效值** —— 管理台关掉玩法后，恢复默认不会又把它打开")
+    void shakeReset_usesEffectiveValueNotYaml() throws Exception {
+        // setUp 把 mergeInto 打成了「原样返回」（其余用例不需要覆盖值），
+        // 这里放行真实实现，才能造出「yaml 原值 true、生效值 false」——
+        // 这是唯一能区分实现到底读哪一份配置的局面。
+        // 放行安全：mergeInto 只依赖 rawOverride() 与静态 JsonUtils（见其实现）。
+        Mockito.doReturn("{\"features\":{\"shakeGame\":false}}").when(siteSettingService).rawOverride();
+        Mockito.doCallRealMethod().when(siteSettingService).mergeInto(any());
+
+        siteRuntimeState.setShakeEnabled(true);
+
+        mockMvc.perform(post("/admin/api/screen/shake-reset")
+                        .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(false));
+
+        // 读 yaml 原值的实现会在这里拿到 true，把管理者明确关掉的玩法又打开一遍
+        org.assertj.core.api.Assertions.assertThat(siteRuntimeState.isShakeEnabled()).isFalse();
+    }
+
+    @Test
+    @DisplayName("screen/status 下发**合成后**的摇一摇开关：现场暂停时 shakeEnabled=false、默认值仍为 true")
+    void status_exposesShakeGate() throws Exception {
+        siteRuntimeState.setShakeEnabled(false);
+
+        mockMvc.perform(get("/admin/api/screen/status")
+                        .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                .andExpect(status().isOk())
+                // 合取值：站点开 ∧ 现场关 ⇒ false（界面据此显示「已暂停」）
+                .andExpect(jsonPath("$.data.shakeEnabled").value(false))
+                // 默认值：站点配置（生效）仍是开 ⇒ 界面据此判断「恢复默认」是否可点
+                .andExpect(jsonPath("$.data.shakeEnabledDefault").value(true));
     }
 
     @Test

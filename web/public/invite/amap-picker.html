@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地图选点（高德）</title>
+  <style>
+    html, body { height: 100%; margin: 0; }
+
+    #map { width: 100%; height: 100%; }
+
+    .hint {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      margin: 0;
+      padding: 0 22px;
+      box-sizing: border-box;
+      text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px;
+      line-height: 1.9;
+      color: #857f8d;
+      background: #fdf8f9;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="map"></div>
+
+  <script>
+    /*
+      高德选点器（管理台「邀请函 → 婚礼地点」用，与 map-picker.html 是一对）。
+
+      为什么同样是套一层 iframe 的独立页面：
+        ① 与管理台的生命周期解耦 —— 管理台是单页应用，地图脚本要在**解析阶段**
+           就拿到 key 才稳（百度那套更是靠 document.write，必须解析期执行）；
+        ② 两家地图各自污染全局（BMap / AMap），各开一个页面互不打扰；
+        ③ 换服务商时管理台只要换 iframe 的 src，交互不用重写。
+
+      对外接口与 map-picker.html **完全一致**（window.__pickerApi + window.__mapPickerBus），
+      所以管理台那个 MapPicker 组件不用管当前是哪家。
+      唯一区别：这里吐出来的坐标是 **GCJ-02**（高德/微信用的那套），
+      百度的那份是 BD-09 —— 两套差几百米，管理台按 map.provider 决定怎么用。
+    */
+    (function () {
+      /*
+        先拦一层 alert。高德在 key 无效、或没配「安全密钥」时会弹
+        「INVALID_USER_SCODE」之类的提示 —— 那会打断操作并卡住脚本。
+        这里记下来，交给下面的脚本推给管理台显示在状态行里。
+      */
+      var nativeAlert = window.alert;
+      window.__mapRefusedReason = '';
+      window.alert = function (msg) {
+        var text = String(msg || '');
+        if (/SCODE|INVALID|KEY|key错误|无效|未授权|白名单|域名/i.test(text)) {
+          window.__mapRefusedReason = text.replace(/https?:\/\/\S+/, '').trim();
+          if (typeof window.__onMapRefused === 'function') window.__onMapRefused(window.__mapRefusedReason);
+          return;
+        }
+        return nativeAlert.apply(window, arguments);
+      };
+
+      var key = '';
+      try { key = new URLSearchParams(location.search).get('key') || ''; } catch (e) { key = ''; }
+      if (!key) return;   // 没 key 就不加载，下面的脚本会给出说明
+
+      // 高德 JS API v2：插件（搜索 / 逆地理）要单独声明加载，见下方 init()
+      var s = document.createElement('script');
+      s.src = 'https://webapi.amap.com/maps?v=2.0&key=' + encodeURIComponent(key);
+      s.async = true;
+      document.head.appendChild(s);
+    })();
+  </script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // 打开地图时的默认视角（后台还没配坐标时用），刻意用与真实地点无关的中性位置
+      var DEFAULT_CENTER = [116.397428, 39.90923];   // [lng, lat]，GCJ-02
+
+      var BUS_NAME = '';
+      try { BUS_NAME = new URLSearchParams(location.search).get('bus') || ''; } catch (e) { BUS_NAME = ''; }
+
+      var map = null;
+      var marker = null;
+      var geocoder = null;
+      var placeSearch = null;
+      var autoComplete = null;
+      var error = '';
+
+      function bus() {
+        try {
+          var name = BUS_NAME || '__mapPickerBus';
+          return window.parent && window.parent[name];
+        } catch (e) { return null; }
+      }
+
+      function push(kind, payload) {
+        var b = bus();
+        if (b && typeof b[kind] === 'function') {
+          try { b[kind](payload); } catch (e) { /* 父页面不在时忽略 */ }
+        }
+      }
+
+      function showHint(text) {
+        var host = document.getElementById('map');
+        if (host) host.innerHTML = '<p class="hint">' + text + '</p>';
+      }
+
+      function currentPoint() {
+        if (!marker) return null;
+        var p = marker.getPosition();
+        return p ? { lng: p.getLng(), lat: p.getLat() } : null;
+      }
+
+      function pushPick() {
+        var p = currentPoint();
+        if (!p) return;
+        push('onPick', { lng: p.lng, lat: p.lat, zoom: map ? map.getZoom() : null });
+      }
+
+      function refuseService(reason) {
+        error = '高德地图拒绝了这个 Key：' + reason
+          + '（去高德控制台确认 Key 的服务类型是「Web端(JS API)」，'
+          + '并把本站域名加进白名单；若控制台发了「安全密钥」，要按官方方式一并配置）';
+        showHint(error);
+        push('onError', error);
+      }
+
+      window.__onMapRefused = refuseService;
+
+      /**
+       * 加载搜索 / 逆地理插件。
+       *
+       * 这两个是**可选能力**：高德 JS v2 的插件要走服务接口，某些 Key 没开对应权限、
+       * 或没配安全密钥时会失败。失败了只是「搜不了地点名」，选点本身照样能用 ——
+       * 所以这里不报 onError（那样管理台会以为整张地图挂了），只是静默降级。
+       */
+      function loadPlugins() {
+        if (!window.AMap || typeof window.AMap.plugin !== 'function') return;
+        try {
+          window.AMap.plugin(['AMap.AutoComplete', 'AMap.PlaceSearch', 'AMap.Geocoder'], function () {
+            try {
+              autoComplete = new window.AMap.AutoComplete({ city: '全国' });
+            } catch (e) { autoComplete = null; }
+            try {
+              placeSearch = new window.AMap.PlaceSearch({ pageSize: 8, pageIndex: 1 });
+            } catch (e) { placeSearch = null; }
+            try {
+              geocoder = new window.AMap.Geocoder();
+            } catch (e) { geocoder = null; }
+          });
+        } catch (e) { /* 插件不可用：只用地图点选 */ }
+      }
+
+      function init() {
+        if (window.__mapRefusedReason) {
+          refuseService(window.__mapRefusedReason);
+          return;
+        }
+        var key = '';
+        try { key = new URLSearchParams(location.search).get('key') || ''; } catch (e) { key = ''; }
+        if (!key) {
+          error = '还没填高德 Key：在管理台「地图服务商」选高德后填入 Web 端 Key';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+        if (!window.AMap) {
+          error = '高德地图没能加载：检查 Key 是否填对、服务类型是否为「Web端(JS API)」';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+
+        map = new window.AMap.Map('map', {
+          zoom: 15,
+          center: DEFAULT_CENTER,
+          // 与百度那一版一致：管理台里要能滚轮缩放，宾客端才禁交互
+          zooms: [5, 19]
+        });
+        marker = new window.AMap.Marker({ position: DEFAULT_CENTER, draggable: true });
+        map.add(marker);
+        map.on('click', function (e) {
+          if (!e || !e.lnglat) return;
+          marker.setPosition([e.lnglat.getLng(), e.lnglat.getLat()]);
+          pushPick();
+        });
+        marker.on('dragend', pushPick);
+        map.on('zoomend', pushPick);
+
+        loadPlugins();
+        push('onReady', {});
+      }
+
+      /** 父页面用的接口（与 map-picker.html 同名同签名，管理台不区分服务商） */
+      window.__pickerApi = {
+        setPoint: function (lng, lat) {
+          if (!map || !isFinite(lng) || !isFinite(lat)) return false;
+          var p = [lng, lat];
+          map.setCenter(p);
+          if (marker) marker.setPosition(p);
+          return true;
+        },
+        locate: function (lng, lat, zoom) {
+          if (!map || !isFinite(lng) || !isFinite(lat)) return false;
+          var p = [lng, lat];
+          map.setZoomAndCenter(zoom || map.getZoom(), p);
+          if (marker) marker.setPosition(p);
+          return true;
+        },
+        search: function (keyword) {
+          if (!keyword) return false;
+          if (!autoComplete || !placeSearch) {
+            // 插件没起来也要给个明确反馈，否则管理台会一直停在「搜索中…」
+            push('onSearchResults', []);
+            return true;
+          }
+          autoComplete.search(keyword, function (status, result) {
+            var tips = (status === 'complete' && result && result.tips) ? result.tips : [];
+            var pois = [];
+            for (var i = 0; i < tips.length; i++) {
+              var t = tips[i];
+              if (!t) continue;
+              pois.push({
+                title: t.name || '',
+                address: t.district || '',
+                lng: t.location ? t.location.getLng() : null,
+                lat: t.location ? t.location.getLat() : null
+              });
+            }
+            // 提示词只有「名字+区」，没有坐标 —— 逐个查一次才能定位
+            var pending = pois.length;
+            if (!pending) { push('onSearchResults', []); return; }
+            pois.forEach(function (poi) {
+              if (poi.lng !== null) { if (--pending === 0) push('onSearchResults', pois); return; }
+              try {
+                placeSearch.search(poi.title, function (st, rs) {
+                  var list = (st === 'complete' && rs && rs.poiList && rs.poiList.pois) ? rs.poiList.pois : [];
+                  if (list.length && list[0].location) {
+                    poi.lng = list[0].location.getLng();
+                    poi.lat = list[0].location.getLat();
+                    poi.address = list[0].address || poi.address;
+                  }
+                  if (--pending === 0) push('onSearchResults', pois);
+                });
+              } catch (e) {
+                if (--pending === 0) push('onSearchResults', pois);
+              }
+            });
+          });
+          return true;
+        },
+        reverse: function () {
+          if (!geocoder) return false;
+          var p = currentPoint() || (map ? map.getCenter() : null);
+          if (!p) return false;
+          var lnglat = [p.lng, p.lat];
+          geocoder.getAddress(lnglat, function (status, result) {
+            var info = (status === 'complete' && result && result.regeocode)
+              ? result.regeocode : null;
+            var name = '';
+            if (info && info.aois && info.aois.length) name = info.aois[0].name || '';
+            if (!name && info && info.pois && info.pois.length) name = info.pois[0].name || '';
+            push('onReverse', {
+              name: name,
+              address: info ? (info.formattedAddress || '') : ''
+            });
+          });
+          return true;
+        },
+        getState: function () {
+          return {
+            inited: !!map,
+            error: error,
+            point: currentPoint(),
+            zoom: map ? map.getZoom() : null
+          };
+        }
+      };
+
+      // 高德脚本是异步插入的，轮询等它就绪
+      var tries = 0;
+      (function boot() {
+        if (window.AMap) { init(); return; }
+        var key = '';
+        try { key = new URLSearchParams(location.search).get('key') || ''; } catch (e) { key = ''; }
+        if (!key) {
+          error = '还没填高德 Key：在管理台「地图服务商」选高德后填入 Web 端 Key';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+        if (++tries > 60) {
+          error = '高德地图超过 12 秒仍未就绪：多为网络原因，或这个 Key 未授权本站域名';
+          showHint(error);
+          push('onError', error);
+          return;
+        }
+        setTimeout(boot, 200);
+      })();
+    })();
+  </script>
+</body>
+
+</html>

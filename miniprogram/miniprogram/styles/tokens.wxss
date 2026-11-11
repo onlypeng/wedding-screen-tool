@@ -1,0 +1,208 @@
+/**
+ * 设计令牌（Design Tokens）· 现代轻奢婚礼
+ *
+ * 用法：
+ * 1. app.wxss 全局 @import 本文件，page 是小程序根节点，变量对其所有后代生效；
+ * 2. 每个页面的 wxss 顶部再 @import 一次做兜底（开发者工具单页编译时不读 app.wxss 也能拿到变量）；
+ * 3. 组件内一律写 var(--wb-xxx)，禁止再出现裸色值 / 裸尺寸。
+ *
+ * 强调色 --wb-accent 是唯一允许被运行时覆盖的变量：
+ * 活动页/弹幕页根节点用 style="--wb-accent: {{accent}}" 注入服务端下发的强调色，
+ * 未注入时回落到这里的珊瑚色。
+ */
+
+page {
+    /* ========== 1. 主色：奶油白 ========== */
+    --wb-color-cream-50: #FFFDFA;
+    --wb-color-cream-100: #FDF8F2;
+    --wb-color-cream-200: #F8F2EA;
+
+    /* ========== 2. 辅助色：香槟金 ========== */
+    --wb-color-champagne: #C9A063;
+    --wb-color-champagne-light: #E8D5B0;
+    --wb-color-champagne-dark: #A8834A;
+
+    /* ========== 3. 强调色：低饱和珊瑚（可被服务端 accent 覆盖） ========== */
+    --wb-accent: #E08A76;
+    --wb-color-coral: #E08A76;
+    --wb-color-coral-dark: #C96B55;
+    --wb-color-coral-light: #F2B5A5;
+
+    /* ========== 4. 中性色 ========== */
+    --wb-color-ink-900: #2E2A26;
+    --wb-color-ink-700: #5A544E;
+    --wb-color-ink-500: #8B857E;
+    --wb-color-ink-300: #B8B2AA;
+    --wb-color-ink-100: #E7E2DA;
+
+    /* ========== 5. 语义色 ========== */
+    --wb-color-success: #4A9160;
+    --wb-color-warning: #D69A2C;
+    --wb-color-danger: #C0483C;
+    --wb-color-info: #5A7FA8;
+
+    /* ========== 6. 边框与遮罩 ========== */
+    --wb-color-border: #EDE7DD;
+    --wb-color-border-strong: #DED6C8;
+    --wb-color-mask: rgba(46, 42, 38, 0.45);
+    --wb-color-white: #FFFFFF;
+
+    /* ========== 7. 字号（rpx） ========== */
+    --wb-font-xs: 20rpx;
+    --wb-font-sm: 24rpx;
+    --wb-font-base: 28rpx;
+    --wb-font-md: 30rpx;
+    --wb-font-lg: 34rpx;
+    --wb-font-xl: 40rpx;
+    --wb-font-xxl: 48rpx;
+    --wb-font-display: 72rpx;
+    --wb-font-hero: 96rpx;
+
+    /* ========== 8. 字重与行高 ========== */
+    --wb-weight-regular: 400;
+    --wb-weight-medium: 500;
+    --wb-weight-semibold: 600;
+    --wb-weight-bold: 700;
+    --wb-lh-tight: 1.25;
+    --wb-lh-base: 1.5;
+    --wb-lh-loose: 1.8;
+
+    /* ========== 9. 间距（4rpx 基数） ========== */
+    --wb-space-1: 4rpx;
+    --wb-space-2: 8rpx;
+    --wb-space-3: 12rpx;
+    --wb-space-4: 16rpx;
+    --wb-space-5: 20rpx;
+    --wb-space-6: 24rpx;
+    --wb-space-8: 32rpx;
+    --wb-space-10: 40rpx;
+    --wb-space-12: 48rpx;
+    --wb-space-16: 64rpx;
+
+    /* ========== 10. 圆角 ========== */
+    --wb-radius-xs: 8rpx;
+    --wb-radius-sm: 12rpx;
+    --wb-radius-md: 16rpx;
+    --wb-radius-lg: 24rpx;
+    --wb-radius-xl: 32rpx;
+    --wb-radius-pill: 999rpx;
+    --wb-radius-full: 50%;
+
+    /* ========== 11. 阴影 ========== */
+    --wb-shadow-xs: 0 2rpx 8rpx rgba(46, 42, 38, 0.04);
+    --wb-shadow-sm: 0 4rpx 16rpx rgba(46, 42, 38, 0.06);
+    --wb-shadow-md: 0 8rpx 24rpx rgba(46, 42, 38, 0.08);
+    --wb-shadow-lg: 0 12rpx 32rpx rgba(46, 42, 38, 0.1);
+    --wb-shadow-gold: 0 8rpx 24rpx rgba(201, 160, 99, 0.25);
+
+    /* ========== 12. 渐变 ========== */
+    --wb-gradient-champagne: linear-gradient(135deg, #E8D5B0 0%, #C9A063 55%, #A8834A 100%);
+    /* 强调渐变用 accent 叠加透明度：不会写死第二个色，跟随服务端下发的强调色 */
+    --wb-gradient-accent: linear-gradient(135deg,
+            var(--wb-accent) 0%,
+            var(--wb-accent) 55%,
+            rgba(0, 0, 0, 0.12) 100%);
+
+    /* ========== 13. 动效 ========== */
+    --wb-duration-fast: 150ms;
+    --wb-duration-base: 250ms;
+    --wb-duration-slow: 400ms;
+    --wb-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --wb-ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
+    --wb-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* ========== 14. 半透明派生色（浅底 / 描边 / 遮罩 / 文字阴影） ==========
+       色板的透明度衍生值集中放这里，页面里就不用各自硬编码 rgba；
+       以后要调品牌色，只改上面色板和这里的衍生值即可。 */
+    --wb-overlay-strong: rgba(46, 42, 38, 0.58);
+    --wb-overlay-mid: rgba(46, 42, 38, 0.34);
+    --wb-overlay-weak: rgba(46, 42, 38, 0.06);
+    --wb-surface-glass: rgba(255, 253, 250, 0.9);
+    --wb-shadow-float-up: 0 -4rpx 24rpx rgba(46, 42, 38, 0.06);
+    --wb-text-shadow: 0 4rpx 16rpx rgba(46, 42, 38, 0.45);
+    --wb-text-shadow-sm: 0 2rpx 8rpx rgba(46, 42, 38, 0.4);
+    --wb-text-shadow-light: 0 4rpx 16rpx rgba(255, 255, 255, 0.55);
+
+    --wb-tint-accent: rgba(224, 138, 118, 0.12);
+    --wb-tint-danger: rgba(192, 72, 60, 0.1);
+    --wb-tint-danger-weak: rgba(192, 72, 60, 0.06);
+    --wb-tint-danger-strong: rgba(192, 72, 60, 0.12);
+    --wb-tint-success: rgba(74, 145, 96, 0.12);
+    --wb-tint-warning: rgba(214, 154, 44, 0.12);
+    --wb-tint-info: rgba(90, 127, 168, 0.1);
+    --wb-tint-gold: rgba(201, 160, 99, 0.16);
+    --wb-tint-gold-weak: rgba(201, 160, 99, 0.14);
+    --wb-tint-gold-line: rgba(201, 160, 99, 0.35);
+
+    /* ========== 15. 层级 ========== */
+    --wb-z-base: 1;
+    --wb-z-float: 10;
+    --wb-z-popup: 100;
+    --wb-z-toast: 1000;
+
+    /* ========== 16. 大屏氛围背景（小程序「浅色转译版」） ==========
+       与大屏 `BackgroundFx` 的 10 种背景一一对应，**取的是同一意向、不是同一份色值**。
+
+       为什么不能直接照抄大屏那套深色底：`none` 之外的大屏预设底色是
+       `#1f090f`（爱心）/ `#0e1622`（雪）/ `#071722`（气泡）这类近黑色，而弹幕页是
+       **阅读型页面**——奶油白卡片 + 深色正文，换成深底就是整页配色崩塌、对比度全没了。
+       所以每种背景只抽三件事转译过来：
+         ① wash   页面底色 ← 该预设环境色的浅版（保留色相，拉到接近白）；
+         ② glow-a/b 顶部两团径向光晕（大屏的光雾 / 光帘在手机上收敛成两团柔光）；
+         ③ mote   漂浮小元素的颜色（取该预设色板最亮那一支，低透明度下仍认得出，但不抢正文）。
+       `none` 不在色板里——它的语义是「不要氛围」，页面保持本色。 */
+
+    /* stars 星空（大屏＝深夜繁星）：暖米底 + 香槟金星点 */
+    --wb-bg-stars-wash: #F7F5EE;
+    --wb-bg-stars-glow-a: rgba(201, 160, 99, 0.20);
+    --wb-bg-stars-glow-b: rgba(122, 133, 180, 0.16);
+    --wb-bg-stars-mote: #C9A063;
+
+    /* hearts 爱心（大屏＝深酒红）：淡粉底 + 玫红桃心 */
+    --wb-bg-hearts-wash: #FDF4F6;
+    --wb-bg-hearts-glow-a: rgba(230, 57, 92, 0.14);
+    --wb-bg-hearts-glow-b: rgba(255, 143, 163, 0.18);
+    --wb-bg-hearts-mote: #E86A82;
+
+    /* petals 樱花（大屏＝深紫夜樱）：樱白底 + 樱粉花瓣 */
+    --wb-bg-petals-wash: #FDF5F8;
+    --wb-bg-petals-glow-a: rgba(248, 165, 194, 0.18);
+    --wb-bg-petals-glow-b: rgba(200, 180, 200, 0.14);
+    --wb-bg-petals-mote: #F295BC;
+
+    /* bokeh 光斑（大屏＝暖金 + 紫罗兰虚化光斑）：冷灰白底 + 暖金光斑 */
+    --wb-bg-bokeh-wash: #F7F5F8;
+    --wb-bg-bokeh-glow-a: rgba(247, 178, 103, 0.18);
+    --wb-bg-bokeh-glow-b: rgba(201, 182, 255, 0.16);
+    --wb-bg-bokeh-mote: #E8B26A;
+
+    /* snow 飘雪（大屏＝雪夜蓝）：冰蓝白底 + 天蓝雪点 */
+    --wb-bg-snow-wash: #F2F6FB;
+    --wb-bg-snow-glow-a: rgba(168, 205, 240, 0.24);
+    --wb-bg-snow-glow-b: rgba(220, 234, 255, 0.28);
+    --wb-bg-snow-mote: #A8CDF0;
+
+    /* aurora 极光（大屏＝青紫光帘）：青白底 + 青绿/紫罗兰光晕 */
+    --wb-bg-aurora-wash: #EFF6F4;
+    --wb-bg-aurora-glow-a: rgba(120, 220, 190, 0.20);
+    --wb-bg-aurora-glow-b: rgba(160, 140, 235, 0.18);
+    --wb-bg-aurora-mote: #6FD3B8;
+
+    /* fireflies 萤火（大屏＝墨绿林夜）：苔白底 + 萤黄微光 */
+    --wb-bg-fireflies-wash: #F1F5EF;
+    --wb-bg-fireflies-glow-a: rgba(200, 255, 176, 0.20);
+    --wb-bg-fireflies-glow-b: rgba(120, 150, 120, 0.12);
+    --wb-bg-fireflies-mote: #D8C86A;
+
+    /* confetti 彩带（大屏＝夜空彩纸）：干净彩白底 + 品红/青双晕 */
+    --wb-bg-confetti-wash: #F7F5FB;
+    --wb-bg-confetti-glow-a: rgba(255, 107, 143, 0.14);
+    --wb-bg-confetti-glow-b: rgba(107, 214, 196, 0.16);
+    --wb-bg-confetti-mote: #D9A34E;
+
+    /* bubbles 气泡（大屏＝深水蓝）：水蓝白底 + 浅青光晕 */
+    --wb-bg-bubbles-wash: #EFF6FA;
+    --wb-bg-bubbles-glow-a: rgba(168, 216, 255, 0.22);
+    --wb-bg-bubbles-glow-b: rgba(191, 233, 255, 0.26);
+    --wb-bg-bubbles-mote: #9ACFF2;
+}

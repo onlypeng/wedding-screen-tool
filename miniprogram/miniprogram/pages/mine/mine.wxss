@@ -1,118 +1,118 @@
-.blockBoxs {
-    display: block;
-    background-color: #fdfdfd;
-    background-color: #e1f7fd;
-    height: 300rpx;
-    width: 300rpx;
-    border-radius: 30rpx;
-    margin: 0 auto;
-    margin-top: 50rpx;
+
+
+/* 品牌抬头用共享的 .wb-page-head（见 styles/components.wxss） */
+
+/* ==================== L2 资料卡 ==================== */
+
+.profile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: var(--wb-space-12) var(--wb-space-8) var(--wb-space-8);
+}
+
+/* 清掉 button 的天生样式，只保留可点区域 */
+.avatar-btn {
+    width: 144rpx;
+    height: 144rpx;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    line-height: normal;
+    border-radius: var(--wb-radius-full);
+}
+
+.avatar {
+    width: 144rpx;
+    height: 144rpx;
+    border-radius: var(--wb-radius-full);
+    border: 2rpx solid var(--wb-color-champagne);
+    background-color: var(--wb-color-cream-200);
+}
+
+.avatar--empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-300);
+    border-style: dashed;
+}
+
+.nickname {
+    width: 100%;
+    height: 88rpx;
+    margin-top: var(--wb-space-8);
+    padding: 0 var(--wb-space-6);
+    background-color: var(--wb-color-cream-200);
+    border-radius: var(--wb-radius-md);
+    font-size: var(--wb-font-md);
+    color: var(--wb-color-ink-900);
     text-align: center;
-    box-shadow: 0 0 30rpx 4rpx rgb(219, 219, 219);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
 }
 
-.blockBoxs .blockBoxsText {
-    margin-top: 10rpx;
-}
-
-.userinfo-avatar {
-    overflow: hidden;
-    width: 128rpx;
-    height: 128rpx;
-    margin: 20rpx;
-    border-radius: 50%;
-}
-
-.userinfo {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-}
-
-.topBox {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    height: 400rpx;
-    width: 750rpx;
-    box-shadow: 0 0 30rpx 3rpx rgb(240, 240, 240);
-    padding-bottom: 10rpx;
-}
-
-.loginBtn {
-    width: 200rpx;
-    height: 80rpx;
-    background-color: rgb(36, 157, 255);
-    border-radius: 50rpx;
+.hint {
+    margin-top: var(--wb-space-3);
+    margin-bottom: var(--wb-space-8);
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-500);
     text-align: center;
-    line-height: 80rpx;
-    color: white;
-    margin: 0 auto;
-    box-shadow: 0 0 20rpx rgb(228, 228, 228);
-    margin-top: 50rpx;
 }
 
-.no-login {
-    border-radius: 50%;
-    background-color: rgb(156, 156, 156);
-    border: 1px solid white;
-    height: 120rpx;
-    width: 120rpx;
-    line-height: 120rpx;
-    text-align: center;
-    color: white;
+/* ==================== L3 入口列表单元 ==================== */
+
+.entry {
+    margin-top: var(--wb-space-8);
 }
 
-.login {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+/*
+ * 单元格骨架（.wb-cell）、正文（.wb-cell__body）与右侧箭头（.wb-cell__chevron）
+ * 都是共享件，见 styles/components.wxss；这里只补「图标与文字之间」的那道间距。
+ */
+.entry .wb-cell__body {
+    margin-left: var(--wb-space-6);
 }
 
-.login-btn {
-    margin-left: 10rpx;
-    border: 0px;
-    border-radius: 0;
-}
+/* ==================== L3 婚礼地点 · 一键导航 ==================== */
 
-.sakura {
-    height: 500rpx;
-    width: 200rpx;
-}
-
-.block {
-    position: relative;
-    width: 240px;
-    height: 240px;
-    background: #fff;
-    border-radius: 46rpx;
-    overflow: hidden;
+.venue {
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    gap: var(--wb-space-3);
+}
+
+.venue-head {
+    display: flex;
     align-items: center;
+    gap: var(--wb-space-2);
 }
 
-.close-btn {
-    position: absolute;
-    left: 50%;
-    margin-left: -32rpx;
-    bottom: calc(-1 * (48rpx + 64rpx));
-    z-index: 999999999;
+.venue-title {
+    font-size: var(--wb-font-sm);
+    font-weight: 600;
+    color: var(--wb-color-ink-900);
 }
 
-.inputBox {
-    height: 100rpx;
-    margin-bottom: 100rpx;
+.venue-name {
+    font-size: var(--wb-font-md);
+    color: var(--wb-color-ink-700);
+    line-height: var(--wb-lh-tight);
 }
 
-.wrapper {
-    margin: 32rpx;
-    display: block;
+.venue-addr {
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-500);
+    line-height: var(--wb-lh-base);
+}
+
+/* 主按钮：铺满卡宽，导航是这个卡里唯一的行动点，不必与别的按钮抢视线 */
+.venue-btn {
+    width: 100%;
+    text-align: center;
+}
+
+.venue-hint {
+    text-align: center;
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-ink-300);
 }

@@ -1,12 +1,13 @@
 {
     "pages": [
         "pages/activity/activity",
-        "pages/mine/mine",
         "pages/bullet/bullet",
-        "pages/manage/manage",
-        "pages/mine/activityManage/activityManage",
-        "pages/mine/bulletManage/bulletManage",
-        "pages/mine/imageManage/imageManage"
+        "pages/catch/catch",
+        "pages/interact/interact",
+        "pages/mine/mine",
+        "pages/quiz/quiz",
+        "pages/shake/shake",
+        "pages/vote/vote"
     ],
     "window": {
         "backgroundTextStyle": "light",
@@ -15,11 +16,17 @@
         "navigationBarTextStyle": "black"
     },
     "sitemapLocation": "sitemap.json",
+    /*
+      位置类接口必须先在这里声明，否则真机上 wx.openLocation 直接失败
+      （基础库会拦，报「privacy fail」；开发者工具里可能照常跑，所以很容易漏）。
+      同时要在小程序后台「隐私保护指引」里勾选「位置信息」，否则真机 errno 112。
+    */
+    "requiredPrivateInfos": ["openLocation"],
     "tabBar": {
-        "color": "#666666",
-        "selectedColor": "#ff0000",
+        "color": "#8B857E",
+        "selectedColor": "#C9A063",
         "borderStyle": "white",
-        "backgroundColor": "#d4f9ff",
+        "backgroundColor": "#FDF8F2",
         "list": [
             {
                 "pagePath": "pages/activity/activity",
@@ -32,6 +39,18 @@
                 "text": "弹幕",
                 "iconPath": "img/bell.png",
                 "selectedIconPath": "img/bell.png"
+            },
+            {
+                "pagePath": "pages/interact/interact",
+                "text": "互动",
+                "iconPath": "img/heart.png",
+                "selectedIconPath": "img/heart.png"
+            },
+            {
+                "pagePath": "pages/mine/mine",
+                "text": "我的",
+                "iconPath": "img/user.png",
+                "selectedIconPath": "img/user.png"
             }
         ]
     }

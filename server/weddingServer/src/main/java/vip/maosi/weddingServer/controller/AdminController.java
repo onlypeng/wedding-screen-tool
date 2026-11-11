@@ -2,6 +2,7 @@ package vip.maosi.weddingServer.controller;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.JsonNode;
+import lombok.extern.slf4j.Slf4j;
 import lombok.val;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,8 +22,10 @@ import vip.maosi.weddingServer.domain.ActivityWin;
 import vip.maosi.weddingServer.domain.Bullet;
 import vip.maosi.weddingServer.domain.User;
 import vip.maosi.weddingServer.dto.ActivityAdminDto;
+import vip.maosi.weddingServer.dto.CoverCropVo;
 import vip.maosi.weddingServer.dto.AdminOverviewDto;
 import vip.maosi.weddingServer.dto.BulletManageDto;
+import vip.maosi.weddingServer.dto.DbBackupVo;
 import vip.maosi.weddingServer.dto.ImageMetaDto;
 import vip.maosi.weddingServer.dto.JoinAdminDto;
 import vip.maosi.weddingServer.dto.MediaMetaDto;
@@ -37,8 +40,11 @@ import vip.maosi.weddingServer.service.ActivityService;
 import vip.maosi.weddingServer.service.ActivityPrizeService;
 import vip.maosi.weddingServer.service.ActivityWinService;
 import vip.maosi.weddingServer.service.BulletService;
+import vip.maosi.weddingServer.service.DbBackupService;
 import vip.maosi.weddingServer.service.ImageService;
 import vip.maosi.weddingServer.service.MediaService;
+import vip.maosi.weddingServer.service.SitePublicConfigService;
+import vip.maosi.weddingServer.service.SiteSettingService;
 import vip.maosi.weddingServer.service.UserService;
 import vip.maosi.weddingServer.util.SessionManagerUtils;
 
@@ -67,6 +73,7 @@ import java.util.List;
  *
  * @author Alex（工程师，移植）
  */
+@Slf4j
 @RestController
 @RequestMapping("/admin/api")
 public class AdminController {
@@ -74,6 +81,19 @@ public class AdminController {
     private static final String[] DATE_PATTERNS = {
             "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd"
     };
+
+    /**
+     * 封面直链里的图片 id：兼容 {@code /image/raw/{id}} 与
+     * {@code https://域名/image/raw/{id}} 两种填法（管理台两种都认，见 ShareCard）。
+     */
+    private static final java.util.regex.Pattern RAW_IMAGE_ID =
+            java.util.regex.Pattern.compile("/image/raw/(\\d+)\\s*$");
+
+    /**
+     * 分享封面裁切的互斥锁：把「生成新图 → 改站点配置 → 删旧图」整段串行化，
+     * 见 {@link #imageCrop}。控制器是单例，这个实例字段就是全站唯一的锁。
+     */
+    private final Object coverCropLock = new Object();
 
     @Autowired
     AdminQueryService adminQueryService;
@@ -87,12 +107,21 @@ public class AdminController {
     BulletService bulletService;
     @Autowired
     ImageService imageService;
+    /** 数据库备份（sqlite VACUUM INTO；见 DbBackupService） */
+    @Autowired
+    DbBackupService dbBackupService;
     @Autowired
     MediaService mediaService;
     @Autowired
     UserService userService;
     @Autowired
     SessionManagerUtils sessionManagerUtils;
+    /** 读当前生效配置（分享封面指到哪张图） */
+    @Autowired
+    SitePublicConfigService sitePublicConfigService;
+    /** 必要时把站点配置改指新封面（见 {@link #imageCrop}） */
+    @Autowired
+    SiteSettingService siteSettingService;
 
     // ==================== 1. 概览 ====================
 
@@ -396,10 +425,214 @@ public class AdminController {
         return RGenerator.resSuccess("上传成功");
     }
 
+    /**
+     * 存量一键治理（P0-2 收尾）：把库里超限的图按上传同一套规则<b>原地重编码</b>。
+     *
+     * <p>为什么要它：上传链路在 P0-2 加了「超限即夹」，但治理之前入库的老图
+     * （含一张 21MB 的 PNG）还躺在库里 —— 显示侧虽然全走 thumb，BLOB 本身
+     * 仍占着库文件体积，备份/迁移都要为它付代价。这个端点补上「存量」这一半。
+     *
+     * <p><b>id 不变所以引用不断</b>：原地更新 {@code file_data/file_type/file_size/filename}，
+     * {@code share.imageUrl} / {@code invite.photos[].url} / 大屏勾选全部照旧有效
+     * （删了重传会拿到新 id，三处引用全部悬空 404）。规则与幂等性见
+     * {@link ImageService#clampExisting()}。
+     */
+    @PostMapping("/image/clamp-existing")
+    public ResEntity<ImageService.ExistingClampReport> imageClampExisting() {
+        return RGenerator.resSuccess(imageService.clampExisting());
+    }
+
+    /**
+     * 立即备份数据库（sqlite：{@code VACUUM INTO} 在线一致性备份；
+     * MySQL：明确返回 unsupported，备份归数据库侧职责）。
+     *
+     * <p>为什么值得一个端点：项目是 sqlite 单文件，此前零备份策略 ——
+     * 库一坏全站历史（回执/弹幕/抽奖记录）全没。见 {@link DbBackupService}。
+     */
+    @PostMapping("/db/backup")
+    public ResEntity<DbBackupVo> dbBackup() {
+        return RGenerator.resSuccess(dbBackupService.backup());
+    }
+
+    /** 已有备份列表（新的在前，管理台「概览 → 数据备份」卡展示）。 */
+    @GetMapping("/db/backups")
+    public ResEntity<List<DbBackupVo>> dbBackups() {
+        return RGenerator.resSuccess(dbBackupService.list());
+    }
+
+    /**
+     * 分享封面裁切：按选区<b>真裁一张</b>并压到微信缩略图上限，存为新图（docs：微信分享卡片）。
+     *
+     * <p><b>为什么不能沿用邀请函那套焦点（focal）</b>：微信抓的是 {@code og:image} 指向的
+     * 那张图本身，它不认识「显示哪一块」的约定 —— 不真裁，卡片上就还是整张原图
+     * （现场照片动辄 2MB），而微信对超过 32KB 的缩略图是<b>不显示</b>，不是显示得慢，
+     * 表现上跟「压根没配图」一模一样，极难排查。
+     *
+     * <p>源图保持不动：照片墙 / 邀请函槽位还在用它，覆盖等于把库里那张也毁了。
+     *
+     * <p><b>三步的编排顺序不能换</b>（这是「裁完封面裂了」类事故的唯一防线）：
+     * <ol>
+     *   <li>生成新封面（此时旧封面还活着，一切可回退）；</li>
+     *   <li>站点配置改指新图 —— <b>先改指</b>；</li>
+     *   <li>才删旧封面 —— <b>后删</b>。</li>
+     * </ol>
+     * 反过来的话，配置会先指向一张已删除的图（404 裂图，且界面上不报错）；
+     * 而改指这一步万一失败，<b>旧封面一张都不删</b>，用户重试一次就能自愈。
+     *
+     * @param id       源图 id
+     * @param x,y,w,h  选区（相对原图的比例，0–1），由前端 {@code cropRectOf(1, nr, focal)} 算出
+     * @param edge     目标边长（默认 300，夹到 64–1280，见 {@code ImageService#clampCoverEdge}）
+     * @param maxBytes 字节上限（默认 28KB，见 {@code ImageService#clampCoverMaxBytes}）
+     */
+    @PostMapping("/image/crop")
+    public ResEntity<CoverCropVo> imageCrop(@RequestParam Integer id,
+                                            @RequestParam double x,
+                                            @RequestParam double y,
+                                            @RequestParam double w,
+                                            @RequestParam double h,
+                                            @RequestParam(required = false) Integer edge,
+                                            @RequestParam(required = false) Integer maxBytes) {
+        // 夹紧后的值才是真正画图的那个：VO 必须照它汇报，否则管理台上的数字会说谎
+        val limit = ImageService.clampCoverMaxBytes(maxBytes);
+        val target = ImageService.clampCoverEdge(edge);
+
+        /*
+          整段加锁：这一步是「生成新图 + 改站点配置 + 删旧图」三个动作，
+          两个管理 tab 同时裁封面会让它们交叉 —— 某一方会把另一方刚生成的封面
+          当成「旧封面」删掉。锁放控制器这一层：ImageService 不知道配置的事，
+          而配置读写在另一个 Service 里，跨服务的锁只能由编排方持有。
+        */
+        synchronized (coverCropLock) {
+            val image = imageService.cropCover(id, x, y, w, h, edge, maxBytes);
+            if (image == null) {
+                return RGenerator.resCustom(-1,
+                        "裁切失败：源图不存在，或格式服务端解不了（HEIC 等浏览器能传、ImageIO 读不了的图）");
+            }
+
+            /*
+              ⚠️ 为什么这里要回头改一次站点配置：
+              「保存」是前端另一步动作 —— 若用户裁完直接关页面，配置里 share.imageUrl
+              仍指着旧封面，而旧封面紧接着就被删掉，于是封面 404（微信卡片表现为
+              「没有图」，界面上还不会报错）。所以只要配置指的正是被清掉的旧封面，
+              就在这里直接改成新的：前端随后保存时提交的也是这个新值，两边一致。
+
+              两个条件任一满足就改指（不能只比「本次快照」）：
+              ① 配置正指着即将被删掉的旧封面；
+              ② 配置指的图<b>已经不存在</b>了 —— 这是上一次改指失败留下的烂摊子。
+                 按快照比永远修不回来（旧封面早删了，快照是空的），按存在性判断，
+                 重试一次就能自愈。这就是「重试不能自愈」的修法。
+            */
+            val beforeIds = imageService.coverIds();
+            val currentUrl = currentShareImageUrl();
+            val currentId = parseRawImageId(currentUrl);
+            val dangling = currentId != null && !imageService.existsByIdLite(currentId);
+            val repoint = currentId != null
+                    && !currentId.equals(image.getId())
+                    && (dangling || beforeIds.contains(currentId));
+
+            val synced = repoint && patchShareCoverUrl("/image/raw/" + image.getId());
+            if (repoint && !synced) {
+                /*
+                  改指失败**绝不删旧封面**：配置此刻仍指向一张活着的旧图，重试即可自愈；
+                  硬着头皮删下去，才是把「裁坏了」变成「封面裂了、还修不回来」。
+                  新封面已落库（share-cover 组，不进任何列表），下次裁切会顺手清掉它。
+                */
+                return RGenerator.resCustom(-1,
+                        "新封面已生成，但更新站点配置失败 —— 旧封面仍在正常使用，请重试");
+            }
+
+            // 配置已经指向新图，此刻删旧封面才是安全的
+            imageService.dropPreviousCovers(image.getId());
+
+            val size = image.getFileSize() == null ? 0 : image.getFileSize().intValue();
+            val vo = new CoverCropVo()
+                    .setId(image.getId())
+                    .setUrl("/image/raw/" + image.getId())
+                    .setBytes(size)
+                    .setEdge(target)
+                    .setWithinLimit(size <= limit)
+                    .setConfigSynced(synced);
+            return RGenerator.resSuccess(size <= limit
+                    ? "已生成封面（" + size + " 字节，在 32KB 以内）"
+                    : "已生成封面，但压到最小仍有 " + size + " 字节，微信可能不显示图", vo);
+        }
+    }
+
+    /**
+     * 把站点配置的分享封面改指到 {@code newUrl}。
+     *
+     * @return 是否写成功（失败由调用方决定「不删旧图、报错等重试」）
+     */
+    private boolean patchShareCoverUrl(String newUrl) {
+        try {
+            siteSettingService.savePatch(
+                    "{\"share\":{\"imageUrl\":\"" + newUrl + "\"}}");
+            return true;
+        } catch (Exception e) {
+            log.warn("[封面] 改指站点配置失败（{}）：{}", newUrl, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 从封面地址里取图片 id：兼容 {@code /image/raw/{id}} 直链与
+     * {@code https://域名/image/raw/{id}} 绝对地址（两种填法管理台都认）。
+     *
+     * @return 图片 id；不是本站图片直链（外链 / 空 / 占位值）返回 {@code null}
+     */
+    private Integer parseRawImageId(String url) {
+        if (url == null || url.isBlank()) return null;
+        val m = RAW_IMAGE_ID.matcher(url.trim());
+        return m.find() ? Integer.valueOf(m.group(1)) : null;
+    }
+
+    /**
+     * 当前生效的分享封面地址（读不到就返回 null，绝不因此中断裁切）。
+     *
+     * <p>走 {@code effectiveShare()} 而不是直接读 yaml：覆盖值只深合并进 DTO、
+     * 从不回写，读原始配置会拿到「上一次保存前」的旧值，判断就错了。
+     */
+    private String currentShareImageUrl() {
+        try {
+            val share = sitePublicConfigService.effectiveShare();
+            return share == null ? null : share.getImageUrl();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 站点配置的分享封面正指着这张图时，先把它摘掉再删图。
+     *
+     * <p><b>为什么必须先摘再删</b>：{@code og:image} 就是 {@code share.imageUrl}，
+     * 删完不摘就是一条 404 的 og:image —— 微信对 404 的处理是「卡片没图」，
+     * 与没配图一模一样，界面上同样不报错。顺序反了就意味着配置曾指向一张
+     * 已不存在的图，正是这套链路一直在防的事。
+     *
+     * <p>失败只记日志：此刻图还没删，最坏结果是留下一条指向活图的引用（不裂）；
+     * 若因为改不了配置就拒绝删图，管理台会连图都删不掉。
+     */
+    private void detachShareReferenceIfNeeded(int imageId) {
+        try {
+            val currentId = parseRawImageId(currentShareImageUrl());
+            if (currentId == null || currentId != imageId) return;
+            if (patchShareCoverUrl("")) {
+                log.info("删除图片 {} 时顺手清掉了分享封面引用", imageId);
+            }
+        } catch (Exception e) {
+            log.warn("清理分享封面引用失败（图片 {}）：{}", imageId, e.getMessage());
+        }
+    }
+
     @PostMapping("/image/delete")
     public ResEntity<String> imageDelete(@RequestParam Integer id) {
         if (imageService.getById(id) == null) return RGenerator.resCustom(-1, "图片不存在");
+        // 先摘分享封面引用（og:image 指着这张图的话，删完就是 404 裂图），再删图
+        detachShareReferenceIfNeeded(id);
         if (!imageService.removeById(id)) return RGenerator.resCustom(-1, "删除失败");
+        // 图片没了，但用户表上可能还留着 /image/raw/{id} 这类历史头像 ——
+        // 不摘掉就是「头像区一块透明方块」，而它不会报错，看的人只会以为头像功能坏了
+        imageService.detachAvatarReferences(id);
         return RGenerator.resSuccess("删除成功");
     }
 

@@ -65,6 +65,159 @@ export interface BulletPayload {
   text: string;
 }
 
+/** 摇一摇榜单的一行（与后端 ShakeStateDto.Row 对应，**不含 openid**） */
+export interface ShakeRow {
+  rank: number;
+  nickName: string;
+  avatarUrl?: string;
+  count: number;
+}
+
+/**
+ * WS 摇一摇状态载荷（code 23，data 为它的 JSON 字符串）。
+ *
+ * 与 {@link ScreenSnapshot} 的关系：它也描述「现在长什么样」，但**刻意不进快照** ——
+ * 摇动是高频事件，每条上报都递增 `rev` 会把快照刷爆。服务端把它聚合成整轮状态，
+ * 按 500ms 节流、有变化才推，并且**每 2 秒心跳式重播一次**，
+ * 保证「上一轮广播之后才连上来的屏」最多 2 秒就能对齐。
+ *
+ * 时间轴同快照的约定：给 `endAt`（结束时刻，服务端时钟）与 `serverTs`（服务端当前时刻），
+ * 客户端用 `endAt - (Date.now() + (serverTs - Date.now()))` 本地推算倒计时，不依赖高频推送。
+ */
+export interface ShakeState {
+  /** 轮次序号（从 1 开始）；客户端据此判断「换轮了，本地计数归零」 */
+  roundId: number;
+  /** 本轮是否进行中（false = 结算展示期或尚未开局） */
+  running: boolean;
+  /** 功能是否开放（站点开关 features.shakeGame）；false 时大屏收起榜单 */
+  enabled: boolean;
+  /**
+   * 是否处于**手动开轮**模式（司仪点「开始新一轮」才开）。
+   *
+   * 客户端拿它是为了把话说对：`running=false` 在两种模式下含义不同 ——
+   * 自动模式是「马上开始下一轮」，手动模式是「等司仪喊开始」。
+   */
+  manual: boolean;
+  /** 本轮是否有人摇过：**只能靠它显隐**，静默的现场不该常年挂着一张空榜 */
+  active: boolean;
+  startAt: number;
+  endAt: number;
+  serverTs: number;
+  /** 本轮时长（秒） */
+  durationSec: number;
+  /** 参与人数 */
+  total: number;
+  /** 总摇动次数 */
+  totalCount: number;
+  /** 榜单（次数倒序，最多前 10 名） */
+  ranking: ShakeRow[];
+}
+
+/** 默契问答「答对榜」的一行（与后端 QuizStateDto.Row 对应，**不含 openid**） */
+export interface QuizRow {
+  rank: number;
+  nickName: string;
+  avatarUrl?: string;
+  /** 答题用时（秒，越小越靠前） */
+  seconds: number;
+}
+
+/**
+ * WS 默契问答状态载荷（code 24，data 为它的 JSON 字符串）。
+ *
+ * 与 {@link ShakeState} 同一套约定：**不进快照**（作答是高频事件），
+ * 服务端按 500ms 节流、有变化才推，并每 2s 心跳重播一次，因此它是可覆盖的整轮状态。
+ * 时间轴同样是「`endAt` + `serverTs` → 客户端本地推算倒计时」。
+ */
+export interface QuizState {
+  /** 轮次 / 题目序号；0 = 当前没有题目（大屏整层不显示） */
+  roundId: number;
+  /** 本轮答题是否进行中（false = 已开奖或尚未开始） */
+  running: boolean;
+  /** 功能是否开放（站点开关 features.quizGame）；false 时大屏收起题目卡 */
+  enabled: boolean;
+  /** 本轮是否有可展示的内容（后端已合成「有人在答 / 有题目」）；**只能靠它显隐** */
+  active: boolean;
+  startAt: number;
+  endAt: number;
+  serverTs: number;
+  /** 本轮时长（秒） */
+  durationSec: number;
+  /** 题干 */
+  question: string;
+  /** 选项文案（2~4 个，与小程序端同序） */
+  options: string[];
+  /** 是否已公布答案（公布后 `answerIndex` 才有意义） */
+  revealed: boolean;
+  /** 正确选项下标（0 起）；未公布时为 -1 */
+  answerIndex: number;
+  /** 参与人数 */
+  total: number;
+  /** 答对人数 */
+  correctCount: number;
+  /** 答对榜（用时升序，最多前 10 名） */
+  ranking: QuizRow[];
+}
+
+/** 接福气「福气榜」的一行（与后端 CatchStateDto.Row 对应，**不含 openid**） */
+export interface CatchRow {
+  rank: number;
+  nickName: string;
+  avatarUrl?: string;
+  /** 接到的福气个数 */
+  count: number;
+}
+
+/**
+ * WS 接福气状态载荷（code 25，data 为它的 JSON 字符串）。
+ *
+ * 与 {@link ShakeState} 同一套约定（不进快照、500ms 节流 + 2s 心跳重播、本地推算倒计时）。
+ * 版式也照摇一摇：它是「一直在进行」的集体游戏，只值一条右侧竖条，不该整屏遮挡照片墙。
+ */
+export interface CatchState {
+  roundId: number;
+  running: boolean;
+  enabled: boolean;
+  active: boolean;
+  startAt: number;
+  endAt: number;
+  serverTs: number;
+  durationSec: number;
+  /** 参与人数 */
+  total: number;
+  /** 全场接到的福气总数 */
+  totalCount: number;
+  /** 福气榜（个数倒序，最多前 10 名） */
+  ranking: CatchRow[];
+}
+
+/**
+ * WS 心动投票状态载荷（code 26，data 为它的 JSON 字符串）。
+ *
+ * 与 {@link ShakeState} 同一套约定。只有 A / B 两个选项（话题式二选一），
+ * 所以票数直接摊平成 `countA` / `countB`，客户端不必再按 key 聚合。
+ */
+export interface VoteState {
+  roundId: number;
+  running: boolean;
+  enabled: boolean;
+  active: boolean;
+  startAt: number;
+  endAt: number;
+  serverTs: number;
+  durationSec: number;
+  /** 投票话题 */
+  question: string;
+  optionA: string;
+  optionB: string;
+  countA: number;
+  countB: number;
+  /** 总票数（= countA + countB，服务端算，客户端不必自己加） */
+  totalCount: number;
+  /** 是否已公布结果（公布后高亮胜方） */
+  revealed: boolean;
+}
+
 export interface ImageItem {
   id: number;
   filename: string;
@@ -126,6 +279,33 @@ export interface PageResultDto<T> {
   pageSize: number;
   /** 总页数（前端据此禁用「下一页」） */
   pages: number;
+}
+
+/** 出席回执行（管理台；时间是毫秒时间戳，见 InviteRsvpManageDto 注释） */
+export interface InviteRsvpItem {
+  id: number;
+  /** 称呼（宾客自填，可能为空） */
+  name: string | null;
+  /** yes / unsure / no */
+  attend: string;
+  count: number | null;
+  note: string | null;
+  createTime: number | null;
+  updateTime: number | null;
+}
+
+/** 回执汇总（管理端卡片与 C 端汇总行同源） */
+export interface InviteRsvpStat {
+  /** 回执总条数（一人一条） */
+  total: number;
+  /** 如约出席组数 */
+  confirmed: number;
+  /** 需要考虑组数 */
+  unsure: number;
+  /** 遗憾错过组数 */
+  absent: number;
+  /** 预计到场总人数（仅统计如约出席） */
+  people: number;
 }
 
 /** 管理台概览统计（GET /admin/api/overview），字段名照后端（已核销为 gotCount） */
@@ -202,6 +382,40 @@ export interface ImageMetaDto {
   tags?: string;
 }
 
+/** 存量一键治理汇报（POST /admin/api/image/clamp-existing，P0-2 收尾） */
+export interface ImageClampReportDto {
+  /** 扫描到的图片总数 */
+  scanned: number;
+  /** 实际被原地重编码的张数 */
+  clamped: number;
+  /** 本来就合规 / 治不动，一个字节没动的张数 */
+  untouched: number;
+  /** 写库失败等被跳过的张数 */
+  skipped: number;
+  /** 节省的总字节 */
+  savedBytes: number;
+  /** 逐张明细（管理台展示用） */
+  items: Array<{
+    id: number;
+    filename: string;
+    beforeBytes: number;
+    afterBytes: number;
+    contentType: string;
+  }>;
+}
+
+/** 数据库备份条目（POST /admin/api/db/backup 返回与 GET /admin/api/db/backups 列表项共用） */
+export interface DbBackupVo {
+  /** 备份文件名（不含目录） */
+  filename: string;
+  /** 字节数 */
+  size: number | null;
+  /** 备份完成时间（ISO 文本） */
+  createdAt: string | null;
+  /** sqlite-vacuum / unsupported（当前数据源不是 sqlite）/ failed */
+  kind: string;
+}
+
 /** 用户管理条目（后端直接返回 User 实体；保留别名便于阅读） */
 export type UserAdminDto = User;
 
@@ -253,7 +467,16 @@ export interface PublicBrand {
 }
 
 export interface PublicMap {
+  /**
+   * 地图服务商：`baidu` / `amap`（高德）。
+   * <b>它同时声明了 longitude/latitude 是哪套坐标</b>：百度 = BD-09，高德 = GCJ-02。
+   * 换服务商时前端要顺带换算（见 `lib/geo.ts`），否则同一个地点会偏出几百米。
+   */
+  provider: string;
+  /** 百度浏览器端 AK（provider=baidu 用） */
   ak: string;
+  /** 高德 Web 端 Key（provider=amap 用） */
+  amapKey: string;
   longitude: number;
   latitude: number;
   zoom: number;
@@ -267,8 +490,44 @@ export interface PublicShare {
   imageUrl: string;
 }
 
+/**
+ * 分享封面裁切结果（{@code POST /admin/api/image/crop}）。
+ *
+ * <p>微信缩略图超过 32KB 是「不显示」而非「显示得慢」，所以后端把真实字节数回传，
+ * 管理台直接把「这张能不能用」摆在配的人面前。
+ */
+export interface CoverCropResult {
+  /** 新生成的封面图 id */
+  id: number;
+  /** 直链 {@code /image/raw/{id}} */
+  url: string;
+  /** 压缩后的实际字节数 */
+  bytes: number;
+  /** 边长（正方形） */
+  edge: number;
+  /** 是否压进了字节上限（false = 已尽力压到最小仍超限，卡片大概率不显示图） */
+  withinLimit: boolean;
+  /**
+   * 后台是否已顺手把站点配置改指这张新图。
+   *
+   * <p>裁切是服务端突变，而管理台是「草稿保存才生效」—— 不照实回这个字段，
+   * 提示文案就会替后端承诺它没做的事（用户据此不再点保存，新封面永远停在草稿里）。
+   * true = 配置原先指着被清掉的旧封面，后端已改指（不保存也生效）；
+   * false = 要等点「保存并刷新预览」才生效。
+   */
+  configSynced: boolean;
+}
+
 export interface PublicFeatures {
   sendBullet: boolean;
+  /** 是否开放「全场摇一摇」（关掉后大屏不会再收到 active=true 的状态） */
+  shakeGame?: boolean;
+  /** 是否开放「默契问答」（关掉后小程序入口消失，服务端也不开题） */
+  quizGame?: boolean;
+  /** 是否开放「接福气」 */
+  catchGame?: boolean;
+  /** 是否开放「心动投票」 */
+  voteGame?: boolean;
 }
 
 /** 一张邀请函照片：id 指向 image 表，url 可直接引用 */
@@ -294,7 +553,35 @@ export interface PublicInvite {
   copy: Record<string, string>;
   rsvpEnabled: boolean;
   commentsEnabled: boolean;
-  photoFocal: Record<string, InviteFocal>;
+  /**
+   * 访问口令哈希（私密锁）：管理台存入口令时服务端先哈希再落库，公开配置只有哈希。
+   * 空串 = 没锁。宾客页据此判断要不要弹口令屏，校验走 POST /invite/unlock。
+   * 诚实边界：内容在公开配置里，门防顺手转发、不防 devtools。
+   */
+  accessCodeHash: string;
+  /**
+   * 照片槽位焦点表：**按模板分桶** —— `{模板 layout: {槽位号: {x, y, s}}}`。
+   *
+   * <p>同一个槽位号在不同模板里的相框形状并不一样（classic 的第 3 槽是竖幅，
+   * garden 的第 3 槽可能是横条），共用一份焦点的话，在 A 模板里调好的显示范围，
+   * 切到 B 模板会被同一组数字套上去，位置必歪。于是每个模板各存一份、互不干扰。
+   *
+   * <p>历史扁平值（没有模板这一层）由服务端下发前折叠到当前模板名下，
+   * 前端只会读到分桶后的形状。
+   */
+  photoFocal: Record<string, Record<string, InviteFocal>>;
+  /**
+   * **每个模板各自的一组照片**：`{ 模板 layout: [照片…] }`。
+   *
+   * <p>与 `photoFocal` 同一个理由：9 套模板的槽位数量与含义完全不同（film 12 个槽、
+   * forest 8 个），共用一份 `photos` 时切模板会按顺序循环重铺 —— 于是「2 号照片」
+   * 在 film 里是拼贴小图、在 cream 里变成相册第二排，换模板照片全错位。
+   *
+   * <p>约定（服务端 `PublicConfigDto.Invite.photoSets` 同款说明）：
+   * **渲染只读 `photos`**，这份表是管理台的存档 —— 编辑某套模板时 `photos` 恒等于
+   * 该模板这一组，切模板时先把旧模板的收回这里、再把新模板的放出去。
+   */
+  photoSets?: Record<string, InvitePhoto[]>;
 }
 
 /** 歌单曲目（docs/08 §4.1，PublicScreen.musicPlaylist 的元素） */
@@ -446,9 +733,20 @@ export interface PublicMiniBul {
   showSwiper: boolean;
 }
 
+/** 小程序「全场摇一摇」页配置（对应后端 `site.mini.shake`） */
+export interface PublicMiniShake {
+  title: string;
+  tipText: string;
+  accent: string;
+  /** 单轮时长（秒），服务端夹取 10–300 */
+  durationSec: number;
+}
+
 export interface PublicMini {
   activity: PublicMiniAct;
   bullet: PublicMiniBul;
+  /** 全场摇一摇页（本轮新增） */
+  shake: PublicMiniShake;
 }
 
 /** 管理台「站点设置」完整信息（GET /admin/api/setting/public），敏感项已脱敏 */
@@ -465,6 +763,20 @@ export interface ScreenStatusDto {
   previews: number;
   bulletEnabled: boolean;
   bulletEnabledDefault: boolean;
+  /** 「全场摇一摇」当前是否开放（站点开关 ∧ 现场开关，服务端已合成） */
+  shakeEnabled: boolean;
+  /** 站点配置里摇一摇的开放值（生效值），用于「恢复默认」与判断能否开启 */
+  shakeEnabledDefault: boolean;
+  /**
+   * 摇一摇是否由司仪**手动开轮**（true = 点「开始新一轮」才开；false = 自动循环）。
+   *
+   * 与 `shakeEnabled` 正交：这里只回答「轮次由谁开始」，不回答「现在能不能摇」。
+   */
+  shakeManual: boolean;
+  /** 三款互动小游戏当前是否开放（站点开关 ∧ 现场开关），与 shakeEnabled 同口径 */
+  quizEnabled: boolean;
+  catchEnabled: boolean;
+  voteEnabled: boolean;
   activityCode: string;
   announce: string;
   winnersShowing: boolean;

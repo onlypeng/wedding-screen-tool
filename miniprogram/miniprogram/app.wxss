@@ -1,11 +1,35 @@
-/**app.wxss**/
-.container {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding: 200rpx 0;
-  box-sizing: border-box;
-  background-color: #fdfdfd;
+/**
+ * app.wxss —— 全局基础层
+ *
+ * 只放「全站都要」的东西：设计令牌 + 根节点底色 + 盒模型重置。
+ * 页面级样式一律进各自页面的 wxss，通用组件样式进 styles/components.wxss。
+ */
+
+@import "/styles/tokens.wxss";
+@import "/styles/tdesign-theme.wxss";
+@import "/styles/components.wxss";
+
+page {
+    background-color: var(--wb-color-cream-100);
+    color: var(--wb-color-ink-900);
+    font-size: var(--wb-font-base);
+    line-height: var(--wb-lh-base);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+view,
+text,
+image,
+button,
+input,
+textarea,
+scroll-view,
+swiper {
+    box-sizing: border-box;
+}
+
+/* 微信小程序 button 自带边框，统一去掉，页面按需再覆盖 */
+button::after {
+    border: none;
 }

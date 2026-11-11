@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let token = '';
 try {
-  token = (await (await fetch(`${API}/manage/login?pwd=test-admin-pwd`)).json())?.data?.token ?? '';
+  token = (await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: 'test-admin-pwd' }) })).json())?.data?.token ?? '';
 } catch { /* 下面报错 */ }
 if (!token) {
   console.log('SKIP  拿不到管理员 token');

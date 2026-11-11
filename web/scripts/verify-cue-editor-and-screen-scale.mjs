@@ -38,7 +38,7 @@ const check = (name, ok, detail = '') => {
 // ---------- 管理员 token ----------
 let token = '';
 try {
-  const j = await fetch(`${API}/manage/login?pwd=test-admin-pwd`).then((r) => r.json());
+  const j = await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: 'test-admin-pwd' }) }).then((r) => r.json());
   token = j?.data?.token ?? '';
 } catch { /* 下面统一报错 */ }
 if (!token) {
@@ -237,11 +237,16 @@ try {
   const endPanel = await admin.ev(`(() => {
     const m = document.querySelector('[role="dialog"]');
     const panel = m.querySelector('[data-cue-resource-end="music"]');
-    const chips = [...m.querySelectorAll('[data-cue-target-end^="music:"]')];
-    return { hasPanel: Boolean(panel), chipCount: chips.length };
+    return {
+      hasPanel: Boolean(panel),
+      // 2026-11-07 起音乐/视频改成「按钮唤起独立挑选弹窗」，行内不再铺全量列表
+      pickBtn: Boolean(m.querySelector('[data-cue-pick-end="music"]')),
+      hasLoop: Boolean(m.querySelector('[data-cue-loop-end]')),
+    };
   })()`);
-  check('结束侧选「选择资源…」后展开二级面板（可多选）',
-    endPanel?.hasPanel === true && endPanel?.chipCount > 0, JSON.stringify(endPanel));
+  check('结束侧选「选择资源…」后展开二级面板（挑选弹窗入口 + 循环开关）',
+    endPanel?.hasPanel === true && endPanel?.pickBtn === true && endPanel?.hasLoop === true,
+    JSON.stringify(endPanel));
 
   // 选第一首曲子并保存
   const audios = (await apiGet('/media/list?kind=audio'))?.data ?? [];
@@ -249,11 +254,28 @@ try {
   if (!pick) {
     console.log('SKIP  曲库为空，跳过结束侧资源的落库与生效验证');
   } else {
+    /*
+     * 选曲子走**独立挑选弹窗**（2026-11-07）：点「＋ 选择音乐」→ 在弹窗里点这一行 → 确定选择。
+     * 弹窗是嵌套在编辑弹窗里的第二个 [role="dialog"]，用 [data-pick-id] 精确定位那一行。
+     */
     await admin.ev(`(() => {
-      const chip = document.querySelector('[data-cue-target-end="music:${pick.id}"]');
-      if (chip) chip.click();
-      return 1; })()`);
-    await sleep(500);
+      const b = document.querySelector('[data-cue-pick-end="music"]');
+      if (b) b.click();
+      return Boolean(b); })()`);
+    for (let i = 0; i < 20 && !(await admin.ev(`Boolean(document.querySelector('[data-pick-id="${pick.id}"]'))`)); i += 1) {
+      await sleep(300);
+    }
+    await admin.ev(`(() => {
+      const row = document.querySelector('[data-pick-id="${pick.id}"]');
+      if (row) row.click();
+      return Boolean(row); })()`);
+    await sleep(400);
+    await admin.ev(`(() => {
+      const ok = [...document.querySelectorAll('[role="dialog"] button')]
+        .find((b) => (b.textContent || '').includes('确定选择'));
+      if (ok) ok.click();
+      return Boolean(ok); })()`);
+    await sleep(700);
     await admin.ev(`document.querySelector('[data-testid="ceremony-save"]').click()`);
     await sleep(2500);
     const saved = (await apiGet('/config/public'))?.data?.cue?.ceremony?.channels?.music?.end;
@@ -319,6 +341,14 @@ try {
       announceText: px('.announce-text', 'fontSize'),
       videoWindowMaxW: px('.video-layer.video-window', 'maxWidth'),
       frameBorder: px('.tpl-frame .carousel-img', 'borderTopWidth'),
+      // 环厚 = (相框底色宽 − 照片宽) / 2（边框改成 box-shadow 后只能这么量）
+      frameRing: (() => {
+        const img = document.querySelector('.screen-carousel .carousel-slide.active .carousel-img');
+        const bg = document.querySelector('.screen-carousel .carousel-slide.active .carousel-card-bg');
+        if (!img || !bg) return 0;
+        const d = (bg.getBoundingClientRect().width - img.getBoundingClientRect().width) / 2;
+        return Math.round(Math.max(0, d) * 100) / 100;
+      })(),
       pwCardPad: px('.pw-card', 'paddingTop'),
     };
   })()`;
@@ -340,7 +370,6 @@ try {
     ['弹幕文字', 'bulletNick'],
     ['公告文字', 'announceText'],
     ['视频窗口上限', 'videoWindowMaxW'],
-    ['图片模板白框', 'frameBorder'],
     ['密码门内边距', 'pwCardPad'],
   ]) {
     // 注意参数顺序：a = 1920 基准，b = 2560 目标；near 算的是 b/a
@@ -349,6 +378,21 @@ try {
     check(`${name} 随屏等比（${a}px → ${b}px）`, near(a, b),
       JSON.stringify({ at1920: a, at2560: b, ratio: b && a ? +(b / a).toFixed(4) : null }));
   }
+
+  /*
+   * 相框描边（`--ring`）单独判：2026-11-07 起边框改由 `box-shadow` 画（`border-width: 0`），
+   * 所以 `borderTopWidth` 恒为 0 —— 原来那条断言在任何模板下都是 0→0 的假绿/假红。
+   * 现在量「相框底色比照片宽多少」（= 一圈环厚），并且：
+   *   · 当前模板没有环（magazine / 非 tpl-* 模板）⇒ 0 是正确值，只要两边一致就过；
+   *   · 有环时它必须是随屏等比的。
+   */
+  const ringA = at1920?.frameRing;
+  const ringB = at2560?.frameRing;
+  check(
+    `相框描边环 随屏等比（${ringA}px → ${ringB}px）`,
+    ringA === 0 && ringB === 0 ? true : near(ringA, ringB),
+    JSON.stringify({ at1920: ringA, at2560: ringB, note: ringA === 0 ? '当前模板无环（0 即正确）' : '' }),
+  );
 
   // ---------- 还原现场 ----------
   console.log('\n----- 还原现场 -----');

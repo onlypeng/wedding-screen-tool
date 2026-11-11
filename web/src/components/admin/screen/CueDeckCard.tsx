@@ -197,12 +197,20 @@ export default function CueDeckCard({ ctx }: CueDeckCardProps) {
         </span>
       </div>
 
-      {/* 环节按钮 */}
-      <div className="flex flex-wrap gap-2">
+      {/*
+        环节按钮区吃满剩余高度，**从左往右依次排列**（2026-11-06 用户
+        「环节编排是居中不是从左向右依次排列」）。
+
+        之前是 `content-center`：按钮少的时候整行被垂直居中，第一枚按钮浮在卡片中间、
+        上下各留一大块空白，看着像「居中摆放」而不是「一条从左到右的流程」。
+        改成 `content-start` + `justify-start`：永远从左上角起排，行内从左到右、
+        排满再换行；剩余空间留在下方（手机端另有自适应高度，见 globals.css）。
+      */}
+      <div className="flex flex-1 flex-wrap content-start items-start justify-start gap-2" data-testid="cue-items">
         {loading ? (
           <span className="text-xs text-gray-400">加载中…</span>
         ) : items.length === 0 ? (
-          <span className="text-[11px] text-gray-400">还没有环节 · 点右上「编辑环节」新增</span>
+          <span className="w-full text-center text-[11px] text-gray-400">还没有环节 · 点右上「编辑环节」新增</span>
         ) : (
           items.map((it) => {
             const on = it.id === active;

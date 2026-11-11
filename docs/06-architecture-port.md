@@ -52,7 +52,7 @@
 | --- | --- | --- | --- |
 | P1-01 | `site_setting` + `media` 两表 | 移植 | MySQL 版进 `wedding_show.sql`（`CREATE TABLE IF NOT EXISTS` 幂等），H2 版进 `db/h2-schema.sql`；Domain/Mapper 用 MyBatis-Plus 照现有惯例 |
 | P1-02 | 管理台 API 族 `/admin/api/**`（23 端点） | 移植 | 单一 `AdminController` + `AdminQueryService`（聚合查询）；路径/参数/data 形状照主仓库；鉴权统一 JWT `Authorization: Bearer`（ADMIN） |
-| P1-03 | 登录签发管理 Token | 复用 | 沿用 `GET /manage/login?pwd=`（JWT `{token,role:"ADMIN",expiresIn:7200}`），**不新增** `/admin/api/login`；`web` adminApi 登录函数已存在 |
+| P1-03 | 登录签发管理 Token | 复用 | 沿用 `/manage/login`（JWT `{token,role:"ADMIN",expiresIn:7200}`；2026-10-23 起 `POST` body `{pwd}`，原 GET 查询串已废弃），**不新增** `/admin/api/login`；`web` adminApi 登录函数已存在 |
 | P1-04 | 概览统计 8 项 | 移植 | `AdminOverviewDto` 8 字段；一条聚合 SQL（或 8 条 count）在 `AdminQueryService`，与主仓库计数口径逐一核对 |
 | P1-05 | 中奖名单 CSV 导出 | 移植 | `GET /admin/api/win/export`；`Content-Disposition: attachment; filename*=UTF-8''{URLEncoder.encode}`；BOM 头 `\uFEFF` 保证 Excel 中文；列：姓名/奖品/时间/领取状态 |
 | P1-06 | 站点设置管理 | 移植 | `AdminSettingController` + `SiteSettingService`；覆盖值存 `site_setting` key=`public`（JSON patch 深合并 yaml 默认）；回读 `maskSecrets`（password→""）；reset 清覆盖值 |
@@ -505,7 +505,7 @@ sequenceDiagram
 | `GET /manage/setting` | 数据源改读运行态（`SiteRuntimeState.bulletEnabled`）；响应形状 `data:boolean` 不变 |
 | `POST /bullet/sendBullet` | 运行态开关关闭时拒收：业务负码 + `msg="弹幕已关闭"`（Q12） |
 | `GET /wxconfig/getH5Config` | 返回前合并 `site_setting` 覆盖值中的 `share.*`（P4-07） |
-| `GET /manage/login?pwd=` | 不变；其签发的 ADMIN Token 可访问全部 `/admin/api/**`（P1-03） |
+| `POST /manage/login`（body `{pwd}`；2026-10-23 起，原 GET 查询串传口令已废弃） | 不变；其签发的 ADMIN Token 可访问全部 `/admin/api/**`（P1-03） |
 
 ---
 
@@ -683,6 +683,7 @@ site:
 
 1. `/config/public.js` 必须在**解析期**（parse-time）同步执行——它同步设置 `window.__SITE__`，后续模板脚本与 BMap 注入都依赖它已就绪；
 2. BMap 主脚本（`api.map.baidu.com/api?v=2.0&ak=...`）**内部调用 `document.write`** 注入真实地图脚本——若主脚本异步加载（fetch 后插 script），`document.write` 在解析期外执行会 `document.open()` 清空页面 → **白屏**。故「异步 fetch 配置再插 script」的写法**禁止**（PRD Q7 锁定）。
+   ★ 2026-11-08：`PublicConfigScripts` 的解析期注入**必须再判一次 `map.provider`**。此前不看服务商一律注入，选了高德的站也照样下载执行百度那套 JS —— 而它内部那次 `document.write` 一旦落在解析期之后，就会把整页清空（实测：管理台右列预览 iframe 白屏 + 控制台 `Cannot read properties of null (reading '_rd')`；直接打开 `/invitation` 时网络快慢不同、偶尔不复现，所以一直没被记账）。
 
 ### 8.3 路线 B 落地细节
 
@@ -778,9 +779,17 @@ curl -s http://localhost:8080/config/public.js | head -c 200
 
 ### 9.3 邀请函编辑器（P4-08/P4-09/P4-11）
 
-- 预览：`<iframe src="/invite/?__edit=1" style="width:390px;height:844px">`；编辑态经 `postMessage` 通知预览刷新槽位（保存后 `iframe.contentWindow.location.reload()` 保底）；
+- **一级页签「编辑与预览 / 出席回执」**（2026-11-08）：`data-invite-page="edit|rsvp"`。「回执」原来是左导航独立一项，现在并进邀请函 —— 回执就是请柬收上来的东西，改请柬和看谁来了本是同一件事的两面。左导航因此从 6 项收成 5 项（`AdminShell.TABS`），`verify-admin-sidebar` / `verify-mini-tab` / `verify-rsvp-panel` 同步改点法。
+- **页头吸顶**：`sticky top-0` + 半透明背景，长表单里保存按钮不再随页面滚走；窄屏按钮压到 `text-xs`，「刷新预览」在 `sm` 以下隐藏（那时预览在表单下方看不见，留着只会把页头挤成三行）。
+- **左列拆成三张白卡**（模板选择 / 编辑表单 / 宾客链接），编辑页签从左下划线改成药丸（与左导航、小程序子导航同一套视觉语言）；右列预览列顶部补「实时预览 · 390×844」标题行。
+- 预览：`<iframe src="/invitation?__edit=1…" style="width:390px;height:844px">`；编辑态经 `postMessage` 通知预览刷新槽位（保存后 `iframe.contentWindow.location.reload()` 保底）；
 - 槽位高亮双向呼应 + `elementsFromPoint` 反向选中为 P1 级增强：实现方式为编辑态 URL 参数 + 静态模板内预置的 `__edit` 钩子（invite-tpl.js 已具备数据驱动结构，勾子按主仓库语义移植）；
-- 地图选点：`<iframe src="/invite/map-picker.html?ak=...">`，`postMessage` 回填 `{longitude, latitude, zoom, placeName}`（BD-09，无需换算）；
+- 地图选点：`<iframe src="/invite/amap-picker.html?key=...">`（百度为 `map-picker.html?ak=...`），直接挂父页面 `window.__mapPickerBus` 回填 `{longitude, latitude, zoom, placeName}`（坐标系跟随 `map.provider`，无需换算）；
+- **地点搜索 / 逆地理编码走服务端**（2026-11-08 修「搜不出地点」）：`GET /admin/api/map/search?keyword=&city=` 与 `GET /admin/api/map/regeo?lng=&lat=` → `MapPlaceService` 用**同一把 Key 调 REST**（高德 `v3/place/text`、`v3/geocode/regeo`；百度 `place/v2/search`、`reverse_geocoding/v3`）。
+  - **为什么不能在地图页里用 JS 插件搜**：高德按**服务平台**分 Key 类型，`AMap.AutoComplete / PlaceSearch` 只认「Web端(JS API)」，而本项目配的那把是「Web 服务」类型 ⇒ 插件一搜就回 `USERKEY_PLAT_NOMATCH`；同一把 Key 走 REST 完全正常。地图本身照常渲染，所以现场表现是「地图好好的，就是搜不出来」。
+  - **百度正好相反**：浏览器端 AK 调 REST 会回 `status=240 APP 服务被禁用`。所以前端保留两级：服务端先试（`code===200` 即用它），`code!==200` **或请求本身失败**时退回地图页内的 JS 搜索（`__pickerApi.search`）；逆地理同理。`code===200` + 空数组是「确实没搜到」，不退回。
+  - 端点挂在 `/admin/api/map/**`，已被 `JwtAuthFilter` 的 ADMIN 规则与 `next.config.mjs` 的 `/admin/api/:path*` 覆盖 ⇒ **不需要**改白名单或 rewrites；地图 Key 只在服务端使用，不再多暴露一次。
+  - 点搜索结果时**坐标与地点名一次回填**：`patchMap` 是 `{...draft.map, ...patch}`，同一事件里连调两次会被旧闭包覆盖（实测症状：地点名对、经纬度没动）。
 - 模板选择器：8 个缩略图（静态截图存 `/invite/thumbs/`）+ 名称，选中写 `invite.layout`，保存后预览刷新。
 
 ---

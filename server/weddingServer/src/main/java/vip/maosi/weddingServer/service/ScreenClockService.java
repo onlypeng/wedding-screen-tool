@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <h3>三态（ACTIVE / IDLE / FROZEN）</h3>
  * <ul>
  *     <li><b>ACTIVE</b>：有现场大屏在线（{@code WEDDING_SHOW} 有连接），或管理台控制台
- *         正在轮询（{@code /live-state} 心跳），或距最后一次消费者活动仍在宽限期内；</li>
+ *         正在观察（{@code ADMIN_WATCH} 有连接）/ 正在轮询（{@code /live-state} 心跳），
+ *         或距最后一次消费者活动仍在宽限期内；</li>
  *     <li><b>IDLE</b>：无任何消费者、且已超过宽限期 {@link #graceMs}——控制器停摆省资源，
  *         现场静止在照片墙第 {@code photoIndex+1} 张，人来（大屏重连 / 管理台刷新）即续；</li>
  *     <li><b>FROZEN</b>：IDLE 持续超过 {@link #frozenAfterMs}（默认 24 小时，深夜 / 非婚期），
@@ -89,8 +90,8 @@ public class ScreenClockService {
      * @param now 当前时刻（毫秒）
      */
     String currentLifecycle(long now) {
-        // 现场大屏在线 = 最硬的消费者信号（每次读状态都顺带续期）
-        if (onlineScreens() > 0) {
+        // 有人在消费 = 最硬的信号（每次读状态都顺带续期）
+        if (hasConsumer()) {
             lastConsumerAt.set(now);
             return ACTIVE;
         }
@@ -120,9 +121,29 @@ public class ScreenClockService {
     }
 
     private int onlineScreens() {
-        // 只认现场大屏（WEDDING_SHOW）：预览窗（SCREEN_PREVIEW）是本机镜像、不算消费者，
-        // 因此不参与 ACTIVE/IDLE/FROZEN 推导（否则管理台一开预览就把停摆态顶成 ACTIVE）。
         return sessionManagerUtils == null ? 0 : sessionManagerUtils.onlineCount(SessionKeys.WEDDING_SHOW.name());
+    }
+
+    /**
+     * 是否「有人在消费控制器」：现场大屏在线，<b>或</b>管理台控制台正在观察。
+     *
+     * <p><b>管理台控制台（{@code ADMIN_WATCH}）必须算消费者</b>——它是一条真实的 WS 观察会话
+     * （{@code /ws/weddingShow?role=admin}），只在「大屏控制 Tab 挂载」时存在。司仪/工作人员
+     * 正盯着控制台调音、切照片、发弹幕，这当然不是「停摆」；而此前只认现场大屏
+     * （{@link #onlineScreens()}）+ 只在轮询降级时才 {@link #keepAwake()}，于是
+     * 「打开大屏控制、现场还没开屏」时控制器<b>一进来就显示『已停摆』</b>，
+     * 看着像故障、其实只是「现场屏还没开」——控制台自己反而不被承认。
+     *
+     * <p>为什么可以信它：管理台 WS 每 20s 一次心跳上行，而 {@code onlineCount} 的活连接窗口是
+     * 120s，只要 Tab 还开着它就一直在数里；Tab 一切走会话即注销，15s 宽限期后自然回落 IDLE。
+     *
+     * <p><b>预览窗（{@code SCREEN_PREVIEW}）依然不算</b>：它是本机镜像（与管理台同一台机器），
+     * 承认它等于「开个后台页面就把停摆态顶成 ACTIVE」，IDLE 的省资源语义就没了。
+     */
+    private boolean hasConsumer() {
+        if (sessionManagerUtils == null) return false;
+        return onlineScreens() > 0
+                || sessionManagerUtils.onlineCount(SessionKeys.ADMIN_WATCH.name()) > 0;
     }
 
     // ------------------------------------------------------------------

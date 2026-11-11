@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_PUBLIC_CONFIG, fetchPublicConfig } from '@/lib/publicConfig';
 import type { PublicConfigDto } from '@/types/models';
+import AccessGate from './AccessGate';
 import { InviteConfigProvider } from './InviteConfigContext';
 import InvitationPager from './InvitationPager';
 import MusicPlayer from './MusicPlayer';
@@ -37,7 +38,10 @@ export default function InvitationClient({ initialConfig }: InvitationClientProp
     <InviteConfigProvider config={config}>
       <MusicPlayer />
       <WxShare />
-      <InvitationPager />
+      {/* 私密锁：配了访问口令时，未解锁的访客看到口令屏而不是请柬（见 AccessGate） */}
+      <AccessGate>
+        <InvitationPager />
+      </AccessGate>
     </InviteConfigProvider>
   );
 }

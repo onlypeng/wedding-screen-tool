@@ -21,17 +21,25 @@ import type {
   AdminOverviewDto,
   AdminSiteSettingDto,
   BulletPageItem,
+  CatchState,
+  CoverCropResult,
   CueListResult,
+  DbBackupVo,
+  ImageClampReportDto,
   ImageMetaDto,
+  InviteRsvpItem,
+  InviteRsvpStat,
   JoinAdminDto,
   LoginResult,
   MediaMetaDto,
   PageResultDto,
   PublicCue,
   PublicCueItem,
+  QuizState,
   ScreenLiveStateDto,
   ScreenStatusDto,
   User,
+  VoteState,
   WinnerAdminDto,
 } from '@/types/models';
 
@@ -39,9 +47,14 @@ import type {
 // 登录（沿用 /manage/login，签发 ADMIN Token；不新增 /admin/api/login）
 // ======================================================================
 
-/** GET /manage/login?pwd —— 校验管理密码并签发 ADMIN Token（公开接口，无 Token） */
+/**
+ * POST /manage/login —— 校验管理密码并签发 ADMIN Token（公开接口，无 Token）。
+ *
+ * <p><b>POST + body，不是 GET + query</b>：查询串里的口令会落进 access log、
+ * 浏览器历史与代理日志。路径不变，白名单登记不变。
+ */
 export async function adminLogin(pwd: string): Promise<ResEntity<LoginResult>> {
-  return request<LoginResult>('/manage/login', { params: { pwd }, token: null });
+  return request<LoginResult>('/manage/login', { method: 'POST', body: { pwd }, token: null });
 }
 
 // ======================================================================
@@ -287,6 +300,75 @@ export function banUser(payload: BanUserPayload) {
 }
 
 // ======================================================================
+// 出席回执（RSVP，docs/05 N6 本轮补全）
+// ======================================================================
+
+/** GET /admin/api/invite/rsvp/page?page=&size=&attend= —— 回执分页（attend 可空） */
+export function getRsvpPage(page = 1, size = 20, attend?: string) {
+  return request<PageResultDto<InviteRsvpItem>>('/admin/api/invite/rsvp/page', {
+    params: { page, size, attend: attend || undefined },
+    useAdminToken: true,
+  });
+}
+
+/** GET /admin/api/invite/rsvp/summary —— 回执汇总（确认组数/总人数/待定/缺席） */
+export function getRsvpSummary() {
+  return request<InviteRsvpStat>('/admin/api/invite/rsvp/summary', { useAdminToken: true });
+}
+
+/**
+ * GET /admin/api/invite/rsvp/export —— 导出出席回执 CSV。
+ *
+ * 同样必须经 `requestBlob` 带 Authorization（不能用 `<a href>` 裸链）；
+ * 文件名优先取响应头 RFC 5987 `filename*`。
+ */
+export async function exportRsvpCsv(fallbackName = '出席回执.csv'): Promise<string> {
+  const { blob, filename } = await requestBlob('/admin/api/invite/rsvp/export', {
+    useAdminToken: true,
+  });
+  const name = filename || fallbackName;
+  triggerDownload(blob, name);
+  return name;
+}
+
+// ======================================================================
+// 地图地点（邀请函「婚礼地点」选点用）
+// ======================================================================
+
+/** 地图地点：坐标是 GCJ-02（高德）还是 BD-09（百度）由 `map.provider` 决定，这里不换算 */
+export interface MapPlaceItem {
+  name: string;
+  address: string;
+  lng: number | null;
+  lat: number | null;
+}
+
+/**
+ * GET /admin/api/map/search —— 地点搜索（服务端代调地图 REST）。
+ *
+ * <p>为什么不让地图页里的 JS API 插件去搜：高德 JS 的 AutoComplete/PlaceSearch 只认
+ * 「Web端(JS API)」Key，本项目那把是「Web 服务」类型 ⇒ 一搜就 `USERKEY_PLAT_NOMATCH`。
+ * 服务端 REST 是它的正经用法，也不再多暴露一次 Key。
+ *
+ * <p>`code !== 200` 表示**这把 Key 没走通服务端**（没配 / 平台不对 / 网络），不是「没搜到」；
+ * 没搜到时是 `code === 200` + 空数组 —— 调用方据此决定要不要退回地图页内 JS 搜索。
+ */
+export function mapSearch(keyword: string, city?: string) {
+  return request<MapPlaceItem[]>('/admin/api/map/search', {
+    params: { keyword, city: city || undefined },
+    useAdminToken: true,
+  });
+}
+
+/** GET /admin/api/map/regeo —— 坐标 → 地点名 + 地址（「取当前地点名」） */
+export function mapRegeo(lng: number, lat: number) {
+  return request<MapPlaceItem>('/admin/api/map/regeo', {
+    params: { lng, lat },
+    useAdminToken: true,
+  });
+}
+
+// ======================================================================
 // 图片墙（§4.1 #20~#23）
 // ======================================================================
 
@@ -314,6 +396,67 @@ export function deleteImage(id: number) {
   return request<string>('/admin/api/image/delete', {
     method: 'POST',
     params: { id },
+    useAdminToken: true,
+  });
+}
+
+/**
+ * POST /admin/api/image/clamp-existing —— 存量一键治理（P0-2 收尾）。
+ *
+ * 把库里超过 1920 边的图按上传同一套规则<b>原地重编码</b>（id 不变，
+ * share.imageUrl / 邀请函照片 / 大屏勾选全部不断引用）；本来就合规的图不动，
+ * 重复调用是幂等的。响应是逐张明细 + 汇总，管理台照它汇报。
+ */
+export function clampExistingImages() {
+  return request<ImageClampReportDto>('/admin/api/image/clamp-existing', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/**
+ * POST /admin/api/db/backup —— 立即备份数据库。
+ *
+ * sqlite：VACUUM INTO 在线一致性备份到 data/backup/（保留最近 10 份）；
+ * MySQL：返回 kind=unsupported（备份归数据库侧职责，不假装能备）。
+ */
+export function backupDatabase() {
+  return request<DbBackupVo>('/admin/api/db/backup', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/** GET /admin/api/db/backups —— 已有备份列表（新的在前）。 */
+export function listDbBackups() {
+  return request<DbBackupVo[]>('/admin/api/db/backups', { useAdminToken: true });
+}
+
+/**
+ * POST /admin/api/image/crop —— 分享封面：按选区真裁一张，并压到微信缩略图上限。
+ *
+ * <p><b>为什么不是「存焦点」</b>：微信抓的是 {@code og:image} 指向的那张图本身，
+ * 不认识我们的焦点约定；不真裁，卡片上就还是整张原图（现场照片动辄 2MB），
+ * 而微信对超限缩略图的处理是不显示 —— 表现上跟没配图一模一样。
+ *
+ * @param payload.id   源图 id（原图保持不动）
+ * @param payload.rect 选区（相对原图，0–1），由 {@code cropRectOf(1, nr, focal)} 算出
+ */
+export function cropCoverImage(payload: {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  edge?: number;
+  maxBytes?: number;
+}) {
+  const { id, ...rect } = payload;
+  return request<CoverCropResult>('/admin/api/image/crop', {
+    method: 'POST',
+    params: { id, ...rect },
     useAdminToken: true,
   });
 }
@@ -357,6 +500,32 @@ export function imageRawSrc(url: string, id: number): string {
   const path = url && url.trim() ? url : `/image/raw/${id}`;
   return /^https?:\/\//.test(path) ? path : `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
+
+/**
+ * 头像绝对地址（用户表、弹幕列表、榜单通用）。
+ *
+ * <p>为什么不能直接用 {@link imageRawSrc} 或干脆把库里的值塞给 `<img src>`：
+ * 用户表里的 `avatarUrl` <b>可能是三种东西</b> ——
+ * 相对直链 `/avatar/raw/{uid}`（现在的写法）、历史遗留的 `/image/raw/{id}`、
+ * 以及老数据里的微信外链 `https://thirdwx.qlogo.cn/…`。前两种是<b>相对路径</b>，
+ * 直接喂给 `<img>` 时浏览器按「当前页 origin」解析：管理台同源部署时碰巧能通，
+ * 一旦前端与后端不同源就整排裂图 —— 而它不报错、不触发报警，只表现为「头像不显示」。
+ *
+ * <p>统一在这里补全 origin，调用方不必知道后端把头像存在哪。
+ *
+ * @param raw 库里的原始值（允许空 / undefined）
+ * @returns 可直接用于 `src` 的绝对地址；空值返回空串，由调用方决定兜底显示什么
+ */
+export function absAssetUrl(raw?: string | null): string {
+  const v = (raw ?? '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  const base = API_BASE_URL.replace(/\/+$/, '');
+  return `${base}${v.startsWith('/') ? v : `/${v}`}`;
+}
+
+/** {@link absAssetUrl} 的具名别名：头像用它读起来更直白 */
+export const avatarSrc = absAssetUrl;
 
 /**
  * 图片**缩略图**绝对地址（列表页专用）。
@@ -496,8 +665,7 @@ export function resetSiteSetting() {
   return request<AdminSiteSettingDto>('/admin/api/setting/reset', {
     method: 'POST',
     body: {},
-    useAdminToken: true,
-  });
+    useAdminToken: true,  });
 }
 
 // ======================================================================
@@ -514,6 +682,67 @@ export function screenBulletSwitch(enabled: boolean) {
   return request<boolean>('/admin/api/screen/bullet-switch', {
     method: 'POST',
     params: { enabled },
+    useAdminToken: true,
+  });
+}
+
+/**
+ * POST /admin/api/screen/shake-switch?enabled= —— 「全场摇一摇」现场开关。
+ *
+ * 与弹幕开关的区别：**没有独立的 WS 指令**。摇一摇的状态本来就随 code 23 每 500ms 推一次，
+ * 服务端下一次 tick 就会把 enabled=false 连同收摊后的空榜单送到所有屏，所以这里只需等它。
+ */
+export function screenShakeSwitch(enabled: boolean) {
+  return request<boolean>('/admin/api/screen/shake-switch', {
+    method: 'POST',
+    params: { enabled },
+    useAdminToken: true,
+  });
+}
+
+/** POST /admin/api/screen/shake-reset —— 恢复摇一摇现场开关到站点配置的（生效）值 */
+export function screenShakeReset() {
+  return request<boolean>('/admin/api/screen/shake-reset', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/**
+ * POST /admin/api/screen/shake-start —— 司仪「开始新一轮」。
+ *
+ * 手动模式下这是唯一的开局入口；自动模式下它是「提前结束当前轮并立刻开新一轮」。
+ * 返回值：code 恒 200（被拒绝时 msg 会说明「为什么点不动」和「下一步该做什么」，
+ * 前端直接把 msg 弹出来即可，不要当成错误）。
+ */
+export function screenShakeStart() {
+  return request<string>('/admin/api/screen/shake-start', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/** POST /admin/api/screen/shake-stop —— 司仪「结束本轮」：立刻结算，不等倒计时走完 */
+export function screenShakeStop() {
+  return request<string>('/admin/api/screen/shake-stop', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/**
+ * POST /admin/api/screen/shake-manual?manual= —— 切换开轮模式。
+ *
+ * true = 手动（司仪点开始才开轮）；false = 自动循环（一轮结束自动开下一轮，默认）。
+ * 它**不参与**「能不能摇」的判定，只管「轮次由谁开始」。
+ */
+export function screenShakeManual(manual: boolean) {
+  return request<boolean>('/admin/api/screen/shake-manual', {
+    method: 'POST',
+    params: { manual },
     useAdminToken: true,
   });
 }
@@ -908,3 +1137,142 @@ export function saveCeremony(ceremony: PublicCue['ceremony']) {
 
 /** 环节条目（新增时用；id 由调用方生成） */
 export type CueItem = PublicCueItem;
+
+// ======================================================================
+// 互动游戏控制台（管理台「互动游戏」Tab；**不属于现场快捷区**）
+// ======================================================================
+//
+// 为什么独立一组：这三款玩法都要「设题目 + 设时长 + 开始/结束/公布」，
+// 操作比现场快捷（弹幕/摇一摇那种一键动作）复杂得多，塞进大屏控制那一页会把
+// 快捷区挤垮。接口也独立在 /admin/api/games/** 下（同样受 ADMIN 保护）。
+//
+// 所有接口**被拒绝时也返回 200**，msg 里说清「为什么点不动 / 下一步该做什么」，
+// 调用方直接把 msg 显示出来即可 —— 弹红色错误框会把处置说明盖住。
+
+/**
+ * 公开读：拿某款玩法的当前状态（四个端点都是公开读，无需 Token）。
+ *
+ * <p>`shake` 也走这里（2026-11-07）：互动控制台要把「▶ 新一轮 / ■ 结束」合成一枚
+ * 按状态切换的按钮，就得知道服务端的 `running` —— 与另外三款同形，没必要单开一条。
+ */
+export function gameState(kind: 'quiz' | 'catch' | 'vote' | 'shake') {
+  return request<unknown>(`/${kind}/state`, { method: 'GET' });
+}
+
+export function gameQuizStart(body: {
+  question?: string;
+  options?: string[];
+  answerIndex?: number;
+  durationSec?: number;
+}) {
+  return request<QuizState>('/admin/api/games/quiz/start', {
+    method: 'POST',
+    body,
+    useAdminToken: true,
+  });
+}
+
+export function gameQuizStop() {
+  return request<QuizState>('/admin/api/games/quiz/stop', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/** 公布答案：大屏把正确项标出来 */
+export function gameQuizReveal() {
+  return request<QuizState>('/admin/api/games/quiz/reveal', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/** 收起大屏上的问答层（清掉榜单，回到未开局） */
+export function gameQuizClear() {
+  return request<QuizState>('/admin/api/games/quiz/clear', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+/** 现场开关：此刻开不开（致辞等环节一键静音） */
+export function gameQuizSwitch(on: boolean) {
+  return request<boolean>(`/admin/api/games/quiz/switch?on=${on ? 'true' : 'false'}`, {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameCatchStart(body: { durationSec?: number }) {
+  return request<CatchState>('/admin/api/games/catch/start', {
+    method: 'POST',
+    body,
+    useAdminToken: true,
+  });
+}
+
+export function gameCatchStop() {
+  return request<CatchState>('/admin/api/games/catch/stop', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameCatchClear() {
+  return request<CatchState>('/admin/api/games/catch/clear', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameCatchSwitch(on: boolean) {
+  return request<boolean>(`/admin/api/games/catch/switch?on=${on ? 'true' : 'false'}`, {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameVoteStart(body: {
+  question?: string;
+  optionA?: string;
+  optionB?: string;
+  durationSec?: number;
+}) {
+  return request<VoteState>('/admin/api/games/vote/start', {
+    method: 'POST',
+    body,
+    useAdminToken: true,
+  });
+}
+
+/** 结束并公布结果（到点自动结算也会公布，不必手动点） */
+export function gameVoteStop() {
+  return request<VoteState>('/admin/api/games/vote/stop', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameVoteClear() {
+  return request<VoteState>('/admin/api/games/vote/clear', {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}
+
+export function gameVoteSwitch(on: boolean) {
+  return request<boolean>(`/admin/api/games/vote/switch?on=${on ? 'true' : 'false'}`, {
+    method: 'POST',
+    body: {},
+    useAdminToken: true,
+  });
+}

@@ -6,7 +6,7 @@
  * 为什么从顶部 Tab 条改成左侧导航：
  *   ① 顶部条占的是**垂直空间** —— 现场笔记本 768p 上，光是「顶部条 + 内容区上内边距」
  *      就要吃掉约 100px，而垂直空间恰恰是控制台最缺的（要一屏放下）；
- *   ② 7 个入口横排在 1024px 宽屏上已经开始换行 / 挤在一起，竖排则完全不受入口数量影响；
+ *   ② 8 个入口横排在 1024px 宽屏上已经开始换行 / 挤在一起，竖排则完全不受入口数量影响；
  *   ③ 左侧导航是后台类产品的通用心智模型，扫视成本更低。
  *
  * 折叠：窄轨 56px 只留图标（配 hover / focus 气泡提示），宽轨 208px 图标 + 文案。
@@ -20,43 +20,49 @@
  *     也让既有的端到端脚本（按按钮文本找入口）不受折叠状态影响；
  *   - 所有可点元素 `focus-visible` 有 2px 焦点环，触控目标 ≥ 40px 高。
  *
- * Tab 顺序（docs/11 §3.3 统一媒体库收敛 + 「抽奖活动」三合一）：
- * 概览 / 抽奖活动 / 弹幕管理 / 媒体库 / 用户 / 邀请函 / 大屏控制。
+ * Tab 顺序（2026-11-08 起 5 项）：概览 / 媒体库 / 邀请函 / 大屏控制 / 小程序。
+ *
+ * 「回执」已并入「邀请函」：回执就是请柬收上来的东西，跟模板/照片/地点同属一场婚礼的
+ * 邀请函内容；单开一条导航会让「改请柬」和「看谁来了」分成两页。现在邀请函页顶部有
+ * 一级页签「编辑与预览 / 出席回执」（`data-invite-page`）。
+ *
+ * 「抽奖活动」「弹幕管理」「用户」三个入口已并入「小程序」（它们都是小程序侧的产物：
+ * 抽奖在小程序里抽、弹幕由小程序发、用户就是小程序登录进来的宾客），
+ * 在小程序页里以**子导航**切换，见 MiniTab。
+ *
+ * 「互动游戏」一度单开一页，现已<u>并入大屏控制</u>，成为其中一张 **互动控制台**卡：
+ * 摇一摇与三款环节型玩法都是现场环节的一部分，司仪不该为了开一局问答而在两个页面之间
+ * 来回切 —— 仪式不会等他切回来。于是左导航收成「婚礼现场」与「小程序」两条主线。
+ *
  * 内容区仍按当前 Tab 条件渲染（非 display:none 保活，切走即释放列表内存）。
  */
 import { useCallback, useEffect, useState } from 'react';
 import OverviewTab from './OverviewTab';
-import ActivityTab from './activity/ActivityTab';
-import BulletsTab from './BulletsTab';
 import MediaLibraryTab from './MediaLibraryTab';
-import UsersTab from './UsersTab';
+import MiniTab from './MiniTab';
 import InviteTab from './InviteTab';
 import ScreenControlTab from './ScreenControlTab';
 import Toast from './Toast';
 import { useToast } from './useToast';
 import {
   IconBrand,
-  IconBullet,
   IconCollapse,
   IconExpand,
-  IconGift,
   IconInvite,
   IconLogout,
   IconMedia,
   IconMenu,
+  IconMini,
   IconOverview,
   IconScreen,
-  IconUsers,
 } from './NavIcons';
 
 export type AdminTab =
   | 'overview'
-  | 'activity'
-  | 'bullets'
   | 'mediaLibrary'
-  | 'users'
   | 'invite'
-  | 'screen';
+  | 'screen'
+  | 'mini';
 
 interface TabDef {
   key: AdminTab;
@@ -66,16 +72,25 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { key: 'overview', label: '概览', Icon: IconOverview },
-  { key: 'activity', label: '抽奖活动', Icon: IconGift },
-  { key: 'bullets', label: '弹幕管理', Icon: IconBullet },
   { key: 'mediaLibrary', label: '媒体库', Icon: IconMedia },
-  { key: 'users', label: '用户', Icon: IconUsers },
+  // 邀请函：模板 / 照片 / 文案 / 音乐 / 地点 + **出席回执**（2026-11-08 并入，见 InviteTab 的一级页签）
   { key: 'invite', label: '邀请函', Icon: IconInvite },
   { key: 'screen', label: '大屏控制', Icon: IconScreen },
+  // 小程序：本场所有「宾客用手机参与」的东西都在这里（功能开关 / 抽奖 / 弹幕 / 用户）
+  { key: 'mini', label: '小程序', Icon: IconMini },
 ];
 
 /** 内容区：最大宽度 + 响应式内边距（侧栏不参与，故只约束右侧内容） */
 const CONTAINER_CLASS = 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8';
+
+/**
+ * 通栏 Tab：不吃 max-w-7xl 的居中收边。
+ *
+ * 大屏控制要在一屏里塞 7 张卡 + 预览，1920 屏下 7xl（1280px）会让两侧各剩
+ * ~300px 纯空白——那正是「显示面积浪费」的最大一笔。这类「控制台型」页面
+ * 就该顶到内容区边缘（只留少量内边距），其余内容型页面维持居中收边。
+ */
+const FULL_BLEED_TABS = new Set<AdminTab>(['screen']);
 
 /** 折叠状态本机记忆键 */
 const COLLAPSE_KEY = 'wedding-admin-nav-collapsed';
@@ -190,9 +205,9 @@ export default function AdminShell({ onLogout }: AdminShellProps) {
               }
             >
               <span className="block truncate text-sm font-semibold text-gray-900">
-                婚礼大屏
+                婚礼大屏工具
               </span>
-              <span className="block truncate text-[11px] text-gray-400">控制台</span>
+              <span className="block truncate text-[11px] text-gray-400">管理控制台</span>
             </span>
           </div>
 
@@ -289,14 +304,18 @@ export default function AdminShell({ onLogout }: AdminShellProps) {
         </div>
       </aside>
 
-      <main className={`min-w-0 flex-1 py-4 ${CONTAINER_CLASS}`}>
+      <main
+        className={
+          'min-w-0 flex-1 py-4 ' +
+          (FULL_BLEED_TABS.has(activeTab) ? 'w-full px-3' : CONTAINER_CLASS)
+        }
+        data-full-bleed={FULL_BLEED_TABS.has(activeTab) ? '1' : '0'}
+      >
         {activeTab === 'overview' && <OverviewTab showToast={showToast} />}
-        {activeTab === 'activity' && <ActivityTab showToast={showToast} />}
-        {activeTab === 'bullets' && <BulletsTab showToast={showToast} />}
         {activeTab === 'mediaLibrary' && <MediaLibraryTab showToast={showToast} />}
-        {activeTab === 'users' && <UsersTab showToast={showToast} />}
         {activeTab === 'invite' && <InviteTab showToast={showToast} />}
         {activeTab === 'screen' && <ScreenControlTab showToast={showToast} />}
+        {activeTab === 'mini' && <MiniTab showToast={showToast} />}
       </main>
     </div>
   );

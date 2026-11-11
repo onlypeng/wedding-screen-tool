@@ -37,45 +37,54 @@ interface TemplatePickerProps {
 }
 
 export default function TemplatePicker({ value, onChange, disabled = false }: TemplatePickerProps) {
+  const current = INVITE_LAYOUTS.find((item) => item.key === value) ?? INVITE_LAYOUTS[0];
+
   return (
     <section>
       <h2 className="mb-3 text-base font-semibold text-gray-900">
         模板选择
         <span className="ml-2 text-sm font-normal text-gray-500">共 {INVITE_LAYOUTS.length} 套</span>
       </h2>
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-9">
-        {INVITE_LAYOUTS.map((item) => {
-          const selected = value === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(item.key)}
-              aria-pressed={selected}
-              className={
-                'group flex flex-col overflow-hidden rounded-md border text-left transition-colors disabled:opacity-60 ' +
-                (selected
-                  ? 'border-rose-500 ring-2 ring-rose-200'
-                  : 'border-gray-200 hover:border-rose-300')
-              }
-            >
-              {/* 静态缩略图（/invite/thumbs/*.svg），无需 next/image 优化 */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={layoutThumb(item.key)}
-                alt={item.label}
-                loading="lazy"
-                decoding="async"
-                className="aspect-[9/16] w-full bg-gray-100 object-cover"
-              />
-              <span className="px-2 py-1.5">
-                <span className="block truncate text-xs font-medium text-gray-800">{item.label}</span>
-                <span className="block truncate text-[10px] text-gray-400">{item.note}</span>
-              </span>
-            </button>
-          );
-        })}
+      {/*
+        下拉而不是九宫格：套数一多（现在 9 套，后面还要再加），网格会把左列压成两三行
+        小方块，缩略图小到看不出差别，反而是「名字 + 一句话说明」更好选。
+        选完在旁边给一张缩略图 —— 换模板前后是不是同一套，一眼能确认。
+      */}
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex min-w-[240px] flex-1 flex-col gap-1 sm:max-w-sm">
+          <span className="text-xs text-gray-500">当前模板</span>
+          <select
+            data-testid="tpl-select"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={disabled}
+            className="rounded border border-gray-300 px-2.5 py-1.5 text-sm disabled:opacity-60"
+          >
+            {INVITE_LAYOUTS.map((item) => (
+              /*
+                value 就是 invite.layout 的取值 —— 验收脚本靠它定位某一套模板，
+                比「第 N 个按钮」稳（顺序一变、插一套新模板都不会点错）。
+              */
+              <option key={item.key} value={item.key}>
+                {item.label} · {item.note}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* 静态缩略图（/invite/thumbs/*.svg），无需 next/image 优化 */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          data-testid="tpl-thumb"
+          src={layoutThumb(current.key)}
+          alt={current.label}
+          decoding="async"
+          className="h-20 w-[45px] rounded border border-gray-200 bg-gray-100 object-cover"
+        />
+        <span className="text-xs text-gray-500" data-testid="tpl-current">
+          已选：{current.label}
+          <span className="ml-1 text-gray-400">（{current.note}）</span>
+        </span>
       </div>
     </section>
   );

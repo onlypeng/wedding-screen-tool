@@ -55,8 +55,7 @@ function pickWall(list: ImageMetaDto[]): ImageMetaDto[] {
 }
 
 export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
-  const { photoIndex, photoPaused, photoHidden, screenCfg, busy, run, refresh, applyPatch, showToast } =
-    ctx;
+  const { photoIndex, photoPaused, photoHidden, screenCfg, busy, run, refresh, applyPatch, showToast } = ctx;
 
   const [images, setImages] = useState<ImageMetaDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -209,23 +208,35 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
     async (result: MediaPickerResult) => {
       setPickerOpen(false);
       if (result.kind !== 'image' || result.ids.length === 0) return;
+      // 已在墙上的不再重复加（弹窗已把这类项禁选，这里是第二道闸）
+      const onWall = new Set(images.map((x) => x.id));
+      const fresh = result.ids.filter((id) => !onWall.has(id));
+      if (fresh.length === 0) {
+        showToast('选中的照片都已在照片墙上，无需重复导入');
+        return;
+      }
       try {
         await run('screenBatch', async () => {
-          const res = await setImageScreenBatch(result.ids, true);
+          const res = await setImageScreenBatch(fresh, true);
           if (res.code !== 200) {
             showToast(res.msg || '导入大屏失败', 'error');
             return;
           }
           // 让在线大屏立即重拉照片墙（广播 code 2；无大屏在线时如实提示，不阻断）
           void screenRefreshImage().catch(() => undefined);
-          showToast(`已将 ${result.ids.length} 张照片加入大屏照片墙`);
+          const skipped = result.ids.length - fresh.length;
+          showToast(
+            skipped > 0
+              ? `已将 ${fresh.length} 张照片加入照片墙（${skipped} 张已存在，已跳过）`
+              : `已将 ${fresh.length} 张照片加入大屏照片墙`,
+          );
           await load();
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : '导入大屏失败，请重试', 'error');
       }
     },
-    [run, showToast, load],
+    [images, run, showToast, load],
   );
 
   /** 🗑 从照片墙移出：只取消「进大屏」标记，媒体库里的原图不动 */
@@ -348,7 +359,9 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
                     src={imageThumbSrc(img.id, 400)}
                     alt={img.filename}
                     loading="lazy"
-                    className={`h-full w-full object-cover thumb-slide${isCur ? ' thumb-slide-cur' : ''}`}
+                    // object-contain：控制台是「确认这张图对不对」的地方，裁掉边缘等于看不见问题。
+                    // 竖图因此在横槽里左右留白、横图在竖槽里上下留白 —— 这正是要的「完整」。
+                    className={`h-full w-full bg-gray-50 object-contain thumb-slide${isCur ? ' thumb-slide-cur' : ''}`}
                     style={{ '--thumb-from': thumbFrom } as unknown as CSSProperties}
                     data-thumb-img={role}
                   />
@@ -432,7 +445,12 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
       </div>
 
       {/* 照片列表：每项 ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出照片墙 */}
-      <div className="flex flex-col gap-1">
+      {/* flex-1 min-h-0：列表区吃满卡片剩余高度（行占位给的），超高内部滚动；
+          console-photo-list：**列数的容器查询基准**（见 globals.css）。
+          放在这一层而不是整张卡上：`container-type` 会带来 layout containment，
+          卡片内的 Modal 是 `position: fixed` 且没有 portal，挂整张卡上会让弹窗
+          被关进卡片里（`fixed` 认最近的 containing block）。 */}
+      <div className="console-photo-list flex min-h-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between">
           <span className="text-xs text-gray-400">照片列表（{images.length}）· 悬停看操作</span>
           <button
@@ -449,7 +467,14 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
           </p>
         ) : (
           <div
-            className="grid max-h-52 grid-cols-3 gap-2 overflow-y-auto"
+            // 列数由 globals.css 的 `@container` 决定（**看卡片自身宽度，不看视口**）：
+            // 手机 3 列 / 桌面 5 列 —— 手机 5 列时每格只有 59px，底下那排 ▶👁🗑
+            // 就吃掉 42% 的画面还会相互挤压（用户 2026-11-05：「显示数量过多，
+            // 按钮占用显示」）。列数少了，格子变大，按钮占比自然降下来。
+            // ⚠️ 不要再写死 `grid-cols-5`：Tailwind 的工具类和 globals.css 里
+            // 那条 `[data-testid="photo-wall-list"]` 特异性相同，谁赢取决于打包顺序。
+            className="grid h-[360px] shrink-0 gap-1.5 overflow-y-auto"
+            data-list-fit="1"
             // 行高必须显式给 max-content —— 否则「格子上下重叠」：
             // 列是 `1fr`（宽度在行定尺时还不是确定值），`aspect-square` 的高度就没法从宽度换算，
             // 行只能按格子的**内容**算高（里面那个行内 <img> 的行盒 = 16px），
@@ -471,27 +496,31 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    // 格子只有 ~96px：用缩略图，别把 21MB 的原图拉进列表
-                    src={imageThumbSrc(img.id, 320)}
+                    // 格子只有 ~84px：用缩略图，别把 21MB 的原图拉进列表
+                    // 同上：列表格也用 contain —— 这里的作用是「认出哪张」，不是「铺满格子好看」
+                    src={imageThumbSrc(img.id, 200)}
                     alt={img.filename}
                     loading="lazy"
                     decoding="async"
-                    className="h-full w-full object-cover"
+                    className="h-full w-full bg-gray-50 object-contain"
                   />
                   {on ? (
                     <span className="absolute left-1 top-1 rounded bg-rose-600 px-1 text-[9px] text-white">
                       当前
                     </span>
                   ) : null}
-                  {/* 操作图标：常显（控制台是给现场操作者用的，不该藏进 hover） */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/45 py-1">
+                  {/* 操作图标：常显（控制台是给现场操作者用的，不该藏进 hover）。
+                      用 3 等分 grid 而不是 `flex justify-center`：格子只有 60~100px 时，
+                      三个按钮各自固定宽度会累加溢出（实测手机 55px 的条里要放 56px 的按钮），
+                      而 grid 让每个按钮拿 1/3 宽度，永远不溢出。 */}
+                  <div className="absolute inset-x-0 bottom-0 grid grid-cols-3 items-center gap-px bg-black/45 px-0.5 py-0.5">
                     <button
                       type="button"
                       onClick={() => void playOnScreen(i)}
                       disabled={busy === 'photoJump' || busy === 'photoShow'}
                       title="在大屏播放这张"
                       aria-label="在大屏播放这张"
-                      className="rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-white disabled:opacity-60"
+                      className="rounded bg-white/90 text-[11px] leading-4 text-gray-700 transition-colors hover:bg-white disabled:opacity-60"
                     >
                       ▶
                     </button>
@@ -500,7 +529,7 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
                       onClick={() => openPreview(img)}
                       title="本机预览（与大屏无关）"
                       aria-label="预览"
-                      className="rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-white"
+                      className="rounded bg-white/90 text-[11px] leading-4 text-gray-700 transition-colors hover:bg-white"
                     >
                       👁
                     </button>
@@ -510,7 +539,7 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
                       disabled={busy === `remove:${img.id}`}
                       title="从大屏照片墙移出（不会删除媒体库里的原图）"
                       aria-label="移出照片墙"
-                      className="rounded bg-white/90 px-1.5 py-0.5 text-[11px] leading-none text-red-600 transition-colors hover:bg-white disabled:opacity-60"
+                      className="rounded bg-white/90 text-[11px] leading-4 text-red-600 transition-colors hover:bg-white disabled:opacity-60"
                     >
                       🗑
                     </button>
@@ -533,8 +562,8 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
       {pickerOpen ? (
         <MediaPickerModal
           kind="image"
-          // 「已在大屏」角标由本卡提供（媒体库不再承载大屏状态）
-          onScreenIds={images.map((x) => x.id)}
+          // 已在照片墙的照片：弹窗里显示「已导入」且不可再选（重复导入只会多出重复的墙内记录）
+          importedIds={images.map((x) => x.id)}
           onClose={() => setPickerOpen(false)}
           onConfirm={(r) => void onPicked(r)}
         />

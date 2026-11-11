@@ -1,0 +1,103 @@
+<!--
+  心动投票
+  强调色由服务端下发（mini.shake.accent），根节点注入 --wb-accent。
+
+  只有两个选项：手机上是一屏两块，大屏上是两根柱子 —— 婚礼现场没有耐心读选项。
+  可以改投（服务端以最后一次为准），所以两块始终可点，不做禁用。
+-->
+<view class="wb-page" style="--wb-accent: {{accent}};">
+
+    <!-- L1 页头：与互动中心 / 我的页同一副骨架（共享 .wb-page-head） -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">二选一，你站哪边</view>
+    </view>
+
+    <view class="wb-banner wb-banner--warning" wx:if="{{paused}}">主持人已暂停心动投票，稍后再来看看~</view>
+    <view class="wb-banner wb-banner--info" wx:elif="{{!enabled}}">本场暂未开放这个玩法</view>
+
+    <block wx:if="{{enabled}}">
+
+        <!-- L1 等发起 -->
+        <view class="wb-wait" wx:if="{{roundId == 0}}">
+            <view class="wb-wait__icon">
+                <t-icon name="chart-bubble" size="96rpx" color="{{accent}}" />
+            </view>
+            <view class="wb-wait__title">等主持人发起</view>
+            <view class="wb-wait__hint">话题一出来，两边一起站队</view>
+        </view>
+
+        <block wx:else>
+            <!-- L2 话题与两块站队 -->
+            <view class="vote">
+                <view class="vote-q">{{question}}</view>
+                <view class="vote-sub">你站哪一边</view>
+
+                <view class="wb-cd">
+                    <view class="wb-cd__track">
+                        <view class="wb-cd__fill" style="width: {{progress}}%;"></view>
+                    </view>
+                    <view class="wb-cd__text">
+                        <text wx:if="{{running}}">本轮还剩 {{leftSec}} 秒</text>
+                        <text wx:elif="{{revealed}}">结果已公布</text>
+                        <text wx:else>本轮已结束，等主持人公布结果</text>
+                    </view>
+                </view>
+
+                <view class="vs">
+                    <view class="side side--a {{myPick === 0 ? 'side--mine' : ''}} {{winA ? 'side--win' : ''}}"
+                        data-index="0" bindtap="onTapPick" hover-class="side--hover" hover-stay-time="80">
+                        <view class="side-tag">A</view>
+                        <view class="side-text">{{optionA}}</view>
+                        <view class="side-state" wx:if="{{myPick === 0}}">我站这边</view>
+                    </view>
+
+                    <view class="vs-mid">VS</view>
+
+                    <view class="side side--b {{myPick === 1 ? 'side--mine' : ''}} {{winB ? 'side--win' : ''}}"
+                        data-index="1" bindtap="onTapPick" hover-class="side--hover" hover-stay-time="80">
+                        <view class="side-tag">B</view>
+                        <view class="side-text">{{optionB}}</view>
+                        <view class="side-state" wx:if="{{myPick === 1}}">我站这边</view>
+                    </view>
+                </view>
+
+                <!-- L3 两侧票数与百分比条 -->
+                <view class="ratio">
+                    <view class="ratio-row">
+                        <view class="ratio-head">
+                            <text class="ratio-name">A · {{optionA}}</text>
+                            <text class="ratio-num">{{countA}} 票 · {{pctA}}%</text>
+                        </view>
+                        <view class="ratio-track">
+                            <view class="ratio-fill ratio-fill--a" style="width: {{pctA}}%;"></view>
+                        </view>
+                    </view>
+
+                    <view class="ratio-row">
+                        <view class="ratio-head">
+                            <text class="ratio-name">B · {{optionB}}</text>
+                            <text class="ratio-num">{{countB}} 票 · {{pctB}}%</text>
+                        </view>
+                        <view class="ratio-track">
+                            <view class="ratio-fill ratio-fill--b" style="width: {{pctB}}%;"></view>
+                        </view>
+                    </view>
+                </view>
+
+                <view class="wb-note" wx:if="{{tie}}">两边打成平手，都是赢家</view>
+                <view class="wb-note" wx:elif="{{revealed}}">结果已公布，看看你站对了没</view>
+                <view class="wb-note" wx:elif="{{myPick >= 0}}">已投出你的一票，还能改主意</view>
+                <view class="wb-note wb-note--tip" wx:else>点一块站过去，随时可以改</view>
+            </view>
+
+            <!-- L4 全场数据 -->
+            <view class="wb-stat">
+                <view class="wb-stat__item">
+                    <view class="wb-stat__num">{{totalCount}}</view>
+                    <view class="wb-stat__label">全场票数</view>
+                </view>
+            </view>
+        </block>
+    </block>
+</view>

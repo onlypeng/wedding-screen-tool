@@ -1,0 +1,32 @@
+<!--
+  互动中心
+  入口显隐完全由站点开关（features.*）决定，配置见 utils/siteConfig.ts。
+-->
+<view class="wb-page">
+
+    <!-- L1 品牌抬头 -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">和大屏一起玩</view>
+    </view>
+
+    <!-- L2 入口卡（两列网格） -->
+    <view class="grid">
+        <view class="wb-entry" wx:for="{{entries}}" wx:key="key" data-url="{{item.url}}" bindtap="onTapCard"
+            hover-class="wb-entry--hover" hover-stay-time="80">
+            <view class="wb-entry__badge" wx:if="{{item.badge}}">{{item.badge}}</view>
+            <view class="wb-entry__icon">
+                <t-icon name="{{item.icon}}" size="60rpx" color="{{accent}}" />
+            </view>
+            <view class="wb-entry__title">{{item.title}}</view>
+            <view class="wb-entry__desc">{{item.desc}}</view>
+        </view>
+    </view>
+
+    <view wx:if="{{empty}}" class="wb-empty">
+        <view class="wb-empty__text">这场婚礼暂时没有开放互动玩法</view>
+    </view>
+
+    <!-- L3 页脚 -->
+    <view class="wb-page-foot">期待与你共赴这场婚礼</view>
+</view>

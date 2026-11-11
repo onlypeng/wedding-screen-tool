@@ -1,26 +1,55 @@
-<view class="topBox">
-    <view class="userinfo">
-        <image wx:if="{{userInfo.avatarUrl}}" bindtap="bindViewTap" class="userinfo-avatar" src="{{userInfo.avatarUrl}}" mode="cover"></image>
-        <t-avatar wx:if="{{!userInfo.avatarUrl}}" class="avatar-example" icon="user" />
-        <text class="userinfo-nickname">{{userInfo.nickName}}</text>
-        <view wx:if="{{!userInfo.avatarUrl}}" class="loginBtn" bindtap="getUserProfile">立即登录</view>
-    </view>
-    <view wx:if="{{userInfo.avatarUrl}}" class="loginBtn" bindtap="getUserProfile">更新头像</view>
-</view>
-<view class="blockBoxs" bind:tap="handlePopup">
-    <t-icon  name="star" size="150rpx" />
-    <view class="blockBoxsText">
-        管理中心
-    </view>
-</view>
+<!-- 我的页 -->
+<view class="wb-page">
 
+    <!-- L1 品牌抬头：与互动中心同一副骨架（共享 .wb-page-head） -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">我的名片</view>
+    </view>
 
-<t-popup visible="{{visible}}" bind:visible-change="onVisibleChange" placement="center">
-    <view class="block">
-        <view class="inputBox">
-            <t-input type="password" bind:change="onChange" label="密码" placeholder="请输入密码"></t-input>
+    <!-- L2 资料卡 -->
+    <view class="wb-card profile">
+        <!-- 微信新的头像填写能力：必须包在 button 里，拿到的也是临时文件，上传后才永久有效 -->
+        <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+            <!-- aspectFit：这是自己的脸，aspectFill 会削掉额头和下巴（下面 .avatar 已给底色） -->
+            <image wx:if="{{avatarUrl}}" class="avatar" src="{{avatarUrl}}" mode="aspectFit" />
+            <view wx:else class="avatar avatar--empty">头像</view>
+        </button>
+
+        <input class="nickname" type="nickname" value="{{nickName}}" placeholder="点这里填昵称" maxlength="20"
+            bindinput="onNickName" bindblur="onNickName" />
+        <view class="hint">填了昵称，你的祝福与弹幕才会在大屏上显示名字～</view>
+
+        <t-button theme="danger" variant="outline" shape="round" size="large" block loading="{{saving}}"
+            bindtap="saveProfile">
+            {{hasProfile ? '更新资料' : '保存资料'}}
+        </t-button>
+    </view>
+
+    <!-- L3 婚礼地点：一键导航（坐标没配时整卡不显示） -->
+    <view class="wb-card venue" wx:if="{{venue.show}}">
+        <view class="venue-head">
+            <t-icon name="location" size="44rpx" color="#C9A063" />
+            <view class="venue-title">婚礼地点</view>
         </view>
-        <t-button theme="danger" variant="outline" shape="round" bindtap="toManage"> 确认 </t-button>
-        <t-icon t-class="close-btn" name="close-circle" size="32" color="#fff" bind:tap="onClose" />
+        <view class="venue-name">{{venue.name}}</view>
+        <view class="venue-addr" wx:if="{{venue.address}}">{{venue.address}}</view>
+        <view class="wb-btn venue-btn" data-testid="nav-btn" bindtap="openNavigation">一键导航</view>
+        <view class="venue-hint">会打开地图，可选手机里已装的导航软件</view>
     </view>
-</t-popup>
+
+    <!-- L4 去互动中心（tabBar 页，用 switchTab 跳） -->
+    <view class="wb-cell entry" bindtap="toInteract">
+        <t-icon name="heart" size="48rpx" color="#C9A063" />
+        <view class="wb-cell__body">
+            <view class="wb-cell__title">去玩互动</view>
+            <view class="wb-cell__desc">送祝福 · 摇一摇 · 照片上墙</view>
+        </view>
+        <view class="wb-cell__extra">
+            <view class="wb-cell__chevron"></view>
+        </view>
+    </view>
+
+    <!-- L5 页脚 -->
+    <view class="wb-page-foot">期待与你共赴这场婚礼</view>
+</view>

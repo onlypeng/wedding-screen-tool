@@ -6,7 +6,7 @@
  * 变化点（仅共享状态与外壳，业务逻辑不变）：
  * - 活动列表 / 当前筛选活动改由父容器下发（props.activities / selectedId，
  *   `selectedId=null` 即「全部活动」），本区**不再**自拉活动列表、**不再**渲染活动选择器；
- * - 折叠期不挂载 → `getWinnerList` / 导出等请求不发；展开后才拉取；
+ * - 常显（不再折叠）：进入本页即按当前范围拉一次名单；
  * - 核销 / 撤销 / 批量标记后 `notifyWinnersChanged()` 触发跨区刷新，
  *   撤销还会 `reloadActivities()` 同步活动计数。
  *
@@ -265,8 +265,13 @@ export default function WinnersSection({
           {filtered.map((w) => (
             <li
               key={w.id}
+              /*
+               * 窄屏（手机）下这行会挤：头像 40 + 姓名 + 状态 + 两个按钮，名字和 openid 被压成
+               * 「李娜…」「2026-09…」。改成可换行 + 右组整块下沉：桌面仍是「左信息 / 右操作」一行，
+               * 手机把状态与按钮整体换到第二行并靠右，姓名和时间就能完整显示。
+               */
               className={
-                'flex items-center gap-3 rounded-md border bg-white p-3 ' +
+                'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border bg-white p-3 ' +
                 (w.isGet ? 'border-gray-200' : 'border-l-4 border-l-amber-400 border-gray-200')
               }
             >
@@ -283,7 +288,7 @@ export default function WinnersSection({
                   {(w.userName || '嘉').slice(0, 1)}
                 </span>
               )}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[9rem] flex-1">
                 <p className="truncate text-sm font-medium text-gray-900">
                   {w.userName || '（无昵称）'}
                   <span className="ml-2 text-xs font-normal text-gray-500">{w.prizeName}</span>
@@ -292,30 +297,32 @@ export default function WinnersSection({
                   {formatDateTime(w.date)} · {w.openid}
                 </p>
               </div>
-              <span
-                className={
-                  'shrink-0 rounded-full px-2 py-0.5 text-xs ' +
-                  (w.isGet ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
-                }
-              >
-                {w.isGet ? '已领取' : '待领取'}
-              </span>
-              <div className="flex shrink-0 gap-1.5">
-                <button
-                  type="button"
-                  disabled={pendingIds.has(w.id)}
-                  onClick={() => void toggleGot(w, !w.isGet)}
-                  className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50"
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <span
+                  className={
+                    'rounded-full px-2 py-0.5 text-xs ' +
+                    (w.isGet ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
+                  }
                 >
-                  {w.isGet ? '取消领取' : '标记已领'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmRevoke(w)}
-                  className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 transition-colors hover:bg-red-50"
-                >
-                  撤销
-                </button>
+                  {w.isGet ? '已领取' : '待领取'}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pendingIds.has(w.id)}
+                    onClick={() => void toggleGot(w, !w.isGet)}
+                    className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50"
+                  >
+                    {w.isGet ? '取消领取' : '标记已领'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRevoke(w)}
+                    className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 transition-colors hover:bg-red-50"
+                  >
+                    撤销
+                  </button>
+                </div>
               </div>
             </li>
           ))}

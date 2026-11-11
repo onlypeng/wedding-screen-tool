@@ -113,7 +113,34 @@ public enum DefinedCode {
      * <p>与既有 code 的关系：1~17 的语义<b>一个未改</b>（旧大屏照常工作），本 code 是新增通道；
      * 旧大屏对未知 code 静默忽略，不会被打挂。
      */
-    SCREEN_SNAPSHOT(21, "大屏状态快照");
+    SCREEN_SNAPSHOT(21, "大屏状态快照"),
+    /**
+     * 摇一摇实时状态（服务端 → 大屏 / 管理台），data 为 {@code ShakeStateDto} 的 JSON。
+     *
+     * <p>由 {@code ShakeService} 按节流窗口（500ms）广播：摇一摇是高频上报的集体游戏，
+     * 若每来一次上报就递增快照 rev 并全量广播，会把大屏的渲染节奏彻底压垮。
+     * 因此走独立通道、不进快照；断线重连由大屏/小程序拉 {@code GET /shake/state} 对齐。
+     */
+    SHAKE(23, "摇一摇状态"),
+    /**
+     * 默契问答实时状态（服务端 → 大屏 / 管理台），data 为 {@code QuizStateDto} 的 JSON。
+     *
+     * <p>与 {@link #SHAKE} 同一套路：司仪开题后宾客抢答，服务端按节流窗口广播题目与答对榜；
+     * 不进快照，断线重连拉 {@code GET /quiz/state} 对齐。
+     */
+    QUIZ(24, "默契问答"),
+    /**
+     * 接福气实时状态（服务端 → 大屏 / 管理台），data 为 {@code CatchStateDto} 的 JSON。
+     *
+     * <p>司仪开一轮，手机上飘落福袋，点击得分；服务端按节流窗口广播福气榜。
+     */
+    CATCH(25, "接福气"),
+    /**
+     * 心动投票实时状态（服务端 → 大屏 / 管理台），data 为 {@code VoteStateDto} 的 JSON。
+     *
+     * <p>司仪发起二选一，宾客投票；大屏实时出比例柱状图。
+     */
+    VOTE(26, "心动投票");
 
     private int code;
     private String msg;

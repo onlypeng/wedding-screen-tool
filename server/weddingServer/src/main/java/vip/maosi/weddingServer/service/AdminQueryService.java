@@ -12,11 +12,14 @@ import vip.maosi.weddingServer.domain.ActivityPrize;
 import vip.maosi.weddingServer.domain.ActivityWin;
 import vip.maosi.weddingServer.domain.Bullet;
 import vip.maosi.weddingServer.domain.Image;
+import vip.maosi.weddingServer.domain.InviteRsvp;
 import vip.maosi.weddingServer.domain.User;
 import vip.maosi.weddingServer.dto.ActivityAdminDto;
 import vip.maosi.weddingServer.dto.AdminOverviewDto;
 import vip.maosi.weddingServer.dto.BulletManageDto;
 import vip.maosi.weddingServer.dto.ImageMetaDto;
+import vip.maosi.weddingServer.dto.InviteRsvpManageDto;
+import vip.maosi.weddingServer.dto.InviteRsvpStatVo;
 import vip.maosi.weddingServer.dto.JoinAdminDto;
 import vip.maosi.weddingServer.dto.PageResultDto;
 import vip.maosi.weddingServer.dto.WinnerAdminDto;
@@ -58,6 +61,8 @@ public class AdminQueryService {
     ActivityWinService activityWinService;
     @Autowired
     BulletService bulletService;
+    @Autowired
+    InviteRsvpService inviteRsvpService;
     @Autowired
     ImageService imageService;
     @Autowired
@@ -217,7 +222,10 @@ public class AdminQueryService {
 
     /** 图片列表分页（仅元信息，{@code file_data} 绝不带出来；url 指向 /image/raw/{id}） */
     public PageResultDto<ImageMetaDto> imagePage(int page, int size) {
-        val query = Wrappers.<Image>lambdaQuery()
+        // 从「排除头像」的构造器起手：媒体库是婚礼方挑照片的地方，
+        // 历史那批宾客头像（group_name='avatar'）一屏自拍夹在婚礼照片中间，
+        // 既慢又容易选错。新头像已不进图片库，这里挡的是历史行。
+        val query = imageService.queryExcludingAvatar()
                 .select(Image::getId, Image::getFilename, Image::getFileType, Image::getFileSize,
                         Image::getScreenEnabled, Image::getGroupName, Image::getTags)
                 .orderByDesc(Image::getId);
@@ -339,6 +347,79 @@ public class AdminQueryService {
             return '"' + value.replace("\"", "\"\"") + '"';
         }
         return value;
+    }
+
+    // ------------------------------------------------------------------
+    //  出席回执（RSVP）
+    // ------------------------------------------------------------------
+
+    /**
+     * 回执分页：可按出席意向过滤，最近修改的在前。
+     *
+     * <p>列名一律字符串（{@code orderByDesc("update_date")}）而不是方法引用 ——
+     * Lambda 在没有 Spring 上下文的 standalone 单测里解析不了，见
+     * {@code InviteRsvpService} 的类注释。
+     */
+    public PageResultDto<InviteRsvpManageDto> rsvpPage(int pageNum, int pageSize, String attend) {
+        val query = Wrappers.<InviteRsvp>query().orderByDesc("update_date");
+        if (StringUtils.isNotBlank(attend)) query.eq("attend", attend.trim());
+        val result = inviteRsvpService.page(new Page<>(pageNum, pageSize), query);
+        val list = new ArrayList<InviteRsvpManageDto>(result.getRecords().size());
+        for (val r : result.getRecords()) {
+            list.add(new InviteRsvpManageDto()
+                    .setId(r.getId())
+                    .setName(r.getName())
+                    .setAttend(r.getAttend())
+                    .setCount(r.getCount())
+                    .setNote(r.getNote())
+                    .setCreateTime(r.getCreateDate() == null ? null : r.getCreateDate().getTime())
+                    .setUpdateTime(r.getUpdateDate() == null ? null : r.getUpdateDate().getTime()));
+        }
+        return PageResultDto.of(list, result.getTotal(), result.getCurrent(), result.getSize());
+    }
+
+    /** 回执汇总（卡片四数字 + 总人数） */
+    public InviteRsvpStatVo rsvpStat() {
+        val s = inviteRsvpService.stat();
+        return new InviteRsvpStatVo()
+                .setTotal(s.total)
+                .setConfirmed(s.yes)
+                .setUnsure(s.unsure)
+                .setAbsent(s.no)
+                .setPeople(s.people);
+    }
+
+    /**
+     * 回执导出 CSV（BOM + 转义，同 {@link #csvExport}）。
+     *
+     * <p>导<b>全部</b>不做筛选分页：回执量级就是宾客数（一场婚礼几百条封顶），
+     * 导出一半名单比不导出更坏——按名单订酒席时没人会去点第二页。
+     */
+    public byte[] rsvpCsv() {
+        val all = inviteRsvpService.list(Wrappers.<InviteRsvp>query().orderByDesc("update_date"));
+        val format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        val sb = new StringBuilder("\uFEFF");
+        sb.append("称呼,出席意向,出席人数,祝福,首次提交,最近修改\n");
+        for (val r : all) {
+            sb.append(csvCell(r.getName())).append(',')
+                    .append(attendLabel(r.getAttend())).append(',')
+                    .append(r.getCount() == null ? "" : r.getCount()).append(',')
+                    .append(csvCell(r.getNote())).append(',')
+                    .append(r.getCreateDate() == null ? "" : format.format(r.getCreateDate())).append(',')
+                    .append(r.getUpdateDate() == null ? "" : format.format(r.getUpdateDate())).append('\n');
+        }
+        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** 出席意向三态的中文列名（空值给空串，别在 CSV 里留 null） */
+    private static String attendLabel(String attend) {
+        if (attend == null) return "";
+        return switch (attend) {
+            case InviteRsvp.ATTEND_YES -> "如约出席";
+            case InviteRsvp.ATTEND_UNSURE -> "需要考虑";
+            case InviteRsvp.ATTEND_NO -> "遗憾错过";
+            default -> attend;
+        };
     }
 
     // ------------------------------------------------------------------

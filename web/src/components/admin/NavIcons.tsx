@@ -101,6 +101,17 @@ export function IconInvite({ className }: IconProps) {
   );
 }
 
+/** 回执：勾选清单 */
+export function IconRsvp({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <rect x="5" y="3.6" width="14" height="16.8" rx="2.2" />
+      <path d="M9.2 3.6V2.4h5.6v1.2" />
+      <path d="M8.6 12.2l2.2 2.2 4.6-4.6" />
+    </svg>
+  );
+}
+
 /** 大屏控制：显示器 */
 export function IconScreen({ className }: IconProps) {
   return (
@@ -108,6 +119,31 @@ export function IconScreen({ className }: IconProps) {
       <rect x="2.6" y="4" width="18.8" height="12.4" rx="2" />
       <path d="M8.4 20.2h7.2" />
       <path d="M12 16.4v3.8" />
+    </svg>
+  );
+}
+
+/** 小程序互动：手机外框 + 屏幕里的心形（与「大屏控制」的显示器明显区分） */
+export function IconMini({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <rect x="6.4" y="2.6" width="11.2" height="18.8" rx="2.4" />
+      <path d="M10.4 5.2h3.2" />
+      <path d="M12 9.1c1.5-1.5 3.9.2 0 3-3.9-2.8-1.5-4.5 0-3z" />
+    </svg>
+  );
+}
+
+/** 互动游戏：游戏手柄（与「小程序互动」的手机、「抽奖活动」的礼盒区分） */
+export function IconGames({ className }: IconProps) {
+  return (
+    <svg {...base(className)}>
+      <path d="M7.6 7.4h8.8a3.4 3.4 0 0 1 3.4 3.4v3.6c0 1.3-.8 2.2-1.9 2.4l-2 .4h-8.2l-2-.4a2.5 2.5 0 0 1-1.9-2.4v-3.6a3.4 3.4 0 0 1 3.4-3.4z" />
+      <path d="M7.4 11.2H4.8v2.6h2.6" />
+      <path d="M16.6 11.2h2.6v2.6h-2.6" />
+      <path d="M9.4 9.6v2.8M8 11h2.8" />
+      <circle cx="15.4" cy="10.4" r="0.9" />
+      <circle cx="17.2" cy="12.6" r="0.9" />
     </svg>
   );
 }

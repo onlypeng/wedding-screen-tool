@@ -1,0 +1,59 @@
+
+
+/* ==================== 计数区 ==================== */
+
+/* 大数字与卡片骨架用共享的 .wb-hero（见 styles/components.wxss） */
+
+/* 提示语在大数字上方，靠它自己的下边距把两个拉开 */
+.hero-tip {
+    margin-bottom: var(--wb-space-4);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    text-align: center;
+    line-height: var(--wb-lh-base);
+}
+
+.phone {
+    margin-top: var(--wb-space-6);
+}
+
+/*
+ * 手机图标左右摇：只在「本轮进行中」加这个类。
+ * 用 transform 而不是 margin 做动画（合成层，不吃重排）。
+ */
+.phone--on {
+    animation: wb-shake 700ms var(--wb-ease-standard) infinite;
+}
+
+@keyframes wb-shake {
+    0% {
+        transform: rotate(0deg);
+    }
+
+    20% {
+        transform: rotate(-12deg);
+    }
+
+    40% {
+        transform: rotate(10deg);
+    }
+
+    60% {
+        transform: rotate(-8deg);
+    }
+
+    80% {
+        transform: rotate(6deg);
+    }
+
+    100% {
+        transform: rotate(0deg);
+    }
+}
+
+.hero-warn {
+    margin-top: var(--wb-space-4);
+    font-size: var(--wb-font-xs);
+    color: var(--wb-color-warning);
+    text-align: center;
+}

@@ -14,7 +14,7 @@ const PORT = Number(process.env.PROBE_PORT || 9277);
 const TEMPLATE = process.env.TEMPLATE || 'film';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const login = await (await fetch(`${API}/manage/login?pwd=test-admin-pwd`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: 'test-admin-pwd' }) })).json();
 const auth = { Authorization: `Bearer ${login.data.token}` };
 const setCfg = (p) => fetch(`${API}/admin/api/setting/public`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },

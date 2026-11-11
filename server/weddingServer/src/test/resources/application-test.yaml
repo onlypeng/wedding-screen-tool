@@ -29,6 +29,12 @@ jwt:
     - /activity/getActivityPrizes
     - /activity/getActivityWinList
     - /bullet/getBulletList
+    # 摇一摇轮次状态：大屏与小程序都要在首屏/重连后对齐，无需身份
+    - /shake/state
+    # 祝福可选特效清单（公开读，小程序据此渲染选项，不硬编码样式名）
+    - /quiz/state
+    - /catch/state
+    - /vote/state
     - /image/list
     - /image/screen-list
     - /manage/login
@@ -38,10 +44,20 @@ jwt:
     - /media/raw/**
     - /media/meta
     - /image/raw/**
+    # 出席回执（RSVP）：宾客免注册，X-Guest-Key 头识别身份，不走 JWT。
+    # 精确到三条路径、不写 /invite/**：留言板（comments）尚未实现，
+    # 通配会把未来那条面一并放进白名单。
+    - /invite/rsvp
+    - /invite/rsvp/mine
+    - /invite/rsvp/summary
+    # 邀请函访问口令校验（私密锁解锁；服务端比较哈希，带 IP 限流）
+    - /invite/unlock
     - /image/thumb/**
+    - /avatar/raw/**
     - /ws/weddingShow
     - /error
     - /favicon.ico
+    - /MP_verify_*.txt
 
 token:
   wechat:

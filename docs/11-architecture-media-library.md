@@ -190,7 +190,7 @@ ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `tags` VARCHAR(500) DEFAULT '';
 | `web/src/components/admin/media-lib/MediaTagInput.tsx` | `[新]` | 可创建多标签输入（chips + 逗号分隔新建） |
 | `web/src/components/admin/media-lib/MusicLibraryPane.tsx` | `[新]` | 音乐子 Tab（行列表 + 试听） |
 | `web/src/components/admin/media-lib/ImageLibraryPane.tsx` | `[新]` | 图片子 Tab（网格 + 预览） |
-| `web/src/components/admin/media-lib/VideoLibraryPane.tsx` | `[新]` | 视频子 Tab（网格 + 首帧 `#t=0.5` 预览） |
+| `web/src/components/admin/media-lib/VideoLibraryPane.tsx` | `[新]` | 视频子 Tab（网格 + 首帧预览，缩略走公共 `admin/VideoThumb`） |
 | `web/src/components/admin/AdminShell.tsx` | `[改]` | Tab 注册：移除 `images`/`media`，增 `mediaLibrary`（**待确认 Q5**） |
 | `web/src/components/admin/screen/MediaPickerModal.tsx` | `[改]` | 复用 `mediaLibraryFilter` 内核，去掉重复筛选逻辑 + 支持分组/标签筛选 |
 | `web/src/components/admin/MediaTab.tsx` / `ImagesTab.tsx` | 删除或降级为快捷入口 | 能力并入媒体库（**待确认 Q5**） |
@@ -358,13 +358,14 @@ classDiagram
 ### 3.3 前端三子 Tab 组件结构（树）
 
 ```
-AdminShell（Tab: 概览…弹幕管理 / 媒体库 / 用户 / 邀请函 / 大屏控制）
+AdminShell（Tab: 概览 / 媒体库 / 邀请函 / 大屏控制 / 互动游戏 / 小程序）
+                                    └─ MiniTab：功能开关 / 抽奖活动 / 弹幕管理 / 用户（原四个平铺入口已收进「小程序」）
 └─ MediaLibraryTab                       ← 壳：管 kind / filters / selection / batchMode
    ├─ MediaLibraryToolbar                ← 上传 / 新建分组 / 新建标签 / 批量管理 / 搜索 / 分组下拉 / 标签 chips
    ├─ MediaBatchBar        (batchMode)   ← 已选 N [全选本筛选/清空] | 下载 设分组 设标签 设大屏可用 批量删除
    ├─ MusicLibraryPane     (kind=audio)  ← 行列表：试听(单实例 <audio controls>) 名 时长 分组/标签 大屏可用 操作
    ├─ ImageLibraryPane     (kind=image)  ← 网格：缩略(/image/raw) 勾选角标 分组/标签角标 悬浮⋯(预览/下载/编辑/删除) + Pager
-   └─ VideoLibraryPane     (kind=video)  ← 网格：首帧(#t=0.5) 时长 分组/标签 操作（预览播放）
+   └─ VideoLibraryPane     (kind=video)  ← 网格：首帧(VideoThumb，不播放) 时长 分组/标签 操作（预览播放，手机不自动播）
    ├─ MediaEditModal       (单条)        ← 名 / 分组(MediaGroupInput) / 标签(MediaTagInput)
    └─ MediaBatchModal      (批量)        ← 分组(留空=不改) / 标签(追加|覆盖) / 大屏可用(设|取消|不改)
 
@@ -383,6 +384,21 @@ AdminShell（Tab: 概览…弹幕管理 / 媒体库 / 用户 / 邀请函 / 大�
 - **选择集**：按 `id` 记，刷新后对 `rows` 取交集剪枝（失效 id 自动剔除，验收 C24）。
 
 ---
+
+### 3.5 宾客头像不进媒体库（`AvatarService`）
+
+- **存储**：落盘 `./data/avatar/{uid}.bin` + `{uid}.type`（Content-Type 单独记一份 —— 微信头像
+  jpg / png / webp 都有，按扩展名猜 MIME 猜错就是裂图）。直链 `/avatar/raw/{uid}`，**公开读**
+  （4 份 `jwt.white-list` 已同步，漏一份就是满屏裂头像）。
+- **为什么单开一份**：媒体库的语义是「婚礼方自己的照片资产」。头像混进去有两个后果 ——
+  现场挑图时一屏自拍夹在婚礼照片中间（慢且容易选错）；换一次头像多一行、永不清空。
+- **历史数据**：早期头像复用 `image` 表（`group_name='avatar'`）。相册类查询早就排除它，
+  但媒体库分页此前自己拼构造器，没排除 ⇒「相册里看不到、媒体库里看得到」。
+  现在所有「给人看的图片列表」一律从 `ImageService.queryExcludingAvatar()` 起手，
+  不各拼一份（规则漂移 = 某处又漏）。历史行不主动清理：用户下次换头像时
+  `WXLoginController#uploadAvatar` 顺手删掉自己那一行。
+- **换头像 = 覆盖写**同一对文件（`uid` 即文件名），不堆垃圾；但直链不变，
+  所以缓存只给 60 秒（给长了就是「我换了头像，别人看到的还是旧的」）。
 
 ## 4. 程序调用流程
 
@@ -554,7 +570,7 @@ sequenceDiagram
 - **源文件**：`MediaLibraryTab.tsx`、`media-lib/useMediaLibrary.ts`、`media-lib/MediaLibraryToolbar.tsx`、`media-lib/MusicLibraryPane.tsx`、`media-lib/ImageLibraryPane.tsx`、`media-lib/VideoLibraryPane.tsx`、`AdminShell.tsx`
 - **内容**：
   1. 三子 Tab + 工具栏（上传[单/多选/串行]/搜索/分组下拉/标签 chips/新建分组/新建标签/批量管理入口）；
-  2. 各 Pane 展示与类型专属能力：音乐=试听、图片=放大预览、视频=首帧 `#t=0.5` 预览；
+  2. 各 Pane 展示与类型专属能力：音乐=试听、图片=放大预览、视频=首帧预览（`admin/VideoThumb`：seek 取帧、任何设备都不播）；
   3. 单条下载 + 单条删除（二次确认）；
   4. `AdminShell` 注册「媒体库」Tab（移除 `images`/`media`，**依赖 Q4 确认**）。
 - **依赖**：T02
@@ -658,3 +674,26 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" -X POST "$API/admin/api/media/me
 - `/admin` 既有 10 Tab 能力**不减少**（合并进媒体库，而非删除能力）；
 - **零新增 npm / Maven 依赖**；
 - 不改动 `media` 表既有列语义，不迁移 `image` 数据（路线 A）。
+
+---
+
+## 附：视频缩略「不会自动播放」（2026-11-08 三轮才定案）
+
+媒体库网格与大屏控制视频卡都只该看到**一张静止的首帧**，播放是另一个显式动作。
+前三轮的处理演进（前两轮在鸿蒙上都不够）：
+
+| 轮次 | 做法 | 结果 |
+| --- | --- | --- |
+| 一 | `<video src=...#t=0.5>` 取首帧 | iOS 上 `#t=` 是「从这秒开始**播**」的媒体片段语义，一屏格子同时开播 |
+| 二 | 去 `#t=`，`loadedmetadata` 里 `currentTime=0.1`；`autoPlay={false}`；`onPlay`/`onPlaying` 立刻 `pause()`；`onTimeUpdate` 漂移兜底 | 普通浏览器好了；**鸿蒙（ArkWeb）照样自己播**，还会带出系统播放器浮窗把操作面板盖住 |
+| 三（现方案） | **页面上不留 `video`**：临时造离屏 `<video>` 拍首帧 → `toDataURL('image/jpeg')` → 立刻 `pause()` + 摘 src + `load()` + 移除容器，React 只渲染 `<img>` | 结构上不可能自动播（无 `video` 可播）；系统浮窗/控件屏蔽一并消失；首帧仍是真帧 |
+
+实现：`web/src/components/admin/VideoThumb.tsx`（媒体库网格 + 大屏控制选片格共用）。要点：
+
+- 离屏宿主 `position:fixed;left:-10000px;opacity:0` + `data-video-capture="1"`（验收脚本据此把它排除在「页面上的 video」之外）；
+- 取帧**限流并发 2**，单段超时 8s，成功结果进模块级缓存（StrictMode 双跑 / 切页签重挂只拍一次）；
+- `readyState >= 2` 且 `videoWidth === 0` ⇒ **立刻判失败**（音频文件、本机缺解码器的编码如 HEVC 永远拿不到画面，白占队列）；失败只显示 🎬 占位，**绝不回退成 `<video>`**；
+- 预览弹窗（媒体库放大层 / 控制台 `MediaPreviewModal`）拆掉 `autoPlay` 属性，改成 effect 里 `play()` + `isTouchDevice()`（`lib/touchDevice.ts`，`(hover:none) and (pointer:coarse)` 为准，UA 兜底含 `OpenHarmony` / `ArkWeb`）：桌面照旧自动播、手机不播，控件（`controls`）保留可手播。
+
+★ 不要用「render 里算 `isTouchDevice()` 再传给 `autoPlay`」：`autoPlay` 在服务端渲染时就落地，水合前浏览器已经起播。
+验收 `verify-video-no-autoplay.mjs`（10 项，鸿蒙 UA + 手机视口跑一遍，再切桌面确认预览仍会自动播）。

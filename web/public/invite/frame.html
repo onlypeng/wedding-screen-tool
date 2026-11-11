@@ -44,13 +44,18 @@
       border: 1px solid #2c2c34;
       box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
     }
-    /* max-width 生效时高度按比例收缩（aspect-ratio 自动接管） */
-    .stage iframe {
-      width: 100%;
-      height: 100%;
+    /* 画幅内的 iframe **固定 390×844**（真机设计基准），再整体 scale 到画幅尺寸。
+       为什么不直接把 iframe 撑成画幅大小：模板的排版全按 390 宽 / 844 高写（100vh 分屏、
+       px 字号、vw 间距），iframe 视口变成 462×1000 时 100vh 跟着变大而字号不变 ——
+       同一段文字在 PC 上占屏比例就比手机上小一圈，「大小比例」失真。
+       固定基准再缩放，PC 上看到的就是真机的**等比放大**，一个字都不差。 */
+    .stage > iframe {
+      width: 390px;
+      height: 844px;
       border: 0;
       display: block;
       background: #fff;
+      transform-origin: top left;
     }
     .tip {
       position: fixed;
@@ -73,8 +78,20 @@
       var src = params.get('src') || '/';
       // 只允许站内相对路径，防开放跳转
       if (!/^\/[^/]/.test(src) && src !== '/') src = '/';
-      document.getElementById('inviteFrame').src =
-        src + (src.indexOf('?') >= 0 ? '&' : '?') + '__noframe=1';
+      var frame = document.getElementById('inviteFrame');
+      var stage = document.querySelector('.stage');
+
+      /** 把 390×844 的 iframe 等比放大到画幅大小 */
+      function fit() {
+        var k = stage.clientWidth / 390;
+        if (!isFinite(k) || k <= 0) k = 1;
+        frame.style.transform = 'scale(' + k + ')';
+      }
+
+      // 先定位尺寸再设 src：尺寸没定就加载，模板的 100vh 会先按 0 算一遍再重排
+      fit();
+      window.addEventListener('resize', fit);
+      frame.src = src + (src.indexOf('?') >= 0 ? '&' : '?') + '__noframe=1';
     })();
   </script>
 </body>

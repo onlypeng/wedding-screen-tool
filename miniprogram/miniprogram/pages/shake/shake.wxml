@@ -1,0 +1,83 @@
+<!--
+  摇一摇
+  强调色由服务端下发（mini.shake.accent），根节点注入 --wb-accent。
+  页面本身不做任何计数裁决，只负责「采集 + 上报 + 展示」。
+-->
+<view class="wb-page" style="--wb-accent: {{cfg.accent}};">
+
+    <!-- L1 页头：与互动中心 / 我的页同一副骨架（共享 .wb-page-head） -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">全场比手速，冲榜单</view>
+    </view>
+
+    <!--
+      两种「不能摇」必须分开说：现场暂停是**临时**的（讲完话就恢复），
+      站点未开放是这场婚礼压根没有这个环节。
+      混成一句「已关闭」，宾客会以为整场都没了，之后再看到榜单反而更困惑。
+    -->
+    <view class="wb-banner wb-banner--warning" wx:if="{{paused}}">主持人已暂停摇一摇，稍后再来看看~</view>
+    <view class="wb-banner wb-banner--info" wx:elif="{{!enabled}}">本场没有开放摇一摇</view>
+
+    <block wx:if="{{enabled}}">
+        <!-- L1 计数与倒计时 -->
+        <view class="wb-hero">
+            <view class="hero-tip">{{cfg.tipText}}</view>
+
+            <view class="wb-hero__num">{{myCount}}</view>
+            <view class="wb-hero__label">本次已摇（次）</view>
+
+            <view class="phone {{running ? 'phone--on' : ''}}">
+                <t-icon name="mobile" size="120rpx" color="{{running ? cfg.accent : '#B8B2AA'}}" />
+            </view>
+
+            <view class="wb-cd">
+                <view class="wb-cd__track">
+                    <view class="wb-cd__fill" style="width: {{progress}}%;"></view>
+                </view>
+                <!-- 三档文案别合并：手动模式下下一轮不会自己来，
+                     沿用「马上开始」会让宾客对着不动的榜单一直摇。详见 shake.ts 的 applyState 注释 -->
+                <view class="wb-cd__text">
+                    <text wx:if="{{running}}">本轮还剩 {{leftSec}} 秒</text>
+                    <text wx:elif="{{manual}}">{{roundId ? '本轮结束，等主持人开始下一轮' : '等主持人喊开始~'}}</text>
+                    <text wx:else>本轮结束，马上开始下一轮</text>
+                </view>
+            </view>
+
+            <view class="hero-warn" wx:if="{{!listening}}">这台设备没能启动摇一摇，换台手机试试？</view>
+        </view>
+
+        <!-- L2 全场数据 -->
+        <view class="wb-stat">
+            <view class="wb-stat__item">
+                <view class="wb-stat__num">{{total}}</view>
+                <view class="wb-stat__label">参与人数</view>
+            </view>
+            <view class="wb-stat__item">
+                <view class="wb-stat__num">{{totalCount}}</view>
+                <view class="wb-stat__label">总摇动次数</view>
+            </view>
+        </view>
+
+        <!-- L3 实时榜单 -->
+        <view class="wb-section">
+            <view class="wb-section-title">实时榜单</view>
+            <view class="wb-section-desc" wx:if="{{ranking.length == 0}}">还没有人上榜，第一个摇起来的就是榜一</view>
+
+            <view class="wb-rank" wx:if="{{ranking.length != 0}}">
+                <view class="wb-rank__row {{item.nickName === meNick ? 'wb-rank__row--me' : ''}}" wx:for="{{ranking}}"
+                    wx:key="rank">
+                    <view class="wb-rank__no {{item.rank <= 3 ? 'wb-rank__no--top' : ''}}">{{item.rank}}</view>
+                    <!-- aspectFit：和弹幕页头像同一条规则 —— 不裁掉排行榜上宾客的脸 -->
+                    <image class="wb-rank__avatar"
+                        src="{{item.avatarUrl || '../../img/valentine_011-hearts-love-affection-like.png'}}"
+                        mode="aspectFit" />
+                    <view class="wb-rank__name">{{item.nickName}}</view>
+                    <view class="wb-rank__value">{{item.count}} 次</view>
+                </view>
+            </view>
+        </view>
+
+        <view class="wb-page-foot">榜单只统计本轮，每轮重新开始</view>
+    </block>
+</view>

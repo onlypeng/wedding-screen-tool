@@ -35,6 +35,12 @@ interface MediaLibraryToolbarProps {
   onToggleBatchMode: () => void;
   onCreateGroupApply: (name: string) => Promise<void>;
   onCreateTagApply: (tagsStr: string) => Promise<void>;
+  /**
+   * 存量一键治理（P0-2 收尾）：仅图片类传入。把库里超限的图按上传同一套规则
+   * 原地重编码（id 不变、引用不断、幂等）。治理期间按钮禁用。
+   */
+  onClampExisting?: () => void;
+  clampBusy?: boolean;
 }
 
 const ACCEPT: Record<MediaKind, string> = {
@@ -64,6 +70,8 @@ export default function MediaLibraryToolbar({
   onToggleBatchMode,
   onCreateGroupApply,
   onCreateTagApply,
+  onClampExisting,
+  clampBusy,
 }: MediaLibraryToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [createMode, setCreateMode] = useState<'group' | 'tag' | null>(null);
@@ -167,6 +175,18 @@ export default function MediaLibraryToolbar({
         >
           {batchMode ? '退出批量' : '批量管理'}
         </button>
+        {kind === 'image' && onClampExisting ? (
+          <button
+            type="button"
+            data-testid="clamp-existing"
+            onClick={onClampExisting}
+            disabled={busy || clampBusy}
+            title="把库里超过 1920 边的图按上传同一套规则原地压缩（id 不变，引用不会断；已合规的图不会动）"
+            className="rounded-lg border border-amber-200 px-3 py-1.5 text-sm text-amber-700 transition-colors hover:border-amber-300 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {clampBusy ? '治理中…' : '治理存量超大图'}
+          </button>
+        ) : null}
         <span className="ml-auto text-xs text-gray-400">
           {totalCount > 0 ? `共 ${totalCount} 项` : ''}
           {hasActiveFilters(filters) && totalCount > 0 ? ` · 筛出 ${visibleCount} 项` : ''}

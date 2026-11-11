@@ -81,6 +81,113 @@ body {
   font-size: 23px;
 }
 
+/* 一客一链接「谨呈」行（GuestSalute.tsx；静态模板侧的同名规则在
+   public/invite/public/js/invite-common.js，两处视觉保持一致） */
+.inv-guest-salute {
+  position: absolute;
+  top: 6%;
+  left: 0;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.35em;
+  text-indent: 0.35em;
+  color: #3a3f58;
+  opacity: 0.85;
+}
+
+/* 私密锁口令屏（AccessGate.tsx；静态模板侧的同名规则在 invite-common.js，
+   两处视觉保持一致——口径：暖白纸面 + 少量金棕，别做成「系统错误页」） */
+.inv-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #faf7f2;
+}
+.inv-gate__card {
+  width: min(86vw, 22rem);
+  padding: 2.2rem 1.6rem;
+  text-align: center;
+  background: #fff;
+  border: 1px solid #e8dfd2;
+  border-radius: 1rem;
+  box-shadow: 0 12px 40px rgba(90, 70, 40, 0.1);
+}
+.inv-gate__title {
+  margin: 0 0 0.3rem;
+  font-size: 1.05rem;
+  letter-spacing: 0.28em;
+  text-indent: 0.28em;
+  color: #5b4a36;
+}
+.inv-gate__sub {
+  margin: 0 0 1.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: #a89880;
+}
+.inv-gate__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.8rem;
+  font-size: 1rem;
+  text-align: center;
+  letter-spacing: 0.18em;
+  color: #5b4a36;
+  background: #faf7f2;
+  border: 1px solid #e0d5c2;
+  border-radius: 0.5rem;
+  outline: none;
+}
+.inv-gate__input:focus {
+  border-color: #c9b48c;
+}
+.inv-gate__btn {
+  margin-top: 1.1rem;
+  width: 100%;
+  padding: 0.6rem 0;
+  font-size: 0.92rem;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  color: #fff;
+  background: #b3895e;
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+.inv-gate__btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.inv-gate__err {
+  min-height: 1.1rem;
+  margin-top: 0.7rem;
+  font-size: 0.74rem;
+  color: #c0503c;
+}
+@keyframes inv-gate-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+.inv-gate__card.shake {
+  animation: inv-gate-shake 0.38s ease;
+}
+
 .full-bg,
 .photo-box {
   background-size: cover;
@@ -118,18 +225,27 @@ body {
   height: 40px;
   position: absolute;
   top: -22px;
-  border-radius: 50%;
-  border: 2px solid #3a3f58;
   left: 50%;
   margin-left: -20px;
-  line-height: 44px;
-  text-align: center;
+  /*
+   * 圆心用 flex 居中，**不要再用 line-height 撑高 + text-align**（旧写法）：
+   * 40px 的盒子 border-box 内容区只有 36px，却写了 `line-height: 44px`，行框比内容盒
+   * 还高 8px ⇒ 内联图片按行框中线摆放，实测偏上 7.1px、偏左 3.8px（钻石不在圆中间）。
+   * flex 居中与行高、字号、基线全都无关，任何图片尺寸都落在正中心。
+   */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid #3a3f58;
   background-color: #ecf1f7;
 }
 
 .circle-box img {
-  max-width: 70%;
-  vertical-align: middle;
+  /* 同时约束宽高：只写 max-width 时，竖长图会顶出圆圈 */
+  display: block;
+  max-width: 74%;
+  max-height: 74%;
 }
 
 /* 打字机终端 */
@@ -681,6 +797,36 @@ body {
     transform: rotate3d(0, 0, 1, 0deg);
   }
   20% {
+    transform: rotate3d(0, 0, 1, 15deg);
+  }
+  40% {
+    transform: rotate3d(0, 0, 1, -10deg);
+  }
+  60% {
+    transform: rotate3d(0, 0, 1, 5deg);
+  }
+  80% {
+    transform: rotate3d(0, 0, 1, -5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+}
+
+/* 入场用 swing —— **不能直接用上面的 `swing`**。
+   `swing` 在 0% 就写了 opacity:1（它的主要用途是 `data-sec="shake"` 的退场/待机，
+   那时元素本来就在显示，必须保持不透明）；配合 `animation-fill-mode: both`，
+   一个 delay 3.5s 的入场元素会在**等待的那 3.5 秒里就按 0% 帧显示出来** ——
+   实测第 2 屏开头「❤️甜蜜的❤️ / 婚礼 / 邀请函」三行从头就在，和「准备/好了吗」压在一起。
+   入场版把 0% 的不透明度降到 0，其余摆动轨迹与 `swing` 完全一致。 */
+@keyframes swingIn {
+  0% {
+    opacity: 0;
+    transform: rotate3d(0, 0, 1, 0deg);
+  }
+  20% {
+    opacity: 1;
     transform: rotate3d(0, 0, 1, 15deg);
   }
   40% {
@@ -1820,6 +1966,644 @@ body:has(.screen-root) {
   margin-left: calc(0.5208 * var(--u, 19.2px));
 }
 
+
+/* ---- 摇一摇榜单（WS code 23） ----
+   右侧竖条：与照片墙并存而不是盖住它 —— 摇一摇是「一直在进行」的集体游戏，
+   整屏遮挡会让人没法看照片。z-index 12：压过照片墙 2 与弹幕 10，低于视频 20/30。
+
+   显隐完全由服务端的 state.active 决定（本轮有人摇过才出现），
+   所以静默的现场不会常年挂着一块空榜单 —— 司仪也因此不必管这个开关。
+   依然走 opacity + visibility 过渡而不是条件渲染：榜单在「本轮结束 → 结算期」
+   之间会连续收到 active=false/true，条件渲染会闪一下。 */
+.shake-layer {
+  position: absolute;
+  top: 50%;
+  right: calc(2.4 * var(--u, 19.2px));
+  transform: translateY(-50%) translateX(calc(1.2 * var(--u, 19.2px)));
+  z-index: 12;
+  width: calc(clamp(10, 17, 20) * var(--u, 19.2px));
+  padding: calc(0.9 * var(--u, 19.2px)) calc(0.9 * var(--u, 19.2px)) calc(1.1 * var(--u, 19.2px));
+  border-radius: calc(1.2 * var(--u, 19.2px));
+  background: linear-gradient(160deg, rgba(32, 23, 46, 0.86), rgba(14, 10, 22, 0.9));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 233, 176, 0.22);
+  box-shadow: 0 calc(0.6 * var(--u, 19.2px)) calc(2 * var(--u, 19.2px)) rgba(0, 0, 0, 0.42);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 320ms ease, transform 320ms ease, visibility 320ms;
+}
+
+.shake-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
+}
+
+.shake-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.shake-title {
+  font-size: calc(clamp(0.6771, 0.95, 0.8854) * var(--u, 19.2px));
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #ffd9a8;
+}
+
+.shake-total {
+  font-size: calc(clamp(0.5729, 0.72, 0.6771) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.shake-rows {
+  margin-top: calc(0.5 * var(--u, 19.2px));
+}
+
+.shake-row {
+  display: flex;
+  align-items: center;
+  padding: calc(0.2 * var(--u, 19.2px)) 0;
+}
+
+.shake-rank {
+  flex: 0 0 auto;
+  width: calc(1.15 * var(--u, 19.2px));
+  text-align: center;
+  font-size: calc(clamp(0.5729, 0.8, 0.7292) * var(--u, 19.2px));
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.shake-rank.is-top {
+  color: #ffd9a8;
+}
+
+.shake-avatar {
+  flex: 0 0 auto;
+  width: calc(1.25 * var(--u, 19.2px));
+  height: calc(1.25 * var(--u, 19.2px));
+  margin: 0 calc(0.4 * var(--u, 19.2px));
+  border-radius: 50%;
+  object-fit: cover;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* 昵称是唯一可伸缩项：min-width:0 + 省略号，避免长微信昵称把次数挤出去 */
+.shake-nick {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(clamp(0.625, 0.86, 0.7813) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.shake-times {
+  flex: 0 0 auto;
+  margin-left: calc(0.3 * var(--u, 19.2px));
+  font-size: calc(clamp(0.625, 0.86, 0.7813) * var(--u, 19.2px));
+  font-weight: 600;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 本轮剩余时间条：宽度由组件按服务端时钟推算后写入内联样式 */
+.shake-bar {
+  height: calc(0.07 * var(--u, 19.2px));
+  margin-top: calc(0.6 * var(--u, 19.2px));
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.shake-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd9a8, #e8b06a);
+}
+
+.shake-foot {
+  margin-top: calc(0.4 * var(--u, 19.2px));
+  text-align: center;
+  font-size: calc(clamp(0.5208, 0.68, 0.625) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 默契问答（WS code 24） ----
+   中央偏上的题目卡：题目必须让全场同时读得到 —— 与摇一摇那种「一直在进行的侧栏」不同，
+   问答是一次性环节，值得占住中央；答对榜只是它的附属信息，放在卡片下方而不是另开一条侧栏。
+
+   三个玩法层的 z-index 一并说明（13/14/15）：
+     压过照片墙 2 与弹幕 10 —— 弹幕不该横穿题目卡；
+     低于视频 20/30 —— 视频在播时游戏层不该糊住画面。
+   三者之间的差值（13 < 14 < 15）只表达「同一族里谁盖谁」，平时它们不会同时活跃。
+
+   显隐与摇一摇同款：完全由服务端的 active / enabled / roundId 决定，
+   走 opacity + visibility 过渡而不是条件渲染 —— 本轮结束到结算期之间会连续收到
+   active=false/true，条件渲染会闪一下。
+
+   ⚠️ quiz- / catch- / vote- 三块都是**每帧在动**的子树（进度条宽度、榜单刷新、票数增长），
+   因此**一律禁止 filter / backdrop-filter / mix-blend-mode**：模糊会让整屏每帧重算
+   （实测 ≈240ms/帧 vs 无模糊 ≈18ms/帧）。要柔和观感只用半透明底色 + 渐变。
+   同理禁止 background-clip:text + color:transparent 的渐变文字。 */
+.quiz-layer {
+  position: absolute;
+  top: 7%;
+  left: 50%;
+  transform: translateX(-50%) translateY(calc(-0.8 * var(--u, 19.2px)));
+  z-index: 13;
+  width: calc(clamp(26, 40, 48) * var(--u, 19.2px));
+  padding: calc(1 * var(--u, 19.2px)) calc(1.2 * var(--u, 19.2px)) calc(1.1 * var(--u, 19.2px));
+  border-radius: calc(1.2 * var(--u, 19.2px));
+  /* 半透明底色 + 渐变（不给 filter：这块每帧都在动，模糊会让整屏重算） */
+  background: linear-gradient(160deg, rgba(38, 26, 54, 0.9), rgba(16, 11, 26, 0.93));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 233, 176, 0.24);
+  box-shadow: 0 calc(0.6 * var(--u, 19.2px)) calc(2 * var(--u, 19.2px)) rgba(0, 0, 0, 0.45);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 320ms ease, transform 320ms ease, visibility 320ms;
+}
+
+.quiz-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.quiz-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.quiz-title {
+  font-size: calc(clamp(0.7292, 1.05, 0.9896) * var(--u, 19.2px));
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #ffd9a8;
+}
+
+.quiz-total {
+  font-size: calc(clamp(0.5729, 0.72, 0.6771) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-question {
+  margin-top: calc(0.7 * var(--u, 19.2px));
+  font-size: calc(clamp(1.0417, 1.7, 1.5625) * var(--u, 19.2px));
+  font-weight: 700;
+  line-height: 1.35;
+  color: #fff;
+}
+
+.quiz-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(0.5 * var(--u, 19.2px));
+  margin-top: calc(0.8 * var(--u, 19.2px));
+}
+
+.quiz-option {
+  display: flex;
+  align-items: center;
+  flex: 1 1 calc(9 * var(--u, 19.2px));
+  min-width: calc(7 * var(--u, 19.2px));
+  padding: calc(0.45 * var(--u, 19.2px)) calc(0.6 * var(--u, 19.2px));
+  border-radius: calc(0.6 * var(--u, 19.2px));
+  background-color: rgba(255, 255, 255, 0.1);
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.16);
+  text-align: left;
+}
+
+/* 公布答案：只给「正确色描边 + 暖底」，不加发光/模糊（每帧重算的代价付不起） */
+.quiz-option.is-correct {
+  background-color: rgba(255, 216, 138, 0.18);
+  border-color: #ffd98a;
+}
+
+.quiz-option-key {
+  flex: 0 0 auto;
+  width: calc(1.35 * var(--u, 19.2px));
+  height: calc(1.35 * var(--u, 19.2px));
+  line-height: calc(1.35 * var(--u, 19.2px));
+  text-align: center;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.16);
+  font-size: calc(clamp(0.5729, 0.78, 0.7292) * var(--u, 19.2px));
+  font-weight: 700;
+}
+
+.quiz-option.is-correct .quiz-option-key {
+  background-color: #ffd98a;
+  color: #3a2a10;
+}
+
+.quiz-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: calc(0.45 * var(--u, 19.2px));
+  font-size: calc(clamp(0.625, 0.9, 0.8333) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.94);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.quiz-board {
+  margin-top: calc(0.8 * var(--u, 19.2px));
+  padding-top: calc(0.5 * var(--u, 19.2px));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.quiz-board-title {
+  font-size: calc(clamp(0.5729, 0.72, 0.6771) * var(--u, 19.2px));
+  letter-spacing: 0.14em;
+  color: #ffd9a8;
+  text-align: left;
+}
+
+.quiz-row {
+  display: flex;
+  align-items: center;
+  padding: calc(0.16 * var(--u, 19.2px)) 0;
+}
+
+.quiz-rank {
+  flex: 0 0 auto;
+  width: calc(1.15 * var(--u, 19.2px));
+  text-align: center;
+  font-size: calc(clamp(0.5729, 0.78, 0.7292) * var(--u, 19.2px));
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-rank.is-top {
+  color: #ffd9a8;
+}
+
+.quiz-avatar {
+  flex: 0 0 auto;
+  width: calc(1.1 * var(--u, 19.2px));
+  height: calc(1.1 * var(--u, 19.2px));
+  margin: 0 calc(0.4 * var(--u, 19.2px));
+  border-radius: 50%;
+  object-fit: cover;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.quiz-nick {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: calc(clamp(0.5729, 0.82, 0.75) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.quiz-sec {
+  flex: 0 0 auto;
+  margin-left: calc(0.3 * var(--u, 19.2px));
+  font-size: calc(clamp(0.5729, 0.8, 0.75) * var(--u, 19.2px));
+  font-weight: 600;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空榜占位：不然「第一个人答对」那一帧会把整张卡片顶高一截 */
+.quiz-empty {
+  padding: calc(0.4 * var(--u, 19.2px)) 0;
+  font-size: calc(clamp(0.5729, 0.75, 0.7292) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.quiz-bar {
+  height: calc(0.07 * var(--u, 19.2px));
+  margin-top: calc(0.7 * var(--u, 19.2px));
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.quiz-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd9a8, #e8b06a);
+}
+
+.quiz-foot {
+  margin-top: calc(0.4 * var(--u, 19.2px));
+  font-size: calc(clamp(0.5208, 0.68, 0.625) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 接福气（WS code 25） ----
+   与摇一摇同款版式：右侧竖条。接福气是**持续进行**的集体游戏（同摇一摇），
+   不是一次性事件 —— 整屏遮挡会让人没法看照片，而它的信息量只值一条侧栏。
+
+   z-index 14：压过照片墙 2 / 弹幕 10 / 问答 13，低于视频 20 —— 理由见上方 quiz 那段。
+   ⚠️ 同样禁止 filter / backdrop-filter / mix-blend-mode（每帧在动的子树）。 */
+.catch-layer {
+  position: absolute;
+  top: 50%;
+  right: calc(2.4 * var(--u, 19.2px));
+  transform: translateY(-50%) translateX(calc(1.2 * var(--u, 19.2px)));
+  z-index: 14;
+  width: calc(clamp(10, 17, 20) * var(--u, 19.2px));
+  padding: calc(0.9 * var(--u, 19.2px)) calc(0.9 * var(--u, 19.2px)) calc(1.1 * var(--u, 19.2px));
+  border-radius: calc(1.2 * var(--u, 19.2px));
+  background: linear-gradient(160deg, rgba(48, 18, 30, 0.88), rgba(20, 8, 14, 0.92));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 176, 176, 0.26);
+  box-shadow: 0 calc(0.6 * var(--u, 19.2px)) calc(2 * var(--u, 19.2px)) rgba(0, 0, 0, 0.42);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 320ms ease, transform 320ms ease, visibility 320ms;
+}
+
+.catch-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
+}
+
+.catch-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.catch-title {
+  font-size: calc(clamp(0.6771, 0.95, 0.8854) * var(--u, 19.2px));
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #ffc7c7;
+}
+
+.catch-total {
+  font-size: calc(clamp(0.5208, 0.66, 0.625) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 倒计时放顶部：竖条很窄，别让全场为了「还剩多久」在榜里找 */
+.catch-timer {
+  margin-top: calc(0.2 * var(--u, 19.2px));
+  font-size: calc(clamp(0.5729, 0.76, 0.7292) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.75);
+  font-variant-numeric: tabular-nums;
+}
+
+.catch-rows {
+  margin-top: calc(0.5 * var(--u, 19.2px));
+}
+
+.catch-row {
+  display: flex;
+  align-items: center;
+  padding: calc(0.2 * var(--u, 19.2px)) 0;
+}
+
+/* 第一名放大高亮：只放大字号与头像，不动 transform —— 榜单每帧刷新，
+   缩放会触发整条榜重排（比放大字号贵得多） */
+.catch-row.is-first .catch-nick {
+  font-size: calc(clamp(0.7292, 1, 0.9375) * var(--u, 19.2px));
+  font-weight: 700;
+  color: #ffd9a8;
+}
+
+.catch-row.is-first .catch-count {
+  font-size: calc(clamp(0.7292, 1, 0.9375) * var(--u, 19.2px));
+  color: #ffd98a;
+}
+
+.catch-row.is-first .catch-avatar {
+  width: calc(1.55 * var(--u, 19.2px));
+  height: calc(1.55 * var(--u, 19.2px));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 217, 138, 0.7);
+}
+
+.catch-rank {
+  flex: 0 0 auto;
+  width: calc(1.15 * var(--u, 19.2px));
+  text-align: center;
+  font-size: calc(clamp(0.5729, 0.8, 0.7292) * var(--u, 19.2px));
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.catch-rank.is-top {
+  color: #ffd9a8;
+}
+
+.catch-avatar {
+  flex: 0 0 auto;
+  width: calc(1.25 * var(--u, 19.2px));
+  height: calc(1.25 * var(--u, 19.2px));
+  margin: 0 calc(0.4 * var(--u, 19.2px));
+  border-radius: 50%;
+  object-fit: cover;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.catch-nick {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: calc(clamp(0.625, 0.86, 0.7813) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.catch-count {
+  flex: 0 0 auto;
+  margin-left: calc(0.3 * var(--u, 19.2px));
+  font-size: calc(clamp(0.625, 0.86, 0.7813) * var(--u, 19.2px));
+  font-weight: 600;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+
+.catch-empty {
+  padding: calc(0.4 * var(--u, 19.2px)) 0;
+  font-size: calc(clamp(0.5729, 0.75, 0.7292) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.catch-bar {
+  height: calc(0.07 * var(--u, 19.2px));
+  margin-top: calc(0.6 * var(--u, 19.2px));
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.catch-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffc7c7, #e88a8a);
+}
+
+/* ---- 心动投票（WS code 26） ----
+   居中偏下：两根横条的长短差在十米外也一眼可读（大屏是**远看**的，百分比只是辅助）。
+   放在偏下而不是正中，是为了与默契问答卡（中央偏上）错开 —— 两款玩法偶尔会同时在场。
+
+   z-index 15：压过照片墙 2 / 弹幕 10 / 问答 13 / 接福气 14，低于视频 20 —— 理由见 quiz 那段。
+   ⚠️ 同样禁止 filter / backdrop-filter / mix-blend-mode（票数每帧在涨，柱子每帧在动）。 */
+.vote-layer {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  transform: translateX(-50%) translateY(calc(0.8 * var(--u, 19.2px)));
+  z-index: 15;
+  width: calc(clamp(26, 38, 46) * var(--u, 19.2px));
+  padding: calc(0.9 * var(--u, 19.2px)) calc(1.2 * var(--u, 19.2px)) calc(1 * var(--u, 19.2px));
+  border-radius: calc(1.2 * var(--u, 19.2px));
+  background: linear-gradient(160deg, rgba(30, 22, 52, 0.88), rgba(14, 10, 24, 0.92));
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 233, 176, 0.22);
+  box-shadow: 0 calc(0.6 * var(--u, 19.2px)) calc(2 * var(--u, 19.2px)) rgba(0, 0, 0, 0.45);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 320ms ease, transform 320ms ease, visibility 320ms;
+}
+
+.vote-layer.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.vote-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.vote-title {
+  font-size: calc(clamp(0.6771, 0.95, 0.8854) * var(--u, 19.2px));
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #ffd9a8;
+}
+
+.vote-total {
+  font-size: calc(clamp(0.5729, 0.72, 0.6771) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.vote-question {
+  margin-top: calc(0.4 * var(--u, 19.2px));
+  font-size: calc(clamp(0.8333, 1.25, 1.1458) * var(--u, 19.2px));
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+}
+
+.vote-bars {
+  margin-top: calc(0.7 * var(--u, 19.2px));
+}
+
+.vote-row {
+  margin-top: calc(0.4 * var(--u, 19.2px));
+}
+
+/* 轨道：底色是「100%」的参照，填充条按票数比例压在上面（宽度由组件内联写入） */
+.vote-track {
+  position: relative;
+  height: calc(2.2 * var(--u, 19.2px));
+  border-radius: calc(0.6 * var(--u, 19.2px));
+  background-color: rgba(255, 255, 255, 0.1);
+  border: calc(0.1042 * var(--u, 19.2px)) solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.vote-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: calc(0.5 * var(--u, 19.2px));
+  background: linear-gradient(90deg, rgba(255, 216, 138, 0.5), rgba(232, 176, 106, 0.32));
+}
+
+/* 揭晓后胜方：金色描边 + 极轻的静态光晕（box-shadow 不参与逐帧重算，filter 才会） */
+.vote-row.is-win .vote-track {
+  border-color: #ffd98a;
+  box-shadow: 0 0 calc(0.8 * var(--u, 19.2px)) rgba(255, 217, 138, 0.45);
+}
+
+.vote-row.is-win .vote-fill {
+  background: linear-gradient(90deg, rgba(255, 216, 138, 0.85), rgba(232, 176, 106, 0.6));
+}
+
+.vote-text {
+  position: absolute;
+  left: calc(0.7 * var(--u, 19.2px));
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: calc(clamp(0.625, 0.9, 0.8333) * var(--u, 19.2px));
+  font-weight: 600;
+  color: #fff;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.vote-num {
+  position: absolute;
+  right: calc(0.7 * var(--u, 19.2px));
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: calc(clamp(0.625, 0.9, 0.8333) * var(--u, 19.2px));
+  font-weight: 700;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+
+.vote-bar {
+  height: calc(0.07 * var(--u, 19.2px));
+  margin-top: calc(0.7 * var(--u, 19.2px));
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.vote-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd9a8, #e8b06a);
+}
+
+.vote-foot {
+  margin-top: calc(0.35 * var(--u, 19.2px));
+  text-align: center;
+  font-size: calc(clamp(0.5208, 0.68, 0.625) * var(--u, 19.2px));
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- 视频层（docs/08 §6.1，二期 SC2-FE-1，等价 VideoOverlay.vue） ----
    整屏铺满 z30 压过公告 58 之下的名单 60；居中窗口 z20 在照片墙 2 之上、公告之下。
    自动播被浏览器策略拦下时浮出「点击开启声音」提示层（video-gate）。 */
@@ -2490,6 +3274,11 @@ body:has(.screen-root) {
   object-fit: contain;
 }
 
+/* 2026-11-07：一格恒一张。
+   曾经有「舞台很宽 + 照片很窄时并排两张」（`[data-pair]` + `--pair-h/--pair-gap`），
+   已整套删除 —— 多块不同尺寸的屏各自算出不同的「一格几张」和服务端节拍对不齐，
+   进度必然冲突。现在所有屏共用同一个 index，这里不再需要任何并排排版。 */
+
 /* 铺满裁切：元素撑满容器，object-fit: cover 生效（否则元素自身等于图片比例，cover 无从发挥） */
 .carousel-img.fill-face {
   width: 100%;
@@ -2932,8 +3721,12 @@ body:has(.screen-root) {
    靠源码顺序取胜（放在前面会被兜底的 lvHold 顶掉）。
    ============================================================ */
 
-/* 出场兜底：整段保持不透明、末帧归零。给「擦除类」用 ——
-   旧图一直留在原地被新图盖住，提前淡出会在还没被盖住的地方露出底色 */
+/* 出场兜底：整段保持不透明、末帧归零。
+   ★ 现在**只有「还没有配对 lv- 规则」的特效**会落到这里。四款擦除类
+     （reveal / iris / blinds / curtain）已改成各自的**互补**出场（见下方各段），
+     不再用这条 —— 因为「旧图一直亮着等被新图盖住」只在两张照片占屏面积相同时成立；
+     卡片是内容尺寸的，新卡更小时那些盖不到的地方会留下整块旧图，直到过渡结束才消失
+     （2026-11-08 用户反馈「小图出现了，大图却一直没消失」）。 */
 @keyframes lvHold {
   0%,
   99% {
@@ -3263,7 +4056,22 @@ body:has(.screen-root) {
   }
 }
 
-/* —— 擦除揭幕（新图从左往右揭开，旧图留在原地被盖住） —— */
+/* —— 擦除揭幕（新图从左往右揭开） ——
+   ★ 出场不再是 `lvHold`（整段不透明、末帧才归零），而是**互补揭幕**：
+     旧图跟着同一条边界往右收（`transparent 0 → x`，x 由 0 走到 100%）。
+     原因见下方 `.lv-blinds` 的长注释：卡片是内容尺寸的，新卡比旧卡小时，
+     原来那套「旧图一直亮着等被盖住」会在新卡以外的区域留下整块旧图，
+     直到过渡结束才「啪」地消失（实测旧图 opacity 1.00 挺了 2011/2500ms）。
+     互补之后任何一帧都是「新图 [0, x] + 旧图 [x, 1]」，严丝合缝、也天然没有重影。
+   ★ 曲线/时长必须与 `carReveal` 完全一致（`cubic-bezier(0.4,0,0.2,1)` + 同 duration），
+     否则两条边界会错位：新图已经揭到 x 而旧图还没收到 x，中间露出背景。
+   ★ 关键帧名同样必须与入场不同（`lvReveal` ≠ `carReveal`）—— 同一个节点从
+     `.active` 变 `.leaving` 时，`animation-name` 不变的话 CSS 不会重播，会直接停在末帧。 */
+@property --reveal-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
 .carousel-slide.fx-reveal {
   animation: carReveal var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
 }
@@ -3276,10 +4084,29 @@ body:has(.screen-root) {
   }
 }
 .carousel-slide.lv-reveal {
-  animation: lvHold var(--carousel-ms, 900ms) linear both;
+  -webkit-mask-image: linear-gradient(to right, transparent 0 var(--reveal-x), #000 var(--reveal-x));
+  mask-image: linear-gradient(to right, transparent 0 var(--reveal-x), #000 var(--reveal-x));
+  animation: lvReveal var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes lvReveal {
+  from {
+    --reveal-x: 0%;
+  }
+  to {
+    --reveal-x: 100%;
+  }
 }
 
-/* —— 镜头光圈（从中心圆孔展开） —— */
+/* —— 镜头光圈（从中心圆孔展开） ——
+   ★ 出场同理换成「中间挖洞、只留四周」：`radial-gradient` 里 0 → `--iris-r` 是透明的，
+   外圈才是旧的。半径换算：入场 `circle(78%)` 的百分比基准是 `√(w²+h²)/√2`（≈0.707·对角线），
+   而 radial-gradient 的百分比基准是 farthest-corner（= 0.5·对角线）⇒ 78% × 0.707 / 0.5 = **110%**。
+   两者都随对角线缩放，所以任何宽高比下半径比例恒定、边界始终重合。 */
+@property --iris-r {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
 .carousel-slide.fx-iris {
   animation: carIris var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
 }
@@ -3292,42 +4119,132 @@ body:has(.screen-root) {
   }
 }
 .carousel-slide.lv-iris {
-  animation: lvHold var(--carousel-ms, 900ms) linear both;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 0 var(--iris-r), #000 var(--iris-r));
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0 var(--iris-r), #000 var(--iris-r));
+  animation: lvIris var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes lvIris {
+  from {
+    --iris-r: 0%;
+  }
+  to {
+    --iris-r: 110%;
+  }
 }
 
-/* —— 百叶窗（横条由细变粗直到合拢） —— */
+/* —— 百叶窗（2026-11-07 重做）——
+   ------------------------------------------------------------
+   旧实现是「mask-size 由 2% 长到 200%」：等于从 **50 条 9px 细纹**一路长成整块。
+   两个致命点让现场看着「非常乱」：
+     ① 起点 50 条细纹在 1080p/4K 上与像素栅格打架，像一层扫描线噪点；
+     ② mask-size 变大时相位锚在左上角 ⇒ 每条黑带的**上边缘都在往下滑**，
+        50 条各自滑、还各自变粗，观感是「一堆横线在乱窜」，不是百叶窗。
+   现在改成「**条数固定、缝隙从中心往外收**」：
+     · `--blinds-pitch` 恒定 12.5% ⇒ 永远 8 条，粗细一眼能数清；
+     · 每条黑带以自身中心为轴向外长，缝隙（2×`--blinds-half`）同步收窄到 0，
+       全程**没有任何位移**，只有「张开/合拢」；
+     · 缝隙边缘带一点柔和过渡（ramp 随缝隙一起收），避免硬边在照片上切出锯齿。
+   为此把 `--blinds-half` 注册成 `<percentage>`（`@property`），它才能被关键帧插值。
+   ★ 不支持 `@property` 的浏览器会退化成「中点瞬间切换」——仍是一次有效切换，只是没有过程。 */
+@property --blinds-half {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 6.25%;
+}
+
 .carousel-slide.fx-blinds {
+  /* 一个周期 = 12.5% 高 ⇒ 8 条百叶；缝隙半宽从 6.25% 收到 0 */
+  --blinds-pitch: 12.5%;
+  --blinds-half: 6.25%;
+  --blinds-ramp: calc(var(--blinds-half) * 0.25);
   -webkit-mask-image: repeating-linear-gradient(
     to bottom,
-    #000 0,
-    #000 50%,
-    transparent 50%,
-    transparent 100%
+    #000 0 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half)),
+    transparent calc(var(--blinds-pitch) * 0.5 - var(--blinds-half) + var(--blinds-ramp))
+      calc(var(--blinds-pitch) * 0.5 + var(--blinds-half) - var(--blinds-ramp)),
+    #000 calc(var(--blinds-pitch) * 0.5 + var(--blinds-half)) var(--blinds-pitch)
   );
   mask-image: repeating-linear-gradient(
     to bottom,
-    #000 0,
-    #000 50%,
-    transparent 50%,
-    transparent 100%
+    #000 0 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half)),
+    transparent calc(var(--blinds-pitch) * 0.5 - var(--blinds-half) + var(--blinds-ramp))
+      calc(var(--blinds-pitch) * 0.5 + var(--blinds-half) - var(--blinds-ramp)),
+    #000 calc(var(--blinds-pitch) * 0.5 + var(--blinds-half)) var(--blinds-pitch)
   );
-  animation: carBlinds var(--carousel-ms, 900ms) ease-in-out both;
+  animation: carBlinds var(--carousel-ms, 900ms) cubic-bezier(0.45, 0, 0.25, 1) both;
 }
 @keyframes carBlinds {
   from {
-    -webkit-mask-size: 100% 2%;
-    mask-size: 100% 2%;
+    --blinds-half: 6.25%;
   }
   to {
-    -webkit-mask-size: 100% 200%;
-    mask-size: 100% 200%;
+    --blinds-half: 0%;
   }
 }
+/* —— 出场：**反相百叶**（2026-11-08 修「大图切小图时大图一直不消失」）——
+   ------------------------------------------------------------
+   症状：`large → small` 这一跳，新（竖）图百叶窗张开、整张已经出来了，
+   左右两侧的前一张（横）图仍然完全亮着，直到过渡结束才「啪」地消失。
+
+   根因不是时长也不是层级，而是**几何**：`.carousel-slide` 是 `inset: 0` 整屏，
+   但里面的 `.carousel-card` 是**内容尺寸**的（每张照片占的矩形不一样大）。
+   百叶窗的 mask 挂在 slide 上，新卡比旧卡小的那些区域里**根本没有东西可画** ——
+   实心带扫过去也是透明的，于是旧图（`.leaving` 用 `lvHold` 全程 opacity: 1）
+   一直在原地亮着。实测：过渡 2500ms，旧图 opacity 就是 1.00 挺了 2011ms，
+   新卡 446×792、旧卡 1344×672（1600×900 视口）。
+
+   解法：旧图也吃一份 mask，取**新图那份的反相** —— 新图实心带 [0, P/2−h] 与
+   [P/2+h, P]，旧图就只剩中间那条 [P/2−h, P/2+h]。两者用同一个 `--blinds-half`、
+   同一条动画曲线，所以每一帧「新图露出的条 + 旧图留着的条」严格等于一个周期：
+     · 卡内：新图与新缝隙里的旧图交替 —— 就是百叶窗该有的样子，两向都成立；
+     · 卡外（新卡更小的那一侧）：旧图被切成 8 条并逐帧收窄到 0，是**合拢**而不是消失。
+   末帧 h=0 ⇒ 旧图整块透明，不再有「末尾一下全没」的跳变；`lvHold` 也就不需要了。
+
+   ★ 起点 h=6.25% 时旧图的反相带正好占满一个周期（黑带 [0, P]），也就是**完全不透明**，
+     接到上一张静止画面时不会先闪一下。ramp 也照抄新图的 `0.25×h`，两边才互补无缝隙。 */
 .carousel-slide.lv-blinds {
-  animation: lvHold var(--carousel-ms, 900ms) linear both;
+  --blinds-pitch: 12.5%;
+  --blinds-half: 6.25%;
+  --blinds-ramp: calc(var(--blinds-half) * 0.25);
+  -webkit-mask-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half)),
+    #000 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half) + var(--blinds-ramp))
+      calc(var(--blinds-pitch) * 0.5 + var(--blinds-half) - var(--blinds-ramp)),
+    transparent calc(var(--blinds-pitch) * 0.5 + var(--blinds-half)) var(--blinds-pitch)
+  );
+  mask-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half)),
+    #000 calc(var(--blinds-pitch) * 0.5 - var(--blinds-half) + var(--blinds-ramp))
+      calc(var(--blinds-pitch) * 0.5 + var(--blinds-half) - var(--blinds-ramp)),
+    transparent calc(var(--blinds-pitch) * 0.5 + var(--blinds-half)) var(--blinds-pitch)
+  );
+  /* ★ 必须用**另一个**关键帧名（`lvBlinds`），不能直接复用 `carBlinds`。
+     同一个 DOM 节点会先从 `.active.fx-blinds` 变成 `.leaving.lv-blinds`：
+     `animation-name` 不变时 CSS 认为「还是那条动画」，不会重播 —— 它会停在
+     刚播完的末帧（`--blinds-half: 0%`），于是旧图**从第一帧起就是全透明**，
+     帧内实测 `half` 恒为 0%、而新图是 3.80%。`lv-*` 这一整套命名（`lvHold` /
+     `lvZoom`…）本来就是为了让出场动画是一条**新**动画，这里照办。 */
+  animation: lvBlinds var(--carousel-ms, 900ms) cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+@keyframes lvBlinds {
+  from {
+    --blinds-half: 6.25%;
+  }
+  to {
+    --blinds-half: 0%;
+  }
 }
 
-/* —— 双开幕布 —— */
+/* —— 双开幕布 ——
+   ★ 出场反过来：**中间让开、只留两侧**（`--curtain-x` 0 → 50%），与入场严丝合缝。
+     以前这里也是 `lvHold`，大图切小图时两侧的老图会一直亮到最后。 */
+@property --curtain-x {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
 .carousel-slide.fx-curtain {
   animation: carCurtain var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
 }
@@ -3340,7 +4257,27 @@ body:has(.screen-root) {
   }
 }
 .carousel-slide.lv-curtain {
-  animation: lvHold var(--carousel-ms, 900ms) linear both;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0 var(--curtain-x),
+    transparent var(--curtain-x) calc(100% - var(--curtain-x)),
+    #000 calc(100% - var(--curtain-x)) 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0 var(--curtain-x),
+    transparent var(--curtain-x) calc(100% - var(--curtain-x)),
+    #000 calc(100% - var(--curtain-x)) 100%
+  );
+  animation: lvCurtain var(--carousel-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes lvCurtain {
+  from {
+    --curtain-x: 0%;
+  }
+  to {
+    --curtain-x: 50%;
+  }
 }
 
 /* —— 弹性缩放 —— */
@@ -3403,6 +4340,73 @@ body:has(.screen-root) {
   to {
     transform: translate3d(-7vw, -5vh, 0) scale(0.92);
     opacity: 0;
+  }
+}
+
+/* ============================================================
+   切换节奏：按「两张照片的画面尺寸差」收缩重叠（2026-11-07）
+   ------------------------------------------------------------
+   问题：相框是**内容尺寸**的，所以每张照片在屏上占的矩形大小不同。
+   原来的切换永远是「旧的整段不透明、只在末尾归零 + 新的从 0 淡入」，两张
+   一样大时没问题（新的盖住旧的）；**小图换大图**时中间那一两百毫秒是
+   「小图 0.94 亮度 + 大图 0.34 亮度」叠着 —— 现场就是「小照片还没走，
+   大照片已经半透明地压上来」。
+
+   解法：三个时长改由 JS 按尺寸差写进变量（见 ImagesCarousel 的 fxJumpT）：
+     --xf-out-ms   旧图淡出时长（差得越多越短，极端 45% → 先清场）
+     --xf-in-delay 新图延迟（极端 40%）
+     --xf-in-ms    新图时长（补到总时长，整场不变长）
+   尺寸接近时 JS 给的就是原值，行为与改动前完全一致。
+
+   ★ 选择器必须比 `.carousel-slide.lv-*` / `.carousel-slide.fx-*`（0,2,0）更具体：
+     那些规则用的是 `animation` 简写，会把 duration / delay 一起重置；这里用
+     longhand + 多一个类（0,3,0），源码顺序放哪都赢。
+   ============================================================ */
+.screen-carousel .carousel-slide.leaving {
+  animation-duration: var(--xf-out-ms, var(--carousel-ms, 900ms));
+}
+
+.screen-carousel .carousel-slide.active {
+  animation-duration: var(--xf-in-ms, var(--carousel-ms, 900ms));
+  /* `animation-fill-mode: both` 下，延迟期间显示 from 帧（淡入类都是 opacity:0），
+     所以「晚点开始」= 晚点出现，不会有半透明的中间态挂在上面 */
+  animation-delay: var(--xf-in-delay, 0ms);
+}
+
+/* 遮罩层（磨砂 / 主色渐变 / 镜像…）跟着同一节奏走：
+   否则它会比照片更早淡入，切换中途露出一圈「新照片的模糊色」，像跑焦。 */
+.screen-carousel .carousel-bed-item.is-out {
+  animation-duration: var(--xf-out-ms, var(--carousel-ms, 900ms));
+}
+
+.screen-carousel .carousel-bed-item.is-in {
+  animation-duration: var(--xf-in-ms, var(--carousel-ms, 900ms));
+  animation-delay: var(--xf-in-delay, 0ms);
+}
+
+/* ---------- 首帧半透明特效的「补帘」（2026-11-07）----------
+   模糊 / coverflow / 层叠这三款的入场首帧 opacity 是 0.3~0.4（靠半透 + 位移做层次）。
+   收缩节奏会给新图一段延迟，而 `animation-fill-mode: both` 在延迟期显示的是**起始帧** ——
+   于是「旧图还很亮 + 新图已经三成」又成了重影。这里给相框（`.carousel-card`，唯一
+   没有别处动画的一层）补一条纯 opacity 的帘子：延迟期 0，之后线性拉开到 1，
+   与特效自己的透明度曲线相乘，等于「这段延迟真的什么都不显示」。
+
+   ★ 挂 `.carousel-card` 而不是 `.carousel-frame`：后者在 kenburns 模板上跑着 kb 动画，
+     覆盖它的 `animation` 会把 Ken Burns 弄没；`.carousel-card` 目前不承载任何动画。 */
+.screen-carousel[data-xf-veil='1'] .carousel-slide.active > .carousel-card {
+  animation-name: xfInVeil;
+  animation-duration: var(--xf-in-ms, var(--carousel-ms, 900ms));
+  animation-delay: var(--xf-in-delay, 0ms);
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes xfInVeil {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 
@@ -3508,8 +4512,13 @@ body:has(.screen-root) {
 .console-dense button {
   padding-top: 2px;
   padding-bottom: 2px;
-  font-size: 12px;
+  /* 2026-10-27：12 → 13px。等比缩放已下线（k 从 0.73 回到 1），这里再补 1px，
+     现场笔记本上不再是「8.8px 的按钮字」。 */
+  font-size: 13px;
   line-height: 1.4;
+  /* 按钮文案一律不折行：窄卡里「所见即所得」「仪式设置」被压成竖排是最难看的一种塌陷，
+     宁可整行溢出被裁（槽位有 overflow-hidden）也不要一个字一行。 */
+  white-space: nowrap;
 }
 
 .console-dense select,
@@ -3517,16 +4526,46 @@ body:has(.screen-root) {
 .console-dense input:not([type]) {
   padding-top: 2px;
   padding-bottom: 2px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
 }
 
 .console-dense h3 {
-  font-size: 13px;
+  font-size: 14px;
+}
+
+/* 卡片标题永不换行（2026-10-27）。
+   4 列下卡片只有 330～420px 宽，标题行里还挤着角标与 1~4 个按钮；
+   字放大一档后「环节编排」会被压成竖排两行，整张卡随之变高、整页跟着变长。
+   这里统一 nowrap + 省略号：宁可标题截成「环节编…」，也不让卡片头折行。
+   min-width:0 是必须的——flex item 默认 min-width:auto，不加就缩不下去。 */
+.console-dense [data-card] h3 {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .console-dense label {
+  font-size: 13px;
+}
+
+/* 卡内小字整体上调一档（用户 2026-10-27：「字体调大一下，现在看着费劲」）。
+   特异性 0,2,0 高于 Tailwind 单类 0,1,0，所以不用 !important；
+   text-[11px] 需要转义选择器——它是 Tailwind 的任意值语法，类名里带方括号。 */
+.console-dense .text-\[11px\] {
   font-size: 12px;
+}
+.console-dense .text-xs {
+  font-size: 13px;
+}
+/* 10/9px 只用在角标与页脚版权（「大屏已隐藏照片」「已暂停轮播」、缩略图序号）。
+   它们本来就是「不想抢戏」的第三档，各 +1px 就够，别再往上抬——角标一大会盖住缩略图。 */
+.console-dense .text-\[10px\] {
+  font-size: 11px;
+}
+.console-dense .text-\[9px\] {
+  font-size: 10px;
 }
 
 /* 卡片内的可滚动列表：紧凑档压到约 2～3 行，内部滚动不变
@@ -3552,8 +4591,30 @@ body:has(.screen-root) {
 /* 状态带：已改成「一行小徽标」（约 24px）。紧凑档再收一点内边距，
    让四枚徽标能在 360px 宽的卡片里排成一行而不换行。 */
 .console-dense [data-testid='screen-status-band'] > span[data-status] {
-  padding: 0 4px;
-  gap: 3px;
+  padding: 0 3px;
+  gap: 2px;
+}
+
+/* ★ 状态带是唯一「不跟着整体字号上调」的区域（2026-10-27）。
+   它是预览卡里的一行四枚徽标（大屏 / 弹幕 / 控制器 / 活动），卡片只有 1 格宽
+   （1920 下约 362px 内容宽）。整体字号 +1px 后四枚实需 325px > 行宽 324px，
+   值开始被省略号吞（verify-statusband-overflow 会报「常态下值没被省略」红）。
+   所以这里把选择器特异性提到 0,3,0 锁回 11px —— 它本来就是辅助信息带，
+   11px 在真实像素下比原来被缩放到 8.8px 时清楚得多。
+   ⚠️ 别为了「统一字号」把这条删掉：删了四枚就挤不下，「大屏 未连接」会变成「大屏 未…」。 */
+.console-dense [data-testid='screen-status-band'] .text-\[11px\],
+.console-dense [data-testid='screen-status-band'] .text-\[10px\] {
+  font-size: 11px;
+}
+
+/* 窄屏（<1400px，即 3 列且每列约 370px）再降一档到 10px。
+   1366×768 实测：3 列各 372px → 行宽 324px，11px 下四枚实需 331px 差 7px 就要
+   吞字；10px 下实需约 301px，还有 20px 余量。宽屏（≥1400）维持 11px。 */
+@media not all and (min-width: 1400px) {
+  .console-dense [data-testid='screen-status-band'] .text-\[11px\],
+  .console-dense [data-testid='screen-status-band'] .text-\[10px\] {
+    font-size: 10px;
+  }
 }
 
 /* 后台左侧导航 · 折叠态气泡提示
@@ -3561,4 +4622,284 @@ body:has(.screen-root) {
    从而干扰读屏与按文本匹配按钮的端到端脚本。 */
 .nav-tip::after {
   content: attr(data-label);
+}
+
+/* 大屏控制 · 固定布局：槽位（.console-panel-body）内的卡片吃满槽位高度。
+   为什么要它：网格是 stretch，但 stretch 只作用到 grid item（槽位），
+   卡片是槽位的子元素，auto 高就会各回各家（实测三卡 608/561/540 参差）。
+   为什么不会像上次那样暴涨：列表区已经是**固定** h-[360px]（不是 flex-1 + min-h），
+   卡片高度被列表封住，height:100% 只负责把矮卡拉到与行高一致。 */
+.console-panel-body > .card {
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------------------
+   环节编排 + 互动控制台 · **一张卡、一个标题、上下各半**（2026-11-03 第二轮）
+   ---------------------------------------------------------------------------
+   用户三条：合并标题 / 节省空间 / 不要单独变宽（与其他控制台同宽）。
+
+   · 外层 `.console-split-card` 才是那张「卡」：有边框、有标题行、吃满槽位高度。
+   · 内层两半的 `.card` 被剥成裸容器（无边框/无内边距/无背景）——以前是「卡里套两张卡」，
+     一层的边框 2px + 内边距 12px 全是白花的，两半合计浪费 28px。
+   · 两半各自的 h3 / emoji 隐掉，标题只在最外层出现一次。
+   · `grid-template-rows: 1fr 1fr` 仍然负责「中间线平均分开」。
+   --------------------------------------------------------------------------- */
+.console-split-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 6px;
+  gap: 4px;
+}
+/* 特异性要压过 `.console-dense [data-card]`（0,2,0）的 10/8 */
+.console-dense .console-split-card {
+  padding: 6px;
+  gap: 4px;
+}
+
+.console-split {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 0;
+  /*
+   * ★ `flex-basis` 必须是 auto，不能是 0（2026-11-06「手机上环节编排不见了」）。
+   *
+   * 3 列布局下这张卡被网格 `stretch`、再经 `.card { height: 100% }` 拿到**确定高度**，
+   * 所以 `flex: 1 1 0` 看起来没问题 —— 上半 ≈ 下半 ≈ 可用高的一半。
+   *
+   * 但手机是**单列网格**，行高 auto ⇒ 卡片高度由内容决定。此时 `flex-basis: 0`
+   * 的含义变成「我的基准高度是 0」，配上 `min-height: 0` 与两半各自的
+   * `min-height: 0 / overflow: auto`，整条链上**没有任何东西撑高** ⇒
+   * 卡片塌陷到只剩标题行（实测 390 宽：整卡 40px，两半 5px 和 4px，
+   * 里面的 `.card` 高度是 0）—— 环节编排与互动一起消失，看着像「这两个控制台没了」。
+   *
+   * 改 auto 后：容器高度确定时（桌面 / 弹窗）仍然撑满并 `1fr 1fr` 平分；
+   * 容器高度不确定时（手机）基准变成内容高，卡片自然长高、页面滚动。
+   */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.console-split > [data-split-half] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* 中间线：上半加底边、下半加上内边距，视觉上一条分隔而不是一张卡片里凭空断开 */
+.console-split > [data-split-half]:first-child {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e7eb;
+}
+.console-split > [data-split-half]:last-child {
+  padding-top: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   手机（单列）下：两半各自按内容撑高，到上限才出滚动条（2026-11-06）
+
+   单列布局整页是纵向滚动的，`1fr 1fr` 会强制「矮的那一半」与高的等高 ——
+   环节编排只有两三枚按钮时那半截会空出一大块（实测 390 宽：半格 240px，
+   内容只有 ~90px）。所以单列改成 `auto auto`：
+     · 每半按自己的内容撑高；
+     · 各自有上限（环节编排 42vh / 互动 56vh），超了才**在那一半里**滚 ——
+       页面本身不会被一条超长列表顶成好几屏。
+   ★ 只在单列生效。2/3 列时卡片高度由网格行决定，那里 `1fr 1fr` 才是用户要的
+     「中间线平均分开」，不能被这条覆盖。
+   --------------------------------------------------------------------------- */
+@media (max-width: 879.98px) {
+  .console-split {
+    grid-template-rows: auto auto;
+  }
+  .console-split > [data-split-half] > .card {
+    height: auto;
+    max-height: 56vh;
+  }
+  .console-split > [data-split-half='cue'] > .card {
+    max-height: 42vh;
+  }
+}
+
+/* 两半的卡片降级为裸容器（省掉 2×(2px 边框 + 12px 内边距)） */
+.console-split > [data-split-half] > .card {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 4px;
+  /* 半格装不下时纵向滚；横向一律不滚——横滚条会盖住最后一组按钮 */
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* 标题只在最外层出现一次：两半自己的 h3 与 emoji 隐掉，按钮行保留（右对齐）。
+   ★ 这里必须用**直接子元素**链条定位（.card > 头部行 > h3）：
+   原来写成后代选择器 `[data-split-half] h3`，把从这张卡里打开的弹窗标题也一起吃了
+   （「编辑环节」「仪式设置」的 h3 被 display:none，弹窗只剩一行副标题）。
+   弹窗现在也已 portal 到 body，这里再收紧一次，两道保险。 */
+.console-split > [data-split-half] > .card > div:first-child > h3 {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+   环节编排那半的按钮行：改成**从左往右依次排列**（2026-11-06）
+
+   另一半（互动）的按钮行确实该靠右（左半边是标题+徽标，右侧放「⚙ 设置」）；
+   但环节编排这半的 h3/emoji 都被隐掉了，整行只剩「开始仪式 / 仪式设置 / 编辑环节」
+   三枚按钮 + 一个 `flex-1` 占位 ⇒ 三枚按钮被推到**行尾**（手机上还会折到第二行、
+   仍靠右），看着就是「居中摆放」而不是「一条从左到右的流程」。
+   这里把占位去掉并允许折行，按钮始终从左边起排。
+   --------------------------------------------------------------------------- */
+.console-split [data-card='cue'] > div:first-child {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.console-split [data-card='cue'] > div:first-child > span.flex-1 {
+  display: none;
+}
+.console-split > [data-split-half] > .card > div:first-child > span[aria-hidden='true'] {
+  display: none;
+}
+
+/* 互动卡那半的标题行整行隐掉（2026-11-03）：外层已有统一标题，这一行只剩一枚「刷新」，
+   白占 19px —— 而半格恰恰就差这 19px（1600 实测四组溢出 59px → 隐藏后 28px）。
+   刷新不是必需品：状态本来就有 2s 心跳 + 轮询在推。 */
+.console-split [data-card='interact'] > div:first-child {
+  display: none;
+}
+
+/* 合并卡的半格里隐藏互动卡的页脚提示（2026-11-03）。
+   它占 20px 却不承载操作，半格只剩 ~180px 时留着会把第四组按钮挤下去；
+   同样的文案已挂到卡片标题的 title 上。弹窗/独立视图里照常显示。 */
+.console-split [data-interact-hint] {
+  display: none;
+}
+
+/* 互动卡的四组玩法**永远不各占一整行**（2026-10-30 用户要求「各游戏卡不要独占一行」）。
+   判断依据从「视口宽 ≥1760」改成**卡片自己的宽度**（容器查询）：
+   视口宽只说明网格有几列，说明不了这张卡实际有多宽 —— 合并卡在 4 列下是 2 格（842px）、
+   在 3 列下是 1 格（448px）、在弹窗里是 1320px，同一个视口断点判不了三种情况。
+
+   阈值 340：一行两组。1920（842）每组 ~400 很宽松，1600（448）每组 ~178 挤但仍完整，
+   1440（394 → 内容约 346）刚好过线 ⇒ 也走两列（用户要的是「别独占一行」，宁可挤）。
+   再窄（≤1 列布局）才回落单列，那时两列每列不足 150px，按钮会散成三行反而更高。
+   ★ 这条不挂在 .console-dense 下：弹窗是 portal 到 body 的，不在那个作用域里。 */
+[data-card='interact'] {
+  container-type: inline-size;
+}
+@container (min-width: 340px) {
+  [data-card='interact'] [data-interact-rows] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 10px;
+  }
+
+  /*
+   * 2 列后每组只剩 ~190px，标题行是「标题 + 状态徽标 + spacer + ⚙设置」——
+   * 不加约束时浏览器会把「全场摇一摇」压成竖排两行（2026-10-30 实测 1600 屏）。
+   * 这里：标题不许折行、徽标可省略号截断（它本来就是辅助信息）、按钮不参与压缩。
+   */
+  [data-card='interact'] [data-interact-rows] > [data-game] > div:first-child {
+    flex-wrap: nowrap;
+  }
+  [data-card='interact'] [data-interact-rows] > [data-game] > div:first-child > span:first-child {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  [data-card='interact'] [data-interact-rows] > [data-game] > div:first-child > span[data-game-state] {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  [data-card='interact'] [data-interact-rows] > [data-game] > div:first-child > button {
+    flex: 0 0 auto;
+  }
+}
+
+/* 「⚙ 设置」的「设置」二字只在**卡片够宽**时出现（容器查询，不是视口）：
+   1600 屏下合并卡 448px、每组约 178px，四个字的按钮会把标题挤成竖排并撑出横向滚动条；
+   1920（842）与弹窗（1300+）都够宽，正常显示两个字的完整语义。 */
+@container (min-width: 700px) {
+  [data-card='interact'] .settings-label {
+    display: inline;
+  }
+}
+
+/* 极宽时四组排成**一行**（2026-11-03）。
+   动因：第一行的高度原本由合并卡决定（互动卡 2×2 的自然高 ~180 ⇒ 两半 180 ⇒ 合并卡 372），
+   而「预览」「现场快捷」的自然高只有 323/317 —— 它们被 stretch 拉到 372 后，
+   每张卡底部白白空出 50～60px。四组排一行后互动卡只剩 ~110px ⇒ 合并卡 ~226，
+   第一行回落到由「预览」决定（323），三张卡都贴着自己的内容，卡内空白归零。
+   省下来的 ~50px 让给第二行的媒体卡列表（360 → 470），整页仍是一屏。 */
+@container (min-width: 780px) {
+  [data-card='interact'] [data-interact-rows] {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   图片控制台 · 照片列表的列数（2026-11-05 用户「手机上图片列表显示数量过多，
+   按钮占用显示」）
+
+   原来的列数是写死的 `grid-cols-5`。桌面卡片 429px 时每格 74px 还勉强，
+   手机整页单列时卡片只有 342px、每格 **59px** —— 底部那排 ▶👁🗑 高 25px，
+   占掉画面的 42%，而且三个按钮加起来 56px 已经超过 55px 的条宽，
+   实测 `scrollWidth - clientWidth = 3px`（相互挤压、🗑 被切掉一半）。
+
+   ⇒ 列数改成**按列表区自身宽度**决定（容器查询，同一个视口下这张卡
+   可能是 342 / 391 / 544 / 1320 —— 视口断点判不了）：
+     默认 3 列（手机 342 → 每格 ~102）
+     ≥390px 5 列（桌面 391 → 每格 ~73，与改动前一致）
+     中间的 4 列档只为 380~390 这段留个过渡，避免忽大忽小。
+
+   ★ `container-type` 必须挂在 `.console-photo-list`（只包住列表），
+   不能挂 `[data-card='image']`：卡片内的三个弹窗（媒体挑选 / 本机预览 /
+   样式）走的是同一个 `Modal`，它是 `position: fixed` 且**没有 portal**，
+   一旦卡片成为 containing block，弹窗会被关进卡片里。
+   --------------------------------------------------------------------------- */
+.console-photo-list {
+  container-type: inline-size;
+}
+
+[data-testid='photo-wall-list'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (min-width: 340px) {
+  [data-testid='photo-wall-list'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 390px) {
+  [data-testid='photo-wall-list'] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   大屏控制 · 4 列（≥1760px）下的排布说明（2026-10-30 更新）
+   ---------------------------------------------------------------------------
+   DOM 顺序 = preview / quick / cueInteract / image / music / video
+   （cueInteract = 环节编排 + 互动控制台的合并卡）。
+   · 4 列：preview(1) + quick(1) + cueInteract(2) 占满第一行；
+           image / music / video 三张等宽占第二行 ⇒ 右下角空 1 格，结构性无解。
+   · 3 列：preview + quick + cueInteract 各 1 格占满第一行；
+           image / music / video 占满第二行 —— **刚好 2×3 全填满**。
+   早先那条「3 列及以下把互动卡 order:99 挪末尾 + 跨满整行」的规则随合并一起删除：
+   互动已在合并卡里，不再单独占格。 */
+
+/* 控制台弹出窗口（ConsolePopup）：窗口高度由样式给定，卡片吃满窗口，
+   列表区（带 data-list-fit）改回 flex 撑开——弹窗里空间大，列表该跟着长高。
+   固定布局的网格里则相反：列表 h-[360px] 固定，保证图片/音乐/视频三卡等高。 */
+.console-popup-body > .card {
+  height: 100%;
+}
+.console-popup-body [data-list-fit] {
+  height: auto;
+  flex: 1 1 0%;
+  min-height: 0;
 }

@@ -14,6 +14,7 @@ import vip.maosi.weddingServer.meta.SessionKeys;
 import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.response.RGenerator;
 import vip.maosi.weddingServer.response.ResEntity;
+import vip.maosi.weddingServer.service.ImageService;
 import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.service.SiteSettingService;
 import vip.maosi.weddingServer.util.JsonUtils;
@@ -46,6 +47,16 @@ public class AdminSettingController {
     SitePublicConfigService sitePublicConfigService;
     @Autowired
     SessionManagerUtils sessionManagerUtils;
+    /** 校验分享封面指向的图还在不在（见 {@link #saveSetting}） */
+    @Autowired
+    ImageService imageService;
+
+    /**
+     * 封面直链里的图片 id：兼容 {@code /image/raw/{id}} 与
+     * {@code https://域名/image/raw/{id}} 两种填法（与 AdminController 同一形状）。
+     */
+    private static final java.util.regex.Pattern RAW_IMAGE_ID =
+            java.util.regex.Pattern.compile("/image/raw/(\\d+)\\s*$");
 
     /** 当前设置：生效值 + 原始覆盖值（敏感项已抹除） */
     @GetMapping("/public")
@@ -67,6 +78,21 @@ public class AdminSettingController {
     public ResEntity<AdminSiteSettingDto> saveSetting(@RequestBody(required = false) JsonNode patch) {
         if (patch == null || !patch.isObject()) {
             return RGenerator.resCustom(-1, "请求体必须是一个 JSON 对象");
+        }
+        /*
+          兜底：patch 里的 share.imageUrl 若指着 /image/raw/{id} 而那张图已经不在了，
+          拒绝保存 —— 存进去就是一条 404 的 og:image（微信表现为「卡片没图」，
+          与没配图一模一样，且界面上不报错）。
+
+          这条不是理论风险：分享封面是「服务端突变 + 前端草稿」两套模型，
+          多 tab 同时编辑时，另一个 tab 的旧草稿会把已删除（或已重新裁切）的
+          封面 id 存回来。裁切链路自己那半已按「先改指再删」防住，
+          这一道防的是从保存口子进来的漏网之鱼。
+        */
+        val dangling = danglingCoverId(patch);
+        if (dangling != null) {
+            return RGenerator.resCustom(-1,
+                    "分享封面指向的图片不存在（可能已被删除或重新裁切）—— 请刷新页面后重新选择封面");
         }
         siteSettingService.savePatch(patch.toString());
 
@@ -109,6 +135,23 @@ public class AdminSettingController {
             if (!SILENT_SCREEN_FIELDS.contains(names.next())) return false;
         }
         return true;
+    }
+
+    /**
+     * patch 想存进来的分享封面是否指着一张不存在的图；是则返回那个 id，否则 null。
+     *
+     * <p>只拦 {@code /image/raw/{id}} 这一种形状：外链（默认配置里的
+     * {@code https://example.com/share.png} 之类）不归我们管，空串是「不配封面」。
+     */
+    private Integer danglingCoverId(JsonNode patch) {
+        val share = patch.get("share");
+        if (share == null || !share.isObject()) return null;
+        val imageUrl = share.get("imageUrl");
+        if (imageUrl == null || !imageUrl.isTextual()) return null;
+        val m = RAW_IMAGE_ID.matcher(imageUrl.asText().trim());
+        if (!m.find()) return null;
+        val id = Integer.valueOf(m.group(1));
+        return imageService.existsByIdLite(id) ? null : id;
     }
 
     /**

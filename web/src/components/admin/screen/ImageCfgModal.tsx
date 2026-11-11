@@ -31,7 +31,6 @@ import {
   MASK_OPACITY_MAX,
   MASK_OPACITY_MIN,
   TRANSITION_MS_MAX,
-  TRANSITION_MS_MIN,
   clampIntervalSec,
   clampMaskOpacity,
   clampTransitionMs,
@@ -339,6 +338,7 @@ export default function ImageCfgModal({ screenCfg, busy, onClose, onApply }: Ima
             data-field="maskOpacity"
           />
         </label>
+
       </div>
     </Modal>
   );

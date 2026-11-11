@@ -1,12 +1,12 @@
 {
-    "description": "项目配置文件",
+    "description": "婚礼大屏工具 · 小程序端（抽奖 / 弹幕 / 互动玩法）",
     "packOptions": {
         "ignore": [],
         "include": []
     },
-    "miniprogramRoot": "./miniprogram/",
+    "miniprogramRoot": "miniprogram/",
     "compileType": "miniprogram",
-    "projectname": "wedding-miniprogram",
+    "projectname": "wedding-screen-tool-miniprogram",
     "setting": {
         "useCompilerPlugins": [
             "typescript"
@@ -26,13 +26,21 @@
         ],
         "es6": true,
         "enhance": true,
-        "uglifyFileName": true
+        "uglifyFileName": true,
+        "postcss": false,
+        "compileWorklet": false,
+        "minified": false,
+        "uploadWithSourceMap": true,
+        "minifyWXSS": true,
+        "minifyWXML": true,
+        "localPlugins": false,
+        "disableUseStrict": false
     },
     "simulatorType": "wechat",
     "simulatorPluginLibVersion": {},
     "condition": {},
-    "srcMiniprogramRoot": "./miniprogram/",
-    "appid": "wx8f615bc611845df9",
+    "srcMiniprogramRoot": "miniprogram/",
+    "appid": "wxf6b8c76af909401b",
     "libVersion": "2.32.0",
     "editorSetting": {
         "tabIndent": "insertSpaces",

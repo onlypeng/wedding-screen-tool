@@ -56,7 +56,7 @@ const ALL = [...WITH_BG, ...NO_BG];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const padS = (s, n) => String(s).padEnd(n, ' ');
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) {
   console.log('SKIP  拿不到管理员 token（后端 8899 在跑吗？）');

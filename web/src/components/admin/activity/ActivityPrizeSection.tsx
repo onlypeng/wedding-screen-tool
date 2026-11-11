@@ -298,7 +298,15 @@ export default function ActivityPrizeSection({
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-end gap-3">
+      {/*
+        工具行：左边一句「奖品在哪改」的说明，右边「新建活动」。
+        原来这里只有右侧一个按钮、左边整片空着 —— 而「奖品怎么维护」恰恰是最容易找不到的
+        入口（在「编辑」弹窗里、且要先保存活动）。常显布局之后正好用这行把话说明白。
+      */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-gray-500">
+          活动信息与奖品都在「编辑」里：保存活动后即可逐条添加 / 排序奖品，数量即中奖名额。
+        </p>
         <button
           type="button"
           onClick={openCreate}
@@ -311,7 +319,7 @@ export default function ActivityPrizeSection({
       {loading && <ListLoading rows={3} />}
       {!loading && error && <ListError message={error} onRetry={() => void load()} />}
       {!loading && !error && activities.length === 0 && (
-        <ListEmpty text="还没有活动，点右上角「新建活动」创建第一个。" />
+        <ListEmpty text="还没有活动，点上方「新建活动」创建第一个。" />
       )}
 
       {!loading && !error && activities.length > 0 && (

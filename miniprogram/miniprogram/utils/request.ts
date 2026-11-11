@@ -1,5 +1,5 @@
 import baseUrl from './baseUrl'
-import { clearAdminToken, clearToken, getAdminToken, getToken, setToken } from './token'
+import { clearToken, getToken, setToken } from './token'
 
 /**
  * @description: HTTP请求方法枚举
@@ -15,10 +15,11 @@ export enum HttpMethod {
 /**
  * @description: 鉴权模式
  * - `'user'`（默认）：注入用户 Token（受保护接口）
- * - `'admin'`：注入管理 Token
  * - `false`：不注入（公开接口）
+ *
+ * 管理链路（ADMIN Token）已从小程序移除：现场管理全部在电脑上的管理台完成。
  */
-export type AuthMode = 'user' | 'admin' | false
+export type AuthMode = 'user' | false
 
 /**
  * @description: HTTP请求配置
@@ -38,6 +39,13 @@ export interface RequestConfig {
     dataType?: string
     /** 请求报错时，是否弹出 message 提示（默认弹出）*/
     noShowMsg?: boolean
+    /**
+     * 超时毫秒数（默认用小程序端的 60000）。
+     *
+     * 「进页面就拉一次」的兜底请求（如站点配置）建议给短一点（8s）：
+     * wx.request 默认要等满 60s 才 fail，后端没起时页面会白等一分钟才回落到默认值。
+     */
+    timeout?: number
     /** 内部：标记 401 重试，避免无限递归 */
     _retried?: boolean
 }
@@ -56,20 +64,28 @@ export interface MyAwesomeData<T> {
  */
 function buildAuthHeader(auth: AuthMode): Record<string, string> {
     const header: Record<string, string> = {}
-    const token = auth === 'admin' ? getAdminToken() : auth === 'user' ? getToken() : ''
+    const token = auth === 'user' ? getToken() : ''
     if (token) {
         header['Authorization'] = `Bearer ${token}`
     }
     return header
 }
 
+/** 单飞句柄：并发 401 时只真的重登一次，其余请求共享同一个结果 */
+let reloginInflight: Promise<void> | null = null
+
 /**
  * 重新执行静默登录换取 USER Token（§5.6：401 → 清 Token → 重新静默登录 → 重试一次）。
  *
  * 采用原生 `wx.login` + `wx.request` 直连，避免与 `loginApi` 形成循环依赖。
+ *
+ * <p>**必须单飞**：进页面时往往有 3–5 个请求同时发出，各自 401 就会同时触发
+ * `wx.login`（同一个 code 只能用一次，多余的那几次必然失败），干净利落地把自己搞乱。
+ * 所以并发调用共享同一个 inflight promise，结束后再清空句柄。
  */
-function reloginUser(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+export function reloginUser(): Promise<void> {
+    if (reloginInflight) return reloginInflight
+    const p = new Promise<void>((resolve, reject) => {
         wx.login({
             success: (loginRes) => {
                 wx.request({
@@ -96,6 +112,12 @@ function reloginUser(): Promise<void> {
             fail: () => reject(new Error('wx.login 失败')),
         })
     })
+    // 无论成败都要释放句柄，否则下一次 401 会一直复用这个已结束的 promise
+    const clear = () => {
+        if (reloginInflight === p) reloginInflight = null
+    }
+    p.then(clear, clear)
+    return p
 }
 
 class HttpRequest {
@@ -147,7 +169,7 @@ class HttpRequest {
         return msg
     }
 
-    // 处理 HTTP 401：清 Token → 重新登录 → 重试一次（管理链路则清除并 reject）
+    // 处理 HTTP 401：清 Token → 重新登录 → 重试一次
     private handleUnauthorized<T>(
         requestConfig: RequestConfig,
         resolve: (value: MyAwesomeData<T> | PromiseLike<MyAwesomeData<T>>) => void,
@@ -155,17 +177,7 @@ class HttpRequest {
     ) {
         const app = getApp<IAppOption>()
 
-        if (requestConfig.auth === 'admin') {
-            clearAdminToken()
-            if (app && app.globalData) {
-                app.globalData.adminToken = undefined
-            }
-            !requestConfig.noShowMsg && wx.showToast({ title: '登录已过期，请重新登录', icon: 'none' })
-            reject({ code: 401, msg: '登录已过期，请重新登录', data: null })
-            return
-        }
-
-        // USER（默认）：清除用户 Token 并重新静默登录
+        // 清除用户 Token 并重新静默登录
         clearToken()
         if (app && app.globalData) {
             app.globalData.token = undefined
@@ -208,6 +220,7 @@ class HttpRequest {
             data: requestConfig.data,
             header: Object.assign(header, requestConfig?.header),
             dataType: 'json',
+            timeout: requestConfig.timeout,
             success: function (res) {
                 const statusCode = res.statusCode || -404
                 const data = res.data

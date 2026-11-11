@@ -38,9 +38,29 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
     contact: '',
     title: '婚礼邀请函',
   },
-  map: { ak: '', longitude: 0, latitude: 0, zoom: 15, placeName: '' },
+  map: {
+    provider: 'baidu',
+    ak: '',
+    amapKey: '',
+    longitude: 0,
+    latitude: 0,
+    zoom: 15,
+    placeName: '',
+  },
   share: { link: '', title: '', desc: '', imageUrl: '' },
-  features: { sendBullet: true },
+  /**
+   * 功能开关。四项都要给全：`deepMerge` 只覆盖后端真的返回了的键，
+   * 后端没返回（老版本 / 请求被截断）时前端拿到的就是这里的值 ——
+   * 缺一项会让消费点读到 `undefined`，而 `undefined` 既不是 true 也不是 false，
+   * 判空写法不同就会得出相反结论。
+   */
+  features: {
+    sendBullet: true,
+    shakeGame: true,
+    quizGame: true,
+    catchGame: true,
+    voteGame: true,
+  },
   invite: {
     layout: 'classic',
     photos: [],
@@ -50,8 +70,15 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
     videoUrl: '',
     copy: {},
     rsvpEnabled: true,
-    commentsEnabled: true,
+    // 留言板后端未实现（docs/05 N6），默认关 —— 与 PublicConfigDto.commentsEnabled 保持一致，
+    // 否则管理台这份 fallback 会把一个不存在的功能显示成「开着」。
+    commentsEnabled: false,
+    /** 访问口令哈希（私密锁）：空串 = 没锁；管理台配了口令才有值 */
+    accessCodeHash: '',
+    /** 按模板分桶的槽位焦点表 {模板: {槽位: {x,y,s}}}，见 models.ts 里的说明 */
     photoFocal: {},
+    /** 按模板分组的照片存档 {模板: [照片…]}，渲染仍只读 photos */
+    photoSets: {},
   },
   screen: {
     template: 'full',
@@ -94,7 +121,7 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
       joinedText: '已参与，等待开奖',
       winText: '恭喜你，已中奖！',
       loseText: '未中奖，谢谢参与~',
-      accent: '#f2786d',
+      accent: '#E08A76',
       bgImage: '',
       showPrizeList: true,
     },
@@ -103,8 +130,14 @@ export const DEFAULT_PUBLIC_CONFIG: PublicConfigDto = {
       sendText: '立即发送',
       emptyText: '赶快发送祝福吧~',
       offText: '弹幕已关闭，请稍后再来~',
-      accent: '#f2786d',
+      accent: '#E08A76',
       showSwiper: true,
+    },
+    shake: {
+      title: '摇一摇',
+      tipText: '用力摇动手机，冲上大屏榜单！',
+      accent: '#E08A76',
+      durationSec: 30,
     },
   },
   wechatEnabled: false,
@@ -161,11 +194,32 @@ export async function fetchPublicConfig(): Promise<PublicConfigDto> {
   return DEFAULT_PUBLIC_CONFIG;
 }
 
-/** 把后端站内相对地址补成可直接引用的地址（外链 / data: 原样返回） */
+/**
+ * 把后端站内相对地址变成**可直接引用、且同源**的地址（外链 / data: / blob: 原样返回）。
+ *
+ * <h3>为什么是「路径」而不是「绝对地址」（2026-11-09 修「经典主题手机上看不到照片」）</h3>
+ * 早先这里是 `${API_BASE_URL}${url}`。`API_BASE_URL` 由 `toViewerHost()` 生成，
+ * 而它在**服务端**（没有 window）会原样返回 `http://localhost:8899` —— 于是 SSR 出来的
+ * HTML 里，照片是 `http://localhost:8899/image/raw/9106`。
+ *
+ * 客户端水合时 `toViewerHost()` 把同样的地址改写成 `http://<当前主机>:3000/...`，
+ * 这两串**不一样**，但 React 水合时不修正属性；随后那次 `setConfig(真实配置)` 的重渲染
+ * 又和**水合时的虚拟 DOM**（已经是新地址）比较，判定「没变」 ⇒ 真实 DOM 永远停在
+ * `localhost:8899`。结果：
+ *   · 本机打开（localhost / 127.0.0.1）一切正常（localhost 指向自己）；
+ *   · **手机 / 别人的电脑打开就全部裂图**——localhost 指的是手机自己。
+ * 静态模板没这个毛病：它们的 `invite-runtime.js` 一直产出相对路径 `/image/thumb/...`。
+ *
+ * 现在统一产出站内**相对路径**：SSR 与客户端算出来的字符串完全一致（不存在水合分歧），
+ * 浏览器按当前页面同源请求，由 `next.config.mjs` 的 rewrites 在服务端转发到后端
+ * （`/image/raw`、`/image/thumb`、`/media`、`/avatar/raw` 均已登记）。
+ * 局域网、HTTPS 反代、自定义域名三种场景因此都不再需要关心后端端口。
+ */
 export function mediaUrl(url?: string | null): string {
   if (!url) return '';
-  if (/^(https?:)?\/\//i.test(url) || url.startsWith('data:')) return url;
-  return `${API_BASE_URL.replace(/\/+$/, '')}${url}`;
+  if (/^(https?:)?\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  // 只取路径：`image/raw/1` 这种不带前导斜杠的也补齐
+  return url.startsWith('/') ? url : `/${url}`;
 }
 
 /** 从 invite 配置里取出可用照片地址列表（过滤空项，并按需补全后端域名） */

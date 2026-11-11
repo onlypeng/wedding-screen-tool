@@ -8,7 +8,17 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
+
+/**
+ * 当前打开的弹窗栈（从下到上）。
+ *
+ * <p>存在的唯一理由：**嵌套弹窗时 Esc 只能关最上面那层**。环节编辑里点「选择音乐」会在
+ * 它上面再开一个媒体库挑选弹窗，两层都监听 window 的 keydown —— 没有这个栈，
+ * 按一下 Esc 会把**两个**一起关掉，操作者刚挑完的资源当场丢失。
+ */
+const modalStack: symbol[] = [];
 
 interface ModalProps {
   title: string;
@@ -18,14 +28,15 @@ interface ModalProps {
   children: ReactNode;
   /** 底部操作区（按钮组） */
   footer?: ReactNode;
-  /** 宽度档：sm=24rem / md=32rem / lg=48rem */
-  size?: 'sm' | 'md' | 'lg';
+  /** 宽度档：sm=24rem / md=32rem / lg=48rem / xl=64rem（宽表格式内容，如环节编辑） */
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
 const SIZE_CLASS: Record<NonNullable<ModalProps['size']>, string> = {
   sm: 'max-w-sm',
   md: 'max-w-lg',
   lg: 'max-w-3xl',
+  xl: 'max-w-5xl',
 };
 
 /** 可获得焦点的元素选择器（焦点陷阱用） */
@@ -43,7 +54,11 @@ export default function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const token = Symbol('modal');
+    modalStack.push(token);
     const onKeyDown = (event: KeyboardEvent) => {
+      // 只让**最上层**弹窗响应（嵌套场景，见 modalStack 的说明）
+      if (modalStack[modalStack.length - 1] !== token) return;
       if (event.key === 'Escape') {
         onClose();
         return;
@@ -73,10 +88,21 @@ export default function Modal({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.clearTimeout(timer);
+      const i = modalStack.indexOf(token);
+      if (i >= 0) modalStack.splice(i, 1);
     };
   }, [onClose]);
 
-  return (
+  /*
+   * ★ 必须 portal 到 body（与 ConsolePopup / PublicSettingsDialog 同一规矩）。
+   *
+   * <p>弹窗是从「环节编排 · 互动」那张合并卡里打开的，而卡片祖先上有
+   * `.console-split > [data-split-half] h3 { display: none }` 这种**后代**选择器 ——
+   * 弹窗只要还在卡片里，标题就会一起被 `display:none` 吃掉（实测「编辑环节」四个字整块消失，
+   * 只剩一行副标题）。portal 出来以后，卡片里的排版规则再也管不到弹窗。
+   */
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
@@ -108,6 +134,7 @@ export default function Modal({
           <div className="flex justify-end gap-3 border-t border-gray-100 px-5 py-3">{footer}</div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

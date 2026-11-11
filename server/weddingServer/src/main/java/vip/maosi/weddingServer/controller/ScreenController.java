@@ -24,6 +24,7 @@ import vip.maosi.weddingServer.response.ResEntity;
 import vip.maosi.weddingServer.service.ScreenClockService;
 import vip.maosi.weddingServer.service.ScreenService;
 import vip.maosi.weddingServer.service.ScreenStatusAssembler;
+import vip.maosi.weddingServer.service.ShakeService;
 import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.util.JsonUtils;
 import vip.maosi.weddingServer.util.SessionManagerUtils;
@@ -82,6 +83,14 @@ public class ScreenController {
      */
     @Autowired(required = false)
     ScreenService screenService;
+    /**
+     * 摇一摇轮次状态机（手动开轮 / 结束本轮要用它；摇一摇的开关则是运行态的事）。
+     *
+     * <p>{@code required=false}：standalone 单测不装配 Spring，为空时这两个端点返回
+     * 「服务未就绪」而不是 NPE。
+     */
+    @Autowired(required = false)
+    ShakeService shakeService;
 
     /** 大屏当前状态：在线数、弹幕开关、活动 code、正在展示的内容、走带进度 */
     @GetMapping("/status")
@@ -355,6 +364,96 @@ public class ScreenController {
                 (now ? "已开放观众弹幕" : "已静默观众弹幕") + offlineHint(delivered), now);
         pushConsoleStatus();
         return res;
+    }
+
+    /**
+     * 切换「全场摇一摇」的现场开关（运行态）。
+     *
+     * <p>与 {@code bullet-switch} 的区别是<b>不需要新指令码</b>：弹幕没有自己的状态通道，
+     * 只能靠 {@link DefinedCode#BULLET_SWITCH} 这条一次性指令通知大屏；而摇一摇的状态
+     * （{@code Enabled}）本来就随 {@link DefinedCode#SHAKE} 每 500ms 推一次，
+     * {@code ShakeService.tick()} 会立刻把 {@code enabled=false} 连着「收摊后的空榜单」
+     * 一起送到所有屏。新开一个码只会多一条要在两端同时维护的契约。
+     *
+     * @param enabled true = 开放；false = 暂停（服务端随之停止计数并收起大屏榜单）
+     */
+    @PostMapping("/shake-switch")
+    public ResEntity<Boolean> shakeSwitch(@RequestParam Boolean enabled) {
+        boolean now = siteRuntimeState.setShakeEnabled(enabled);
+        pushConsoleStatus();
+        return RGenerator.resSuccess(
+                now ? "已开放全场摇一摇（大屏下一次刷新即出现）"
+                        : "已暂停全场摇一摇（服务端停止计数，大屏榜单已收起）",
+                now);
+    }
+
+    /**
+     * 把「全场摇一摇」的现场开关恢复成站点配置里的值。
+     *
+     * <p>默认值取<b>生效配置</b>（含管理台覆盖）而不是 yaml 原值：{@code features.shakeGame}
+     * 在管理台「小程序互动」里能改，取 yaml 会把管理者明确关掉的玩法又打开。
+     */
+    @PostMapping("/shake-reset")
+    public ResEntity<Boolean> shakeReset() {
+        boolean initial = sitePublicConfigService.effectiveFeatures().isShakeGame();
+        boolean now = siteRuntimeState.setShakeEnabled(initial);
+        pushConsoleStatus();
+        return RGenerator.resSuccess(
+                now ? "已恢复为开放摇一摇" : "已恢复为暂停摇一摇（站点配置里未开放）", now);
+    }
+
+    /**
+     * 司仪「开始新一轮」摇一摇。
+     *
+     * <p><b>手动模式下这是唯一的开局入口</b>；自动模式下它是「提前结束当前轮并立刻开新一轮」
+     * （司仪刚喊完规则、上一轮白摇了时用）。结算仍由服务端到点自动完成 —— 司仪不该一边主持
+     * 一边盯秒表，而「摇满 N 秒」这条规则也必须由服务端保证（客户端可被绕过）。
+     *
+     * <p><b>不需要新指令码</b>：与 {@code shake-switch} 同理，状态本来就随
+     * {@link DefinedCode#SHAKE} 每 500ms 推一次；这里只改{@link ShakeService} 的轮次状态，
+     * 并把 {@code lastPublishAt} 归零让下一次推送立刻发生。
+     */
+    @PostMapping("/shake-start")
+    public ResEntity<String> shakeStart() {
+        if (shakeService == null) return RGenerator.resCustom(-1, "摇一摇服务未就绪，请稍后重试");
+        val res = shakeService.startRoundByHost();
+        pushConsoleStatus();
+        // ok=false 也要给 200：文案里已经说清「为什么点不动」和「下一步该做什么」，
+        // 弹一个红色错误框反而把处置说明盖住了
+        return RGenerator.resSuccess(res.getMsg(), res.getMsg());
+    }
+
+    /**
+     * 司仪「结束本轮」：立刻结算，不等倒计时走完（有人摇赢了、或司仪要收游戏环节）。
+     *
+     * <p>结算后榜单冻结在屏上：自动模式 {@code FREEZE_MS} 后自动开下一轮，
+     * 手动模式一直留着等司仪宣布名次。
+     */
+    @PostMapping("/shake-stop")
+    public ResEntity<String> shakeStop() {
+        if (shakeService == null) return RGenerator.resCustom(-1, "摇一摇服务未就绪，请稍后重试");
+        val res = shakeService.settleRoundByHost();
+        pushConsoleStatus();
+        return RGenerator.resSuccess(res.getMsg(), res.getMsg());
+    }
+
+    /**
+     * 切换摇一摇的<b>开轮模式</b>：{@code manual=true} 手动（司仪点开始才开轮）、
+     * {@code false} 自动循环（一轮结束自动开下一轮，默认）。
+     *
+     * <p><b>切换本身不开局也不收摊</b>：正在跑的那一轮照常跑到点（突然掐掉会让摇到一半的
+     * 宾客很莫名）；自动→手动后，当前这轮结束时停住；手动→自动后，若当前空闲，
+     * {@code ShakeService.tick()} 会在下一个节拍自动开一轮。
+     *
+     * <p>与 {@code shake-switch} 是两件事：后者管「能不能摇」（服务端是否计数），
+     * 这里只管「轮次由谁开始」。
+     */
+    @PostMapping("/shake-manual")
+    public ResEntity<Boolean> shakeManual(@RequestParam Boolean manual) {
+        boolean now = siteRuntimeState.setShakeManual(Boolean.TRUE.equals(manual));
+        pushConsoleStatus();
+        return RGenerator.resSuccess(now ? "已切换为手动开轮：点「开始新一轮」才会起倒计时"
+                : "已切换为自动循环：一轮结束后自动开下一轮", now);
     }
 
     /**

@@ -59,7 +59,11 @@
 | 图片大于屏幕 | 只能 contain 缩到整幅可见 / cover 硬切 | **智能聚焦 `fit=face`**：铺满 + 按主体位置裁。主体检测**三级回退**——原生 `FaceDetector` → canvas 肤色质心（YCbCr）→ 显著性（局部对比度×饱和度×中心先验）质心；读到像素都失败才回落正中。**零新增依赖**，纯前端，结果按 `src` 缓存 | `web/src/lib/smartFocus.ts`、`ImagesCarousel`（`--focus-x/--focus-y`） |
 | 动画时长（原「过渡时长」） | 夹取 200–5000ms | **0–2000ms 预设下拉**：0 = 不做过渡直接切换（现场要「立刻切」时不必被迫留 200ms 拖影）。不做数值输入，越界问题由预设天然规避；存的若是非预设值（旧配置）会补一个同名选项，不会一打开就被改掉 | `screenConsole#clampTransitionMs`、`ImagesCarousel#clampTransitionMs`、`ImageCfgModal` |
 | 切换动画连贯性 | 叠影 + 卡顿：滑入类「新图 0.2→1、旧图 1→0」两条曲线交叠成**重影**；遮罩那记 78px 模糊让切换期间最差一帧 **697ms**（纯色遮罩只要 98ms） | 三处修：① **滑入类改成实心推挤**（两张全程 opacity 1，新图从 +102% 进、旧图向 -102% 出，用 `%` 而非 `vw` 才能真正推出可视区）；② 去掉 slide 上的 `transition: opacity`——它让「擦除 / 光圈 / 百叶窗」在掀开的同时还在淡入，掀到哪儿都是半透明的；③ **图层提升 + 模糊半径 78→26px**（`will-change` 让遮罩只栅格化一次，并去掉挡提升的 `transform-style: preserve-3d`）。实测帧数 142→189（fade）/ 158→229（slide），最差帧 904→159ms | `globals.css`（`.carousel-slide` / `.carousel-bed-item` / `.carousel-bg` / `.fx-*` / `.lv-*`） |
+| 百叶窗（blinds） | `mask-size` 由 2% 长到 200%：起点是 **50 条 9px 细纹**（与像素栅格打架像扫描线），且 mask-size 变化时相位锚在左上角 ⇒ 每条黑带的上边缘都在**往下滑**，50 条一起滑 = 现场看着「非常乱」 | **条数固定、缝隙从中心对称收窄**：`--blinds-pitch: 12.5%`（永远 8 条）；缝隙半宽 `--blinds-half` 由 6.25% 收到 0，每条黑带以自身中心为轴向外长、全程**零位移**；缝隙边缘带随缝隙一起收的柔化 ramp（`calc(half * 0.25)`）避免锯齿。`--blinds-half` 用 `@property` 注册成 `<percentage>` 才能被关键帧插值（不支持时退化为中点切换，仍是一次有效切换）。 | `globals.css`（`@property --blinds-half` / `.fx-blinds` / `carBlinds`）、`verify-blinds-transition.mjs` |
+| 切换节奏（大小图交替） | 一致地「旧的整段不透明 + 新的从 0 淡入」，两张**一样大**时没问题，但相框是**内容尺寸**的，「小竖图 → 大横图」时中间那一段是「旧图 0.94 亮 + 新图 0.34 亮」叠着，现场就是「小照片还没走、大照片已经半透明压上来」 | **按「两张照片的画面尺寸差」收缩重叠**：宽高比之比 <1.25 仍是纯交叉淡化（最优雅），1.25~1.9 线性过渡，≥1.9 时旧图 45% 时长内淡完、新图 42% 才起步（重叠约 3%，几乎「先清场再上片」）；**总时长不变**。三个时长由 JS 写进 `--xf-out-ms` / `--xf-in-delay` / `--xf-in-ms`，CSS 用 longhand + 多一个类（(0,3,0)）压过 `fx-*` / `lv-*` 的 `animation` 简写。两类**不参与**：① 擦除类（reveal/iris/blinds/curtain）入场即不透明，且「大→小」已由**互补出场**处理（见下一行），再延迟只会露空档；② 智能聚焦（face）两张都裁满舞台，尺寸一样。首帧就带 0.3~0.4 透明度的三款（blur / coverflow / stack）额外给相框补一层 `xfInVeil` 帘子，把延迟期压到 0（否则 `fill-mode:both` 会把起始帧一直亮着）。尺寸未知（新照片还没解码）取保守中档 0.5，不让它退回重影 | `ImagesCarousel#fxJumpT`（`data-fx-jump` / `data-xf-veil`）、`globals.css`（`--xf-*` + `xfInVeil`）、`verify-photo-switch-ghost.mjs` |
 | 遮罩联动 | 无 | **铺满（智能聚焦）与全屏相框自动关闭遮罩**：两种情况下照片/卡片已占满，遮罩没有可见空间。后台只**锁定**（置灰并显示「关闭」），解锁后回到用户原选；大屏端 `needsMask(mask, display, template)` 也硬判一道，旧配置不会露出遮罩 | `ImageCfgModal`（`maskLocked`）、`ImagesCarousel#needsMask` |
+| 视频卡缩略「手机自己播」 | 选片网格的缩略用 `<video src=...#t=0.1>` 取首帧：`#t=` 是**媒体片段**语义（「从这秒开始播」），iOS 真会起播；鸿蒙（ArkWeb）更是无视 `preload`/`pause` 自己播，还带出系统播放器浮窗把操作面板盖住 | **页面上不留 `video`**：临时造离屏 `<video>` 拍首帧 → `toDataURL` → 立刻 `pause()` + 摘 src + `load()` + 移除，React 只渲染 `<img>`（公共组件 `admin/VideoThumb`，媒体库网格共用）。取帧限流并发 2、成功进缓存、`videoWidth===0` 立即判失败只显示 🎬；预览弹窗拆掉 `autoPlay`，改 effect 里 `play()` + `isTouchDevice()`（桌面自动播、手机不播，控件保留） | `components/admin/VideoThumb.tsx`、`lib/touchDevice.ts`、`VideoConsoleCard` / `VideoLibraryPane` / `MediaPreviewModal`、`verify-video-no-autoplay.mjs` |
+| 大图切小图（擦除类） | **旧图一直不消失**：`.carousel-slide` 是 `inset:0` 整屏，但里面那张卡片是**内容尺寸**的。百叶窗/揭幕/光圈/幕布的 mask、clip-path 只扫过新卡自己的范围，新卡比旧卡小的那一侧**没有东西可画**；旧图用 `lvHold` 全程 `opacity: 1` ⇒ 那里整块亮着，直到 timeout 才「啪」地消失。实测 2500ms 过渡里旧图 `opacity` 1.00 挺了 **2011ms**（新卡 446×792、旧卡 1344×672，1600×900 视口） | **四款擦除类的出场改成「互补」**——旧图吃一份与新图**反相**的 mask，用同一个变量、同一条曲线：`lv-blinds`（两端透明、只剩每格中间一条，随 `--blinds-half` 收窄到 0）/ `lv-reveal`（`--reveal-x` 0→100%）/ `lv-iris`（`--iris-r` 0→110%，110 = 78%×0.707/0.5，两种百分比基准的换算）/ `lv-curtain`（`--curtain-x` 0→50%，中间让开只留两侧）。任何一帧都是「新图占 x + 旧图占其余」，卡内是无缝百叶/擦除，卡外是旧图**合拢消失**，末帧旧图整块透明、不再有末尾跳变。★ **关键帧名必须与入场不同**（`lvBlinds` ≠ `carBlinds`）：同一个节点从 `.active` 变 `.leaving` 时 `animation-name` 不变，CSS 认为还是那条动画、**不会重播**，直接停在末帧（`--blinds-half: 0%`，旧图第一帧就没了——实测过这个假绿）。 | `globals.css`（`.lv-*` + `@property --reveal-x / --iris-r / --curtain-x`）、`verify-blinds-transition.mjs`（L0~L5） |
 | 样式弹窗版式 | 字段各行其是，过渡时长独占一行，控件高度不一，带一堆灰色备注 | **2 列 × 4 行，每格「标题 + 控件」，控件一律 `h-9` 等高满宽**，备注全部删除。顺序：显示方式·相框 / 切换动画·动画时长 / 切换节奏·遮罩 / 遮罩颜色·遮罩透明度 | `ImageCfgModal` |
 | 切图闪烁 | 换张瞬间整屏闪一下 | **成因**：`leavingIndex` 原先在 `useEffect` 里设置，而 effect 跑在提交**之后** —— 「index 变了」的那一次提交里，刚被换下的那张既没有 `active`（已不是当前张）也没有 `leaving`，按 base 规则落到 `opacity: 0`；遮罩层的 `is-out` 同时缺席 ⇒ **一帧空白**。（修掉 slide 级 opacity 过渡后这帧更藏不住。）**改法**：改成 React 官方的「渲染期修正 state」——渲染中 setState 会立刻重算本次渲染、不提交中间态，新张与旧张永远在同一次提交里就位。回归用 **MutationObserver 按批比对**（不受机器卡顿影响）**3/3** | `ImagesCarousel`（`renderedIndex` / `leavingIndex`）、`verify-photo-switch-no-flash.mjs` |
 | 相框选项 | 分「基础 / 装饰」两组，且名单里有个选项也叫「相框」 | **合成一条平铺列表**（现场只关心照片长什么样，不关心实现分组），命名避开字段名：`frame`→白边相框、`full`→全屏（无边框），顺序按「从简到繁」。另外把 5 个带 `border` 的相框改成 **`box-shadow` ring**（画在盒外、不占布局）——边框不再挤小照片，换相框时照片尺寸一致（极差 48px → ≤3px） | `ImageCfgModal#TEMPLATE_OPTIONS`、`globals.css`（`--ring` / `--ring-color`） |
@@ -614,7 +618,7 @@ web/src/components/admin/
     ├── CueDeckCard.tsx             [新，二期] 说明行 + 环节按钮 + 仪式模式三态 + 打开仪式设置/编辑环节
     ├── ImageConsoleCard.tsx        [新] 导入照片 + 三联缩略走带 + 样式入口
     ├── MusicConsoleCard.tsx        [新] 走带 + 循环四态 + 音量防抖 + 歌单 + 媒体库导入（**无**静音开关：全场静音是大屏预览卡的总开关）
-    ├── VideoConsoleCard.tsx        [新，二期] 走带 + 选片网格(单击选/双击播) + 播放选项入口
+    ├── VideoConsoleCard.tsx        [新，二期] 走带 + 选片网格(单击选/双击播，缩略=静态首帧) + 播放选项入口
     ├── MediaPickerModal.tsx        [新] 媒体库挑选弹窗（分组/标签筛选，音乐/视频/照片复用）
     ├── ScreenPasswordModal.tsx     [新] 大屏密码（徽标 + 双输入 + 保存/关闭密码保护 + 二次确认）
     ├── ImageCfgModal.tsx           [新] 图片样式（模板/动画/节奏→含自定义 2–60s 内联/填充/过渡毫秒 + ✓生效）
@@ -835,7 +839,7 @@ graph TD
 ### 10.2 后端验证（curl）
 
 ```bash
-TOKEN=$(curl -s "http://localhost:8899/manage/login?pwd=admin123" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+TOKEN=$(curl -s -X POST -H "Content-Type: application/json" -d '{"pwd":"admin123"}' http://localhost:8899/manage/login | sed 's/.*"token":"\([^"]*\)".*/\1/')
 H="Authorization: Bearer $TOKEN"
 
 # 状态（含扩展字段）

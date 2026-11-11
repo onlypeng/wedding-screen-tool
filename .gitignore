@@ -15,9 +15,17 @@
 
 # 运行期日志
 *.log
+/.logs/
+/web/.logs/
+
+# Next 构建缓存（web/.next 已由 web/.gitignore 忽略；这里是「临时挪走的旧构建目录」）
+/.next-old-*/
+/web/.next-old-*/
 
 # 验收/探针脚本产出的调试截图（可再生产物：跑一遍 shot-fx.mjs / verify-*.mjs 就会回来）
 #   曾经累计到 72MB（shots/ 28M + web/shots/ 43M + web/fix-*.png），务必不要提交
 /shots/
 /web/shots/
 /web/fix-*.png
+# 根目录手工截图（.workbuddy 会话里保存的对比图）
+/fix-*.png

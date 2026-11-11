@@ -297,7 +297,7 @@ export const api: { getImageList(): ...; getH5Config(url: string): ... };
 ```ts
 // src/types/models.ts（现状，保持不变）
 
-/** GET /manage/login 成功的 data（决策：Token 放 data 对象） */
+/** POST /manage/login 成功的 data（决策：Token 放 data 对象；2026-10-23 起密码走 body） */
 export interface LoginResult {
   token: string;          // JWT
   openid?: string;        // 仅 USER 登录返回；ADMIN 登录无此字段

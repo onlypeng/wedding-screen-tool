@@ -36,6 +36,11 @@ const KIN_START_SECTIME = 3600;
 
 /**
  * 第 1 屏：主标题序列 —— 「婚礼·邀请函」+ 日期/农历（复刻 H5 page1）。
+ *
+ * ★ 入场用 `swingIn` 而不是 `swing`：`swing` 的 0% 是 opacity:1（它同时被
+ * `data-sec="shake"` 当待机/退场用，那时元素本来就该看得见）。入场元素带着
+ * `animation-fill-mode: both`，delay 3.5s 就等于「等待期间按 0% 帧显示」——
+ * 实测本屏开头「❤️甜蜜的❤️ / 婚礼 / 邀请函」三行从头就在，和「准备 / 好了吗」压在一起。
  * 日期与农历改为配置驱动（P4-03）：dateShort 直接展示，农历由阳历婚期自动换算。
  * 逐元素 data-sec（docs/10 §4.2-C）：入场后停留 sectime 再退场。
  */
@@ -84,8 +89,14 @@ export default function Section1({ active }: SectionProps) {
           >
             <h4>准备</h4>
           </Anim>
+          {/*
+            ★ 入场方向要跟站位一致：左边这句从**左**边进（bounceInLeft）、右边这句从**右**边进。
+            原来写反了（左边 bounceInRight、右边 bounceInLeft），两句都从屏幕另一端斜穿整屏
+            飞到自己位置，中途在正中相遇 —— 实测 1.85s 两行完全叠在一起（各 48% 交叠）。
+            改成「各从自己那侧进场」后不再穿行，观感也更像「两边一起冒出来」。
+          */}
           <Anim
-            name="bounceInRight"
+            name="bounceInLeft"
             dur="0.5s"
             delay="1.5s"
             sec="bounceOutUp"
@@ -95,7 +106,7 @@ export default function Section1({ active }: SectionProps) {
             <h4>准备</h4>
           </Anim>
           <Anim
-            name="bounceInLeft"
+            name="bounceInRight"
             dur="0.5s"
             delay="1.5s"
             sec="bounceOutDown"
@@ -115,18 +126,23 @@ export default function Section1({ active }: SectionProps) {
             <h4>这</h4>
             <h4 style={{ marginTop: '10%' }}>是一个</h4>
           </Anim>
+          {/*
+            退场用 zoomOut（原地缩小淡出）而不是 zoomOutDown：后者是「边缩边往下掉
+            2000px」，会从 20% 一路掉穿 30% 的「婚礼」——实测 3.95s 那一帧两行压在一起
+            （「❤️甜蜜的❤️」还剩 0.89 不透明度）。原地淡出既没有穿行，收得也更干净。
+          */}
           <Anim
-            name="swing"
+            name="swingIn"
             dur="0.5s"
             delay="3s"
-            sec="zoomOutDown"
+            sec="zoomOut"
             sectime={500}
             style={{ position: 'absolute', top: '20%', width: '100%', textAlign: 'center' }}
           >
             <h4>❤️甜蜜的❤️</h4>
           </Anim>
           <Anim
-            name="swing"
+            name="swingIn"
             dur="0.5s"
             delay="3.5s"
             sec="fadeOutUpBig"
@@ -136,7 +152,7 @@ export default function Section1({ active }: SectionProps) {
             <h4>婚礼</h4>
           </Anim>
           <Anim
-            name="swing"
+            name="swingIn"
             dur="0.5s"
             delay="3.5s"
             sec="fadeOutDownBig"

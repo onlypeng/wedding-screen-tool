@@ -186,4 +186,22 @@ PREPARE stmt FROM @ddl;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- ----------------------------
+-- Table structure for invite_rsvp（RSVP 出席回执，docs/05 N6 本轮补全）
+-- 宾客免注册：浏览器 localStorage 自生成 guest_key（请求头 X-Guest-Key），
+-- 一人一条（guest_key 唯一），重复提交覆盖更新；与小程序 JWT 体系无关。
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `invite_rsvp`  (
+  `id` int(0) NOT NULL AUTO_INCREMENT COMMENT '自增id',
+  `guest_key` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '宾客匿名标识（X-Guest-Key 头）',
+  `name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '称呼（宾客自填）',
+  `attend` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '出席意向：yes/unsure/no',
+  `count` int(0) NULL DEFAULT NULL COMMENT '出席人数（1~20）',
+  `note` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '祝福/备注',
+  `create_date` datetime(0) NULL DEFAULT NULL COMMENT '首次提交时间',
+  `update_date` datetime(0) NULL DEFAULT NULL COMMENT '最近修改时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_invite_rsvp_guest` (`guest_key`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
+
 SET FOREIGN_KEY_CHECKS = 1;

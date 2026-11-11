@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '魏鹏&陈林 的婚礼邀请函',
-  description: '诚挚邀请您参加我们的婚礼',
+  title: '婚礼大屏工具',
+  description: '婚礼邀请函 · 现场大屏 · 互动小程序的一体化工具',
 };
 
 export default function RootLayout({

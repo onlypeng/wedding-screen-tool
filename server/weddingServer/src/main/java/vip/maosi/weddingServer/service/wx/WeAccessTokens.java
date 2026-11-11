@@ -61,6 +61,12 @@ public class WeAccessTokens {
                 if (!jo.has("errcode") || jo.getInt("errcode") == 0) {
                     accessToken = jo.optString("access_token");
                     expiresIn = jo.getLong("expires_in");
+                } else {
+                    // 不打 secret，但要让「凭证错」和「IP 没进白名单」一眼可分：
+                    // 40013=appid/secret 不对；40164=凭证对、但本机公网出口 IP 没写进公众号白名单
+                    log.warn("微信获取 accessToken 失败：appId={} errcode={} errmsg={}",
+                            tokenProp.wechat.publicProgram.appId,
+                            jo.optInt("errcode"), jo.optString("errmsg"));
                 }
             }
         } catch (Exception e) {
@@ -72,7 +78,8 @@ public class WeAccessTokens {
             latch.countDown();
             this.latch = null;
         }
-        log.info("微信获取accessToken: " + accessToken);
+        // 只打长度，不把 token 本身落进日志
+        log.info("微信获取accessToken: " + (accessToken.isEmpty() ? "（空，见上方 warn）" : accessToken.length() + " 字符"));
         return accessToken;
     }
 }

@@ -1,0 +1,98 @@
+<!--
+  默契问答
+  强调色由服务端下发（mini.shake.accent），根节点注入 --wb-accent。
+
+  两条不能反的渲染规则：
+  1. 正确选项只在 revealed=true 时才标 —— 公布前服务端给的 answerIndex 恒为 -1；
+  2. 未出题（roundId=0）与已结束（roundId>0 且 !running）是两件事，文案不同。
+-->
+<view class="wb-page" style="--wb-accent: {{accent}};">
+
+    <!-- L1 页头：与互动中心 / 我的页同一副骨架（共享 .wb-page-head） -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">抢答新人的小问题</view>
+    </view>
+
+    <!--
+      两种「不能答」必须分开说：现场暂停是临时的，站点未开放是这场婚礼没有这个环节。
+    -->
+    <view class="wb-banner wb-banner--warning" wx:if="{{paused}}">主持人已暂停默契问答，稍后再来看看~</view>
+    <view class="wb-banner wb-banner--info" wx:elif="{{!enabled}}">本场暂未开放这个玩法</view>
+
+    <block wx:if="{{enabled}}">
+
+        <!-- L1 等出题 -->
+        <view class="wb-wait" wx:if="{{roundId == 0}}">
+            <view class="wb-wait__icon">
+                <t-icon name="help-circle" size="96rpx" color="{{accent}}" />
+            </view>
+            <view class="wb-wait__title">等主持人出题</view>
+            <view class="wb-wait__hint">题目一到，全场一起抢答</view>
+        </view>
+
+        <block wx:else>
+            <!-- L2 题目与选项 -->
+            <view class="quiz">
+                <view class="quiz-q">{{question}}</view>
+
+                <view class="wb-cd">
+                    <view class="wb-cd__track">
+                        <view class="wb-cd__fill" style="width: {{progress}}%;"></view>
+                    </view>
+                    <view class="wb-cd__text">
+                        <text wx:if="{{running}}">本轮还剩 {{leftSec}} 秒</text>
+                        <text wx:elif="{{revealed}}">主持人已公布答案</text>
+                        <text wx:else>本轮已结束</text>
+                    </view>
+                </view>
+
+                <view class="opt {{answered || !running ? 'opt--locked' : ''}} {{index === myPick ? 'opt--mine' : ''}} {{revealed && index === answerIndex ? 'opt--right' : ''}}"
+                    wx:for="{{options}}" wx:key="*this" data-index="{{index}}" bindtap="onTapOption"
+                    hover-class="opt--hover" hover-stay-time="80">
+                    <view class="opt-no">{{optLabels[index]}}</view>
+                    <view class="opt-text">{{item}}</view>
+                    <t-icon wx:if="{{revealed && index === answerIndex}}" name="check-circle" size="40rpx"
+                        color="{{accent}}" />
+                </view>
+
+                <!-- 作答状态：服务端不下发「我答了没」，只能拿本地那一份说 -->
+                <view class="wb-note" wx:if="{{revealed && myPick === answerIndex}}">答对了，和新人心有灵犀</view>
+                <view class="wb-note" wx:elif="{{revealed && answered}}">答案已公布，和新人的想法差一点</view>
+                <view class="wb-note" wx:elif="{{answered}}">已作答，等主持人公布~</view>
+                <view class="wb-note" wx:elif="{{!running}}">本轮已结束，等下一题吧</view>
+                <view class="wb-note wb-note--tip" wx:else>只能答一次，想好再点</view>
+            </view>
+
+            <!-- L3 全场数据 -->
+            <view class="wb-stat">
+                <view class="wb-stat__item">
+                    <view class="wb-stat__num">{{total}}</view>
+                    <view class="wb-stat__label">参与人数</view>
+                </view>
+                <view class="wb-stat__item">
+                    <view class="wb-stat__num">{{correctCount}}</view>
+                    <view class="wb-stat__label">答对人数</view>
+                </view>
+            </view>
+        </block>
+
+        <!-- L4 默契榜 -->
+        <view class="wb-section">
+            <view class="wb-section-title">默契榜</view>
+            <view class="wb-section-desc" wx:if="{{ranking.length == 0}}">还没有人答对，第一个答对的就是榜一</view>
+
+            <view class="wb-rank" wx:if="{{ranking.length != 0}}">
+                <view class="wb-rank__row {{item.isMe ? 'wb-rank__row--me' : ''}}" wx:for="{{ranking}}" wx:key="rank">
+                    <view class="wb-rank__no {{item.rank <= 3 ? 'wb-rank__no--top' : ''}}">{{item.rank}}</view>
+                    <!-- aspectFit：和弹幕页头像同一条规则 —— 不裁掉排行榜上宾客的脸 -->
+                    <image class="wb-rank__avatar" src="{{item.avatarUrl || defAvatar}}" mode="aspectFit" />
+                    <view class="wb-rank__name">{{item.nickName}}</view>
+                    <view class="wb-rank__value">{{item.secText}} 秒</view>
+                </view>
+            </view>
+        </view>
+
+        <view class="wb-page-foot">榜单按答对的先后排，每轮重新开始</view>
+    </block>
+</view>

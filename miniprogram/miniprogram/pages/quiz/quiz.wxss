@@ -1,0 +1,85 @@
+
+
+/* 等待态图标用共享的 .wb-wait__icon（见 styles/components.wxss） */
+
+/* ==================== 题目区 ==================== */
+
+.quiz {
+    padding: var(--wb-space-8) var(--wb-space-6) var(--wb-space-6);
+    background-color: var(--wb-color-white);
+    border-radius: var(--wb-radius-lg);
+    box-shadow: var(--wb-shadow-sm);
+    margin-bottom: var(--wb-space-6);
+}
+
+.quiz-q {
+    font-size: var(--wb-font-lg);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+    text-align: center;
+}
+
+/* ==================== 选项 ==================== */
+
+.opt {
+    display: flex;
+    align-items: center;
+    padding: var(--wb-space-5) var(--wb-space-6);
+    margin-bottom: var(--wb-space-3);
+    background-color: var(--wb-color-cream-50);
+    border: 2rpx solid var(--wb-color-border);
+    border-radius: var(--wb-radius-md);
+    transition: transform var(--wb-duration-fast) var(--wb-ease-standard);
+}
+
+.opt--hover {
+    transform: scale(0.98);
+    background-color: var(--wb-color-cream-200);
+}
+
+/*
+ * 锁定的三种形态要能叠加看清：
+ * 我选的（--mine）描边强调、正确的（--right）香槟金底、其余的压暗。
+ * 顺序不能反 —— --locked 先铺暗底，后两条再把它盖回来。
+ */
+.opt--locked {
+    opacity: 0.75;
+}
+
+.opt--mine {
+    opacity: 1;
+    border-color: var(--wb-accent);
+    background-color: var(--wb-tint-accent);
+}
+
+.opt--right {
+    opacity: 1;
+    border-color: var(--wb-color-champagne);
+    background: var(--wb-gradient-champagne);
+}
+
+.opt-no {
+    width: 48rpx;
+    height: 48rpx;
+    flex-shrink: 0;
+    margin-right: var(--wb-space-4);
+    border-radius: var(--wb-radius-full);
+    background-color: var(--wb-color-cream-200);
+    color: var(--wb-color-ink-700);
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-semibold);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.opt-text {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--wb-font-md);
+    color: var(--wb-color-ink-900);
+    line-height: var(--wb-lh-base);
+}
+
+/* 作答状态用共享的 .wb-note（见 styles/components.wxss） */

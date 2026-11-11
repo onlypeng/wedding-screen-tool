@@ -1,0 +1,98 @@
+<!--
+  接福气
+  强调色由服务端下发（mini.shake.accent），根节点注入 --wb-accent。
+
+  福袋的位置 / 时机 / 速度**全是本地随机出来的**，不走网络（理由见 catch.ts 文件头）。
+  每个袋子靠内联的 animation-duration / animation-delay 错开，动画本身在 catch.wxss 的
+  @keyframes wb-fall / wb-sway 里。
+-->
+<view class="wb-page" style="--wb-accent: {{accent}};">
+
+    <!-- L1 页头：与互动中心 / 我的页同一副骨架（共享 .wb-page-head） -->
+    <view class="wb-page-head">
+        <view class="wb-page-head__title" wx:if="{{headline}}">{{headline}}</view>
+        <view class="wb-page-head__sub">点福袋，攒福气值</view>
+    </view>
+
+    <view class="wb-banner wb-banner--warning" wx:if="{{paused}}">主持人已暂停接福气，稍后再来看看~</view>
+    <view class="wb-banner wb-banner--info" wx:elif="{{!enabled}}">本场暂未开放这个玩法</view>
+
+    <block wx:if="{{enabled}}">
+
+        <!-- L1 福气值与倒计时 -->
+        <view class="wb-hero">
+            <view class="wb-hero__num">{{myCount}}</view>
+            <view class="wb-hero__label">我的福气值</view>
+
+            <view class="wb-cd">
+                <view class="wb-cd__track">
+                    <view class="wb-cd__fill" style="width: {{progress}}%;"></view>
+                </view>
+                <view class="wb-cd__text">
+                    <text wx:if="{{playing}}">本轮还剩 {{leftSec}} 秒</text>
+                    <text wx:elif="{{roundId == 0}}">等主持人开始~</text>
+                    <text wx:else>本轮已结束</text>
+                </view>
+            </view>
+        </view>
+
+        <!-- L2 飘落区：只有真正在玩的时候才挂上，避免动画在后台空跑 -->
+        <view class="field" wx:if="{{playing}}">
+            <view class="field-hint">点中一个福袋，得一份福气</view>
+            <view class="bag {{item.hit ? 'bag--hit' : ''}}" wx:for="{{bags}}" wx:key="id"
+                style="left: {{item.left}}%; animation-duration: {{item.dur}}ms; animation-delay: {{item.delay}}ms;"
+                data-index="{{index}}" bindtap="onTapBag">
+                <view class="bag-body"
+                    style="animation-duration: {{item.sway}}ms; animation-delay: {{item.delay}}ms;">
+                    <image class="bag-img" src="../../img/gift.png" mode="aspectFit" />
+                </view>
+            </view>
+        </view>
+
+        <!-- L2' 没在飘的时候：说清楚是「还没开始」还是「刚结束」，别给一片空白 -->
+        <view class="wb-wait" wx:elif="{{roundId == 0}}">
+            <view class="wb-wait__icon">
+                <t-icon name="gift" size="96rpx" color="{{accent}}" />
+            </view>
+            <view class="wb-wait__title">等主持人开始</view>
+            <view class="wb-wait__hint">福袋落下来，点中一个就得一份福气</view>
+        </view>
+        <view class="wb-wait" wx:else>
+            <view class="wb-wait__icon">
+                <t-icon name="gift" size="96rpx" color="{{accent}}" />
+            </view>
+            <view class="wb-wait__title">本轮已结束</view>
+            <view class="wb-wait__hint">看看下面的福气榜，等主持人再开一轮</view>
+        </view>
+
+        <!-- L3 全场数据 -->
+        <view class="wb-stat">
+            <view class="wb-stat__item">
+                <view class="wb-stat__num">{{total}}</view>
+                <view class="wb-stat__label">参与人数</view>
+            </view>
+            <view class="wb-stat__item">
+                <view class="wb-stat__num">{{totalCount}}</view>
+                <view class="wb-stat__label">全场福气值</view>
+            </view>
+        </view>
+
+        <!-- L4 福气榜 -->
+        <view class="wb-section">
+            <view class="wb-section-title">福气榜</view>
+            <view class="wb-section-desc" wx:if="{{ranking.length == 0}}">还没有人上榜，第一个点中的就是榜一</view>
+
+            <view class="wb-rank" wx:if="{{ranking.length != 0}}">
+                <view class="wb-rank__row {{item.isMe ? 'wb-rank__row--me' : ''}}" wx:for="{{ranking}}" wx:key="rank">
+                    <view class="wb-rank__no {{item.rank <= 3 ? 'wb-rank__no--top' : ''}}">{{item.rank}}</view>
+                    <!-- aspectFit：和弹幕页头像同一条规则 —— 不裁掉排行榜上宾客的脸 -->
+                    <image class="wb-rank__avatar" src="{{item.avatarUrl || defAvatar}}" mode="aspectFit" />
+                    <view class="wb-rank__name">{{item.nickName}}</view>
+                    <view class="wb-rank__value">{{item.count}} 个</view>
+                </view>
+            </view>
+        </view>
+
+        <view class="wb-page-foot">榜单只统计本轮，每轮重新开始</view>
+    </block>
+</view>

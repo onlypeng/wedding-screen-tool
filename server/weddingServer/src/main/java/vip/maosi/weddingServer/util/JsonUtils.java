@@ -67,6 +67,79 @@ public class JsonUtils {
         return objectMapper.createObjectNode();
     }
 
+    /**
+     * 把旧形状的 {@code invite.photoFocal} 折叠成「按模板分桶」的新形状。
+     *
+     * <p><b>为什么要这一层</b>：{@code invite.photoFocal} 原本是扁平的
+     * {@code {槽位号: {x,y,s}}}，改成 {@code {模板: {槽位号: {x,y,s}}}} 之后，库里若还留着
+     * 旧数据，整份 {@code PublicConfigDto} 会反序列化失败 ——
+     * 而 {@code SiteSettingService.mergeInto} 的兜底是「失败就返回 yaml 默认」，
+     * 结果是<b>连同地图 Key、品牌文案在内一整份后台保存值全部消失</b>。
+     * 所以在下发前先把形状掰正，旧的 measured 值也不会丢：折叠到当前选用的模板名下
+     * （那本来就是在那个模板里调出来的）。
+     *
+     * <p>形状判据：value 是带 {@code x/y/s} 字段的对象 ⇒ 它本身是个焦点（旧形）；
+     * 否则当作某个模板的桶（新形）原样保留。两种并存时以新形为准 ——
+     * 同槽位已有新值时不再被旧值覆盖。
+     *
+     * @param root 合并后的整棵配置树（不会被改动）
+     * @return 归一化后的树；无需改动时原样返回
+     */
+    public static JsonNode normalizePhotoFocal(JsonNode root) {
+        if (root == null || !root.isObject()) return root;
+        JsonNode invite = root.get("invite");
+        if (invite == null || !invite.isObject()) return root;
+        JsonNode focal = invite.get("photoFocal");
+        if (focal == null || !focal.isObject()) return root;
+
+        boolean hasLegacy = false;
+        Iterator<Map.Entry<String, JsonNode>> probe = focal.fields();
+        while (probe.hasNext()) {
+            if (isFocalNode(probe.next().getValue())) {
+                hasLegacy = true;
+                break;
+            }
+        }
+        if (!hasLegacy) return root;
+
+        JsonNode layoutNode = invite.get("layout");
+        String layout =
+                (layoutNode != null && layoutNode.isTextual() && !layoutNode.asText().isBlank())
+                        ? layoutNode.asText()
+                        : "classic";
+
+        ObjectNode next = newObject();
+        ObjectNode bucket = newObject();
+        JsonNode exist = focal.get(layout);
+        if (exist != null && exist.isObject()) bucket.setAll((ObjectNode) exist);
+
+        Iterator<Map.Entry<String, JsonNode>> it = focal.fields();
+        while (it.hasNext()) {
+            Map.Entry<String, JsonNode> entry = it.next();
+            String key = entry.getKey();
+            JsonNode value = entry.getValue();
+            if (isFocalNode(value)) {
+                if (!bucket.has(key)) bucket.set(key, value.deepCopy());
+            } else if (!key.equals(layout)) {
+                next.set(key, value.deepCopy());
+            }
+        }
+        next.set(layout, bucket);
+
+        ObjectNode inviteNext = newObject();
+        inviteNext.setAll((ObjectNode) invite);
+        inviteNext.set("photoFocal", next);
+        ObjectNode rootNext = newObject();
+        rootNext.setAll((ObjectNode) root);
+        rootNext.set("invite", inviteNext);
+        return rootNext;
+    }
+
+    /** 是否形如一个焦点 {@code {x,y,s}}（用它区分「焦点」与「某模板的桶」） */
+    private static boolean isFocalNode(JsonNode node) {
+        return node != null && node.isObject() && (node.has("x") || node.has("y") || node.has("s"));
+    }
+
     /** 任意对象转树模型（序列化失败返回 null）。 */
     public static JsonNode toNode(Object any) {
         try {

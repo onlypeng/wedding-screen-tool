@@ -17,6 +17,22 @@ import type {
 } from '@/types/models';
 
 /**
+ * 当前张的相框尺寸（供 `--frame-w/h` 用）。
+ *
+ * <p>2026-11-07：**并排两张已整套删除**（用户：「去除同时显示多张图片的功能，因为在多个
+ * 不同大小屏幕时会导致进度冲突」）。当时它靠"这块屏按自己舞台几何算一格放几张、再由服务端
+ * 按这个数跳步"，多块不同尺寸的屏同时在线时，谁报的 span 都只是**它自己**的几何，
+ * 服务端只能采信最后一条 —— 于是推进节拍跟其中任何一块屏都对不齐，进度必然冲突。
+ * 现在一格恒定一张，所有屏共用同一个 index，语义回到最简单也最不会出错的形态。
+ */
+function frameBoxOf(img: HTMLImageElement | undefined): { w: number; h: number } | null {
+  if (!img || !img.complete || !img.naturalWidth) return null;
+  const w = img.offsetWidth;
+  const h = img.offsetHeight;
+  return w && h ? { w, h } : null;
+}
+
+/**
  * 大屏照片轮播（PORT-SC-2 + 一期 SC1-FE-3，等价升级 screen/components/Images.vue）。
  *
  * 与主仓库的差异（零新增依赖的约束下用原生 CSS 重实现）：
@@ -189,6 +205,32 @@ function clampTransitionMs(value: number | undefined): number {
   return Math.min(Math.max(Math.round(value), TRANSITION_MS_MIN), TRANSITION_MS_MAX);
 }
 
+/**
+ * 擦除类特效：入场那张**从第一帧就是不透明的**（靠 clip-path / mask 掀开去盖旧的），
+ * 所以「旧图还没走、新图已经半透」这种重影本来就不会发生 —— 它们不参与
+ * 「按尺寸差收缩重叠」的调整（延迟它们只会露出空档）。
+ */
+const COVER_FX = new Set(['fx-reveal', 'fx-iris', 'fx-blinds', 'fx-curtain']);
+
+/**
+ * 「画面尺寸差多少」的判定区间（宽高比之比）。
+ *
+ * <p>1.25 以下视为「差不多大」，保持纯交叉淡化；1.9 以上视为「一大一小」，
+ * 收缩到几乎不重叠。中间线性过渡。实测竖图 0.56 换横图 2.0 时比值 3.57 ⇒ 满档。
+ */
+const FX_JUMP_MIN_RATIO = 1.25;
+const FX_JUMP_MAX_RATIO = 1.9;
+
+/**
+ * 入场动画**第一帧就不是全透明**的几款（0.3~0.4）。
+ *
+ * <p>它们靠「半透明模糊 / 侧转」进场，正常切换时这份透明度制造层次；但在
+ * 「一大一小」的收缩节奏里，新图会先被延迟一段 —— 延迟期间 `animation-fill-mode: both`
+ * 会一直停在这个 0.3~0.4 的起始帧上，于是「旧图还很亮 + 新图已经三成」又变成重影。
+ * 给这几款的相框再加一层纯透明度的「补帘」（`data-xf-veil`），把延迟期压到 0。
+ */
+const IN_VISIBLE_FX = new Set(['fx-blur', 'fx-coverflow', 'fx-stack']);
+
 /** 遮罩不透明度兜底与夹取区间（%）—— 与 `screenConsole.clampMaskOpacity` 同口径 */
 const MASK_OPACITY_FALLBACK = 60;
 
@@ -319,6 +361,22 @@ export default function ImagesCarousel({
   /** 连 Base64 兜底都取不到的图片 id（离线占位层的判定依据；成功加载即移除） */
   const [brokenIds, setBrokenIds] = useState<Set<number>>(new Set());
   /**
+   * 「当前张加载完了，请重新量一次相框尺寸」的信号。
+   *
+   * <p>为什么需要它：图片 `load` **不会**改 `class/style/src` 三个属性，
+   * 而下面的测量 effect 只在 `index / template / displayMode` 变化时重跑 ⇒
+   * 首图解码完成的那一刻没有任何东西叫它重新量。
+   */
+  const [measureTick, setMeasureTick] = useState(0);
+  /**
+   * 是否**并排显示两张**（舞台很宽/很高、单张很窄时）。
+   *
+   * <p>判定放在量尺寸的那个 effect 里（需要照片的 naturalWidth/Height 与舞台内容盒），
+   * 且判据只看「照片宽高比 vs 舞台宽高比」——不看渲染宽度，否则并排之后
+   * 占用率变高、又会被判回单张，来回抖。
+   */
+
+  /**
    * 每张图的「智能聚焦 / 主色」检测结果，按 `src` 缓存。
    *
    * <p>只在真的用得上时才算（显示方式=智能聚焦，或遮罩=图片主色渐变）：一次 112px 的
@@ -336,6 +394,18 @@ export default function ImagesCarousel({
   imagesRef.current = images;
   const onImagesChangeRef = useRef(onImagesChange);
   onImagesChangeRef.current = onImagesChange;
+
+  /**
+   * 每张照片的**固有宽高比**（`naturalWidth / naturalHeight`），按 `src` 缓存。
+   *
+   * <p>只有一个用途：判断「上一张与当前张的**画面尺寸差多少**」，据此决定切换时
+   * 两张照片要不要重叠（见下面 `fxJumpT`）。所有 slide 的 `<img>` 都渲染、
+   * 也都会加载，顺手在 `onLoad` 记一笔即可，不需要额外请求或测量。
+   *
+   * <p>查不到（还没解码）时取**中档**而不是「尺寸相同」—— 理由见 `fxJumpT` 里的注释：
+   * 猜成「一样大」会退回到重影，猜成「一大一小」只是切换变成先出后进，后者可接受。
+   */
+  const aspectsRef = useRef<Map<string, number>>(new Map());
 
   const template = normalizeTemplate(display?.template);
   const effect = display?.effect || 'fade';
@@ -355,13 +425,18 @@ export default function ImagesCarousel({
   const maskColor = display?.maskColor || '#101018';
   /** 遮罩要不要装配：关掉、「照片铺满」与「全屏相框」三种情况都不装（与后台联动同一口径） */
   const showMask = needsMask(mask, displayMode, template);
+  /**
+   * 「宽屏并排」总开关（图片控制台 →「样式」里可关）。
+   *
+   * 缺字段按**开**处理：老配置里没有这个键，而并排是用户要的默认行为；
+   * 关掉就是永远单张（适合「一张一张慢慢看」的场合）。
+   */
 
   /** 本帧的入场动画类（random 由服务端走带号推导，所有屏一致） */
   const fxClass =
     effect === 'random' ? randomFx(photo?.seq ?? 0) : EFFECT_FX[effect] || 'fx-fade';
   /** 与入场配对的出场动画类（`fx-zoom` → `lv-zoom`） */
   const leaveClass = `lv-${fxClass.slice(3)}`;
-
   /**
    * 刚被换下的那张（播配对出场动画）。
    * 只记下标：它用的动画与「当前张正在用的入场动画」天然成对，不必再单独存一份。
@@ -426,21 +501,72 @@ export default function ImagesCarousel({
     if (!root) return;
     // 动画期间 MutationObserver 会高频触发，合到下一帧统一量一次
     let rafId = 0;
+    /**
+     * 首图还没解码完时的重试计时器。
+     *
+     * ★ 为什么必须有它（2026-11-05 实锤「图片在大屏上显示不正常」）：
+     * 这个 effect 的依赖是 `index / template / displayMode`，而**首次**跑起来时
+     * 照片列表往往还在路上（`images.length === 0`，一个 slide 都没有），或者
+     * 首图 `<img>` 已经挂上但还没解码（`offsetWidth === 0`）。两种情况都会让
+     * {@link write} 提前 return —— 而此时**没有任何后续触发器**：
+     *   · `ResizeObserver` 只 observe `root`，root 是 `inset: 0`，尺寸从不变化；
+     *   · `MutationObserver` 只监听 `class/style/src` 三个属性，
+     *     图片列表**新增子节点**（childList）不在监听范围内；
+     *   · 图片 `load` 完也不会改这三个属性。
+     * 于是 `--frame-w/--frame-h` 永远停在空串 ⇒ `.carousel-card-bg` 的
+     * `width: calc(0px + 2 * var(--ring))` 算出 **0×0**：金色 / 霓虹 / 复古 /
+     * 杂志 / 胶片 / 悬浮投影这六套模板的「相框底色」整块消失，照片看着就是
+     * 「裸着浮在星空上」，而代码本身零报错、接口全 200 —— 只能靠实测发现。
+     * 表现为**偶发**（快的时候首次就量到了，就正常）。
+     */
+    let retryId = 0;
     const write = () => {
       rafId = 0;
-      const img = root.querySelector<HTMLElement>('.carousel-slide.active .carousel-img');
+      const img = root.querySelector<HTMLImageElement>('.carousel-slide.active .carousel-img');
       if (!img) return;
+      /*
+       * ★ 必须先确认「图真的解码好了」再量。
+       *
+       * 没解码的 `<img>` **不是 0×0**：`display:block` + `max-width:100%` 会让它按
+       * 容器宽度铺开（实测 1600×900）——于是量出来的是**整块舞台**的尺寸，
+       * 写进 `--frame-w/h` 后相框底色（gold / neon / vintage / magazine）会变成
+       * 一大块盖住整屏的色板。所以判据是 `complete && naturalWidth`，不是 `width > 0`。
+       */
+      if (!img.complete || !img.naturalWidth) {
+        scheduleRetry();
+        return;
+      }
       // 布局尺寸：不受照片自己的入场 / 出场动画影响（那正是相框不该跟着变的量）
-      const w = img.offsetWidth;
-      const h = img.offsetHeight;
-      if (!w || !h) return;
+      const box = frameBoxOf(
+        root.querySelector<HTMLImageElement>('.carousel-slide.active .carousel-img') ?? undefined,
+      );
+      if (!box) {
+        scheduleRetry();
+        return;
+      }
       // 只在真的变了才写，避免每帧都触发样式重算
-      const next = `${w}px`;
-      const nextH = `${h}px`;
+      const next = `${box.w}px`;
+      const nextH = `${box.h}px`;
       if (root.style.getPropertyValue('--frame-w') === next
         && root.style.getPropertyValue('--frame-h') === nextH) return;
       root.style.setProperty('--frame-w', next);
       root.style.setProperty('--frame-h', nextH);
+    };
+    /** 图还没解码：每 120ms 重试一次（最多 ~5s），成功了走下一轮 sync() */
+    const scheduleRetry = () => {
+      if (retryId) return;
+      let tries = 0;
+      const retry = () => {
+        retryId = 0;
+        tries += 1;
+        const el = root.querySelector<HTMLImageElement>('.carousel-slide.active .carousel-img');
+        if (el && el.complete && el.naturalWidth && el.offsetWidth && el.offsetHeight) {
+          sync();
+          return;
+        }
+        if (tries < 40) retryId = window.setTimeout(retry, 120);
+      };
+      retryId = window.setTimeout(retry, 120);
     };
     const sync = () => {
       if (rafId) return;
@@ -449,15 +575,22 @@ export default function ImagesCarousel({
     sync();
     const ro = new ResizeObserver(sync);
     ro.observe(root);
-    // 照片换张（容器尺寸不变）时 ResizeObserver 不会触发，补一个子树的变更监听
+    // 照片换张（容器尺寸不变）时 ResizeObserver 不会触发，补一个子树的变更监听。
+    // ★ `childList: true` 不能省：照片列表是异步到达的，新增 slide 节点只走 childList。
     const mo = new MutationObserver(sync);
-    mo.observe(root, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'src'] });
+    mo.observe(root, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'src'],
+    });
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (retryId) window.clearTimeout(retryId);
       ro.disconnect();
       mo.disconnect();
     };
-  }, [index, template, displayMode]);
+  }, [index, template, displayMode, measureTick]);
 
   /** 落库一份列表（元信息与整包两条路共用）：换列表、清失败标记、通知父页预取地址 */
   const applyList = useCallback((list: SlideImage[]) => {
@@ -558,6 +691,63 @@ export default function ImagesCarousel({
   const activeImage = images[index] ?? null;
   /** 刚被换下的那张（独立铺底层的「淡出方」；列表变短时下标会越界，故用 ?? null 兜底） */
   const leavingImage = leavingIndex != null ? images[leavingIndex] ?? null : null;
+
+  /**
+   * 切换节奏：两张照片「差不多大」时才交叉淡化，「一大一小」时改成**先清场再上片**。
+   *
+   * <h3>为什么必须按尺寸差区分（2026-11-07 用户「小图切大图时，小图还不消失」）</h3>
+   * 相框是**内容尺寸**的（见 `.carousel-frame` 的注释），所以每张照片在屏幕上占的
+   * 矩形大小并不一样。原来的切换是「旧的整段保持不透明、只在末尾归零 + 新的从 0 淡入」，
+   * 两张一样大时看着没问题（新的那张盖住旧的），可**小图换大图**时中间那一两百毫秒
+   * 是：小图 0.94 亮度 + 大图 0.34 亮度叠在一起 —— 实测 t=227ms 就是这个数，
+   * 现场看就是「小照片还没走，大照片已经淡着压上来」的重影。
+   *
+   * <p>解法是把重叠量做成**尺寸差的函数**：
+   * <ul>
+   *   <li>尺寸接近（宽高比差 < 1.25）→ 保持原来的交叉淡化（最优雅）；</li>
+   *   <li>差得越多 → 旧图越早淡完、新图越晚开始，极端情况重叠只剩 5%（几乎「先清场」）；</li>
+   *   <li>渐变区间 1.25 ~ 1.9 之间线性过渡，避免在某个比例上「突然换挡」。</li>
+   * </ul>
+   *
+   * <p>三个尺寸由 CSS 变量交给 globals.css：`--xf-out-ms`（旧图淡出时长）、
+   * `--xf-in-delay` / `--xf-in-ms`（新图延迟与时长）。总时长仍等于 `transitionMs`，
+   * 不会因为这次优化把切换整体拖长。
+   *
+   * <p>两种情况下**不调整**（恒 0）：
+   * <ul>
+   *   <li>铺满 / 智能聚焦（`displayMode !== 'contain'`）：两张都占满舞台，尺寸一样；</li>
+   *   <li>擦除类特效（`fx-reveal / iris / blinds / curtain`）：入场那张**从第一帧就是不透明的**，
+   *       靠 `clip-path` / `mask` 掀开把旧的盖住，本来就不存在重影；给它们延迟反而会露出空档。</li>
+   * </ul>
+   */
+  const fxJumpT = (() => {
+    if (!leavingImage || !activeImage || leavingImage.id === activeImage.id) return 0;
+    if (displayMode !== 'contain') return 0;
+    if (COVER_FX.has(fxClass)) return 0;
+    const a1 = aspectsRef.current.get(leavingImage.src);
+    const a2 = aspectsRef.current.get(activeImage.src);
+    /*
+     * 有一张还没解码（刚打开大屏、这张还没轮到下载）⇒ 不知道尺寸差。
+     * 这里取一个**偏保守的中档**而不是 0：
+     *   猜小了（当成一样大）→ 又变回「小图还亮着」的重影，代价最贵；
+     *   猜大了（当成一大一小）→ 只是把切换做成了「先出后进」，观感仍成立。
+     * 等这张照片 load 完（onLoad 会 setMeasureTick 触发重渲染），下一帧就会用真实值。
+     */
+    if (!a1 || !a2) return 0.5;
+    const ratio = Math.max(a1, a2) / Math.min(a1, a2);
+    return Math.min(1, Math.max(0, (ratio - FX_JUMP_MIN_RATIO) / (FX_JUMP_MAX_RATIO - FX_JUMP_MIN_RATIO)));
+  })();
+  /** 旧图淡出时长：t=1 时缩到 45%（先清场） */
+  const xfOutMs = Math.round(transitionMs * (1 - 0.55 * fxJumpT));
+  /** 新图延迟：t=1 时 42%（比旧图结束早一点点，留 ~3% 重叠，避免中间空一帧） */
+  const xfInDelay = Math.round(transitionMs * 0.42 * fxJumpT);
+  /** 新图时长：补到总时长为止（不把整场切换拉长） */
+  const xfInMs = Math.max(1, transitionMs - xfInDelay);
+  /**
+   * 需要给相框补一层「延迟期全透明」的帘子吗 —— 只有那几款首帧就带 0.3~0.4 透明度的
+   * 特效需要（见 IN_VISIBLE_FX）。其余特效首帧 opacity 为 0，延迟期间本来就看不见。
+   */
+  const xfInVeil = fxJumpT > 0 && IN_VISIBLE_FX.has(fxClass);
   /**
    * 遮罩的「正在淡出」态 —— 只为了**点停止时不要闪一下**。
    *
@@ -670,10 +860,20 @@ export default function ImagesCarousel({
       data-hidden={hidden ? 'true' : 'false'}
       data-yielded={yielded ? 'true' : 'false'}
       data-fx={fxClass}
+      // 本次切换的「尺寸差档位」0~1（0 = 一样大，1 = 一大一小）。排查现场观感时直接读它。
+      data-fx-jump={fxJumpT.toFixed(2)}
+      // 已知宽高比的张数（< 2 就说明还没解码完，此时按「尺寸相同」处理）
+      data-aspects-known={aspectsRef.current.size}
+      // 首帧就半透明的那几款特效，在「一大一小」时给相框补一层延迟期全透明的帘子
+      data-xf-veil={xfInVeil ? '1' : '0'}
       style={
         {
           '--carousel-ms': `${transitionMs}ms`,
           '--kb-ms': `${clampKbMs(photo?.intervalSec)}ms`,
+          // 切换节奏（见 fxJumpT 的说明）：尺寸差越大，旧图越早淡完、新图越晚开始
+          '--xf-out-ms': `${xfOutMs}ms`,
+          '--xf-in-ms': `${xfInMs}ms`,
+          '--xf-in-delay': `${xfInDelay}ms`,
         } as unknown as CSSProperties
       }
     >
@@ -802,7 +1002,10 @@ export default function ImagesCarousel({
                       环厚 —— 于是底色永远紧贴照片，不会在照片左右两侧露出
                       「contain 留白」那一大圈（卡片本身是撑满 stage-pad 的）。
                       相框装饰（胶片齿孔、杂志金线、暗角）也都以它为基准。 */}
-                  <div className="carousel-frame">
+                  <div
+                    className="carousel-frame"
+                    // 并排模式由 JS 判定（舞台很宽/很高 + 单张很窄），CSS 见 globals.css
+                  >
                     <span className="carousel-card-bg" aria-hidden="true" />
                     {/* 统一使用原生 <img>（架构要求），关闭 Next 图片优化 */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -812,6 +1015,19 @@ export default function ImagesCarousel({
                       alt={image.filename}
                       draggable={false}
                       decoding="async"
+                      /*
+                       * 当前张优先下载。
+                       *
+                       * 25 个 slide 都是 `position:absolute; inset:0`，全部落在视口内 ⇒
+                       * 浏览器会把 25 张（现场约 7 MB）**同时**排进队列，当前张排在第 9 位
+                       * 时要等前面 8 张先下完。实测「大屏刚打开」有 5~6 秒是只有动态背景、
+                       * 没有照片 —— 现场看着就是「图片没出来」。
+                       *
+                       * 用 `fetchpriority`（小写、走展开传参）而不是 `loading="lazy"`：
+                       * 全部在视口内，lazy 不会延后任何一张，只有优先级有用。
+                       * React 18.2 还不认 `fetchPriority` 驼峰写法，会报 unknown prop 警告。
+                       */
+                      {...({ fetchpriority: active ? 'high' : 'low' } as unknown as Record<string, string>)}
                       style={focusStyle}
                       // 焦点百分比 + 检测来源，方便现场排查「为什么裁到了这儿」（回归脚本也读它）
                       data-focus={
@@ -819,6 +1035,17 @@ export default function ImagesCarousel({
                           ? `${insight.x},${insight.y},${insight.via}`
                           : undefined
                       }
+                      // 当前张解码完成 → 让相框重新量一次尺寸。
+                      // 图片 load 不改 class/style/src，MutationObserver 收不到这个信号。
+                      // 顺带把固有宽高比记进表：切换时要按「两张照片的画面尺寸差」决定重叠量
+                      // （见 fxJumpT），而那时再去读 naturalWidth 属于跨帧读取，来不及。
+                      onLoad={(e) => {
+                        const el = e.currentTarget;
+                        if (el.naturalWidth && el.naturalHeight) {
+                          aspectsRef.current.set(image.src, el.naturalWidth / el.naturalHeight);
+                        }
+                        setMeasureTick((n) => n + 1);
+                      }}
                       onError={() => handleError(image.id)}
                     />
                   </div>

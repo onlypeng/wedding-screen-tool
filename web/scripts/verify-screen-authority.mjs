@@ -30,7 +30,7 @@ const check = (name, ok, extra = '') => {
   if (!ok) failures += 1;
 };
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(ADMIN_PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: ADMIN_PWD }) })).json();
 const token = login?.data?.token;
 if (!token) throw new Error('登录失败');
 const auth = { Authorization: `Bearer ${token}` };

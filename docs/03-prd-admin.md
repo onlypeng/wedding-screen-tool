@@ -57,7 +57,8 @@
 
 | # | 功能 | 后端接口 | 优先级 | 验收标准（Given-When-Then） |
 | --- | --- | --- | --- | --- |
-| F1 | **管理登录** | `GET /manage/login?pwd=`（公开，响应 `data.token/role/expiresIn`） | P0 | Given 我在 `/admin` 且未持有 adminToken；When 输入错误密码提交；Then 提示「密码错误」且停留登录页。When 输入正确密码提交；Then `data.token` 存入本地 adminToken 并进入后台主界面。 |
+| F1 | **管理登录** | `POST /manage/login`（body `{pwd}`，公开，响应 `data.token/role/expiresIn`；2026-10-23 安全改造，原 GET 查询串传口令已废弃） | P0 | Given 我在 `/admin` 且未持有 adminToken；When 输入错误密码提交；Then 提示「密码错误」且停留登录页。When 输入正确密码提交；Then `data.token` 存入本地 adminToken 并进入后台主界面。 |
+| F1b | **数据备份**（2026-10-24 新增） | `POST /admin/api/db/backup`（sqlite：`VACUUM INTO` 在线一致性备份到 `data/backup/`，保留最近 10 份；MySQL：明确返回 unsupported，备份归数据库侧）；`GET /admin/api/db/backups` 列表 | P1 | Given 进入「概览」；When 点「立即备份」；Then 出现备份文件与体积，列表可查；MySQL 数据源时明确提示用数据库自有备份。 |
 | F2 | **后台框架 + 鉴权守卫** | —（纯前端） | P0 | Given 已登录；When 进入 `/admin`；Then 显示后台主界面（Tab 导航 + 内容区）。Given 未登录/Token 已失效（HTTP 401）；When 访问 `/admin` 或任一管理接口返回 401；Then 清除本地 adminToken、渲染登录表单，并提示「登录已过期，请重新登录」。 |
 | F3 | **中奖人管理** | 列表 `GET /activity/getActivityWinList?code=timePrize`；标记 `GET /manage/isget?openid=&state=`（ADMIN） | P0 | Given 已登录；When 进入「中奖人」Tab；Then 展示中奖人列表（头像/昵称/奖品/份数/是否已领取开关）。When 在搜索框输入关键字；Then 前端过滤出匹配昵称的行（无需请求后端）。When 切换某人「已领取」开关；Then 调用 `/manage/isget` 成功后开关状态保持，刷新后一致；失败则回滚开关并提示后端 `msg`。 |
 | F4 | **弹幕管理** | 列表 `GET /bullet/getBulletList?pageNum=&pageSize=&flag=0`（公开）；禁用 `GET /bullet/banUserByBulletId?bulletId=&isBan=`（ADMIN） | P0 | Given 已登录；When 进入「弹幕」Tab；Then 分页展示全部弹幕（含被禁言用户）：头像/昵称/内容/时间/禁用状态开关。When 点击「加载更多」；Then 追加下一页（每页 20）。When 切换某人禁用开关并**二次确认**；Then 成功后该行禁用状态即时更新；取消则不发起请求。被禁言用户行有明确视觉标识（灰显/标签）。 |

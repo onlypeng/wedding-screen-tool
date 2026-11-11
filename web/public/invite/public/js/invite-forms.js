@@ -96,8 +96,14 @@
     var state = { attend: 'yes', count: 1, loaded: false };
 
     // —— 字段：称呼
+    // 一客一链接：?to= 带来的姓名预填（清洗规则唯一实现在 InviteCommon.guestName，
+    // 这里不重复实现；拿不到 common 的页面就不预填，绝不本地再抄一份）。
+    var urlName = (global.InviteCommon && global.InviteCommon.guestName)
+      ? global.InviteCommon.guestName() : null;
+    if (urlName) state.name = urlName;
     var nameIn = el('input', 'ivf-input');
     nameIn.type = 'text'; nameIn.maxLength = 32; nameIn.placeholder = '怎么称呼您？（选填）';
+    nameIn.value = state.name || '';
 
     // —— 字段：是否出席（分段选择）
     var seg = el('div', 'ivf-seg');
@@ -213,10 +219,11 @@
         var mine = body && body.code === 200 ? body.data : null;
         if (!mine) return;
         state.loaded = true;
-        state.name = mine.name || '';
+        // 宾客自己填过的优先；没填过就留住 ?to= 预填的姓名（别被空值清掉）
+        state.name = mine.name || state.name || '';
         state.attend = ATTEND_LABEL[mine.attend] ? mine.attend : 'yes';
         setCount(Number(mine.count) || 1);
-        nameIn.value = mine.name || '';
+        nameIn.value = state.name;
         noteIn.value = mine.note || '';
         refreshSeg();
         renderDone(false);   // 已填过：直接展示完成态

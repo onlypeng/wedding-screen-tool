@@ -23,22 +23,44 @@ const LOCAL_HOST_PATTERN = /\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/;
  *   <li>配置成别的域名或 IP（如生产同域）→ 不含本机主机名，正则不匹配 → 原样返回。</li>
  * </ul>
  *
- * <p>注意：本工程后端 CORS 为全放行（`CorsConfig` 的 `allowedOriginPattern("*")`），
- * 因此跨源直连后端可用；若将来收紧 CORS，局域网调试需改为同源反代方案。
+ * <p>★ 改写必须**连协议一起改**，不能只换主机名：早期实现只把 `//localhost:8899`
+ * 换成 `//{hostname}`，协议仍是 `http`。宾客用 `https://ws.ylpxz.top/invitation`
+ * 打开邀请函时，页面里就变成 `http://ws.ylpxz.top/...` —— **HTTPS 页面发 HTTP 请求
+ * 是 mixed content，浏览器直接拦掉**（接口一个都不通、控制台只留一行 "blocked"，
+ * 而服务器侧日志一切正常，极易误判成后端挂了）。所以这里按页面协议映射：
+ * `https:` → `https` / `wss`，`http:` → `http` / `ws`。
+ *
+ * <p>同源请求由 `next.config.mjs` 的 `rewrites` 在**服务端**转发到后端（浏览器不直连 8899），
+ * 因此不需要后端额外开 CORS；WS 的 upgrade 仍需部署层反代支持（见 deploy-checklist.md）。
+ *
+ * <p><b>★ 为什么用 `location.host` 而不是 `hostname`（2026-11-05 修正）</b>：
+ * `hostname` **不含端口**，改写后会把端口一起丢掉 —— 只要页面不是跑在 80/443 上就全错：
+ * 局域网 `http://192.168.10.13:3000/admin` 会变成 `http://192.168.10.13`（打到 80 端口），
+ * 非标反代 `https://ws.ylpxz.top:8443` 会变成 `https://ws.ylpxz.top`（打到 443）。
+ * 两者都表现为「接口全挂」，而后端日志里一条请求都没有。
+ * `host` 带端口，同源语义才对得上——rewrites 是按路径转发的，与端口无关。
  */
-function toViewerHost(url: string): string {
+function toViewerHost(url: string, secureScheme: string, insecureScheme: string): string {
   if (typeof window === 'undefined') return url;
   const hostname = window.location.hostname;
   if (!hostname || LOCAL_HOSTNAMES.includes(hostname)) return url;
-  return url.replace(LOCAL_HOST_PATTERN, `//${hostname}`);
+  if (!LOCAL_HOST_PATTERN.test(url)) return url;
+  // 只换「协议 + 主机:端口」，路径原样保留（WS 的 /ws/weddingShow 要留着）
+  const tail = url.replace(/^[^:]+:\/\/[^/]+/, '');
+  const scheme = window.location.protocol === 'https:' ? secureScheme : insecureScheme;
+  return `${scheme}://${window.location.host}${tail}`;
 }
 
 export const API_BASE_URL: string = toViewerHost(
   process.env.NEXT_PUBLIC_API_BASE_URL ?? FALLBACK_API_BASE_URL,
+  'https',
+  'http',
 );
 
 export const WS_URL: string = toViewerHost(
   process.env.NEXT_PUBLIC_WS_URL ?? FALLBACK_WS_URL,
+  'wss',
+  'ws',
 );
 
 /**

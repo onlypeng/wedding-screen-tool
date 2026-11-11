@@ -34,13 +34,25 @@ import MediaPreviewModal from './MediaPreviewModal';
 import type { MediaPreviewItem } from './MediaPreviewModal';
 import type { ConsoleCtx } from './consoleTypes';
 
-/** 循环四态（顺序与参考实现一致：单击依次切换） */
+/**
+ * 循环四态（顺序与参考实现一致：单击依次切换）。
+ *
+ * 2026-10-28 用户要求「循环不用显示文字，只显示图标」：按钮上只放图标，
+ * 文字进 `title` / `aria-label` / toast —— 三张媒体卡等宽后按钮行本来就紧，
+ * 「🔁 顺序播放」四个字会把整行挤到换行。
+ */
 const MODE_CYCLE = ['single', 'sequence', 'random', 'once'] as const;
-const MODE_LABEL: Record<string, string> = {
-  single: '🔂 单曲循环',
-  sequence: '🔁 顺序播放',
-  random: '🔀 随机播放',
-  once: '➡️ 单次播放',
+const MODE_ICON: Record<string, string> = {
+  single: '🔂',
+  sequence: '🔁',
+  random: '🔀',
+  once: '➡️',
+};
+const MODE_TEXT: Record<string, string> = {
+  single: '单曲循环',
+  sequence: '顺序播放',
+  random: '随机播放',
+  once: '单次播放',
 };
 
 /**
@@ -91,9 +103,26 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
   const [dragSec, setDragSec] = useState<number | null>(null);
   const [preview, setPreview] = useState<MediaPreviewItem | null>(null);
 
+  /**
+   * 歌单（已去重）。
+   *
+   * <p>★ 去重不是洁癖（2026-11-07 用户「音乐列表无法移除歌曲」）：早先「导入歌曲」允许把
+   * 同一首重复追加，库里真的存成 `[10, 42, 42, 10]` 这种形状。列表项 key 一旦取
+   * `id-url`，两条同曲就是**同一个 key**，React 复用节点时把多出来的行留在 DOM 里 ——
+   * 于是点了 🗑 服务端已经存好了新歌单，屏幕上那首歌还在（还多出一行）。
+   * 现在读的时候就去重，任何一次保存都会把干净的列表写回库。
+   */
   const playlist = useMemo<PublicTrack[]>(() => {
     const list = screenCfg?.musicPlaylist ?? [];
-    if (list.length) return list;
+    if (list.length) {
+      const seen = new Set<string>();
+      return list.filter((t) => {
+        const k = `${t.id}|${t.url}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
     if (screenCfg?.musicUrl) {
       return [{ id: 0, url: screenCfg.musicUrl, name: screenCfg.musicName || '背景音乐' }];
     }
@@ -115,7 +144,19 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     if (duration > 0) lastDurRef.current = duration;
   }, [duration]);
   const shownDuration = duration > 0 ? duration : lastDurRef.current;
-  const playhead = dragSec ?? music?.current ?? 0;
+  /**
+   * 播放头。
+   *
+   * ★ `stopped` 时**一律归 0**（2026-11-06 用户「停止按钮进度条不归 0」）：
+   * 服务端 `onMusicCtrl('stop')` 已经把 `position` 清零，但盘上还会残留最后一次
+   * 上行上报的 `current`；再加上拖动中的本地值 `dragSec` —— 只要它没被清掉，
+   * 进度条就一直停在上次的秒数，「已经停了」这件事在界面上看不出来。
+   */
+  const playhead = dragSec ?? (music?.stopped ? 0 : music?.current ?? 0);
+  /** 进入停止态 / 换曲（seq 变）后，本地拖动值必须作废，否则它会一直盖住权威值 */
+  useEffect(() => {
+    if (music?.stopped) setDragSec(null);
+  }, [music?.stopped]);
 
   // 记住「正在放的是哪一首」：本机推的、别的终端推的（只要它还在歌单里）都记，
   // 供「曲目丢了以后点 ▶」兜底重推。
@@ -168,7 +209,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     const nextMode = MODE_CYCLE[(idx + 1) % MODE_CYCLE.length];
     try {
       await applyPatch({ musicMode: nextMode }, true);
-      showToast(`播放模式：${MODE_LABEL[nextMode] ?? nextMode}`);
+      showToast(`播放模式：${MODE_TEXT[nextMode] ?? nextMode}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '切换失败，请重试', 'error');
     }
@@ -258,13 +299,28 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     }
   }, [run, showToast]);
 
-  /** 🗑 从歌单移除：只改歌单（配置），媒体库里的曲目原样保留 */
+  /**
+   * 🗑 从歌单移除：只改歌单（配置），媒体库里的曲目原样保留。
+   *
+   * <p>★ 按**下标**删，不按 `id + url` 过滤（2026-11-07）。历史数据里存在同一首出现两次的
+   * 歌单，按值过滤会一次删掉两行 —— 用户点的是“这一行”，就该只走这一行。
+   */
   const removeFromPlaylist = useCallback(
-    async (track: PublicTrack) => {
-      const next = playlist.filter((t) => !(t.id === track.id && t.url === track.url));
+    async (index: number) => {
+      const track = playlist[index];
+      if (!track) return;
+      const next = playlist.filter((_, i) => i !== index);
+      /*
+       * 删空时连**旧的单曲字段**一起清掉。`playlist` 有个兜底：`musicPlaylist` 为空但
+       * `musicUrl` 有值时，会把那一首当成「背景音乐」显示出来 —— 只清数组的话，
+       * 删最后一首会出现「点了 🗑，歌又回来了」的假象。
+       */
+      const patch = next.length
+        ? { musicPlaylist: next }
+        : { musicPlaylist: [], musicUrl: '', musicName: '' };
       try {
-        await run(`remove:${track.id}`, async () => {
-          await applyPatch({ musicPlaylist: next }, true);
+        await run(`remove:${track.id}:${index}`, async () => {
+          await applyPatch(patch, true);
           showToast(`已从歌单移除「${track.name || '音乐'}」（媒体库仍保留）`);
         });
       } catch (err) {
@@ -286,17 +342,33 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     async (result: MediaPickerResult) => {
       setPickerOpen(false);
       if (result.kind !== 'audio' || result.items.length === 0) return;
-      const additions: PublicTrack[] = result.items.map((m) => ({
+      /*
+       * 已在歌单里的曲子**不再追加**（2026-11-07 用户「不可重复导入」）。
+       * 弹窗那边已经把「已导入」的项禁选了，这里是第二道闸：万一入口变了、或歌单在弹窗
+       * 打开期间被别的终端改过，也不会把同一首写成两行（重复行正是「移除不掉」的源头）。
+       */
+      const exist = new Set(playlist.map((t) => `${t.id}|${t.url}`));
+      const fresh = result.items.filter((m) => !exist.has(`${m.id}|${m.url}`));
+      if (fresh.length === 0) {
+        showToast('选中的曲目都已在歌单里，无需重复导入');
+        return;
+      }
+      const additions: PublicTrack[] = fresh.map((m) => ({
         id: m.id,
         url: m.url,
         name: m.name || m.filename,
       }));
-      const merged = [...playlist.filter((p) => p.id > 0), ...additions];
+      const merged = [...playlist, ...additions];
       try {
         await applyPatch({ musicPlaylist: merged }, true);
         // 顺手把这些曲子标记进「大屏专用库」，与曲库一致
         void setMediaScreenBatch(additions.map((a) => a.id), true).catch(() => undefined);
-        showToast(`已导入 ${additions.length} 首到歌单`);
+        const skipped = result.items.length - additions.length;
+        showToast(
+          skipped > 0
+            ? `已导入 ${additions.length} 首（${skipped} 首已在歌单里，已跳过）`
+            : `已导入 ${additions.length} 首到歌单`,
+        );
       } catch (err) {
         showToast(err instanceof Error ? err.message : '导入失败，请重试', 'error');
       }
@@ -304,7 +376,9 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
     [playlist, applyPatch, showToast],
   );
 
-  const modeLabel = MODE_LABEL[screenCfg?.musicMode || 'sequence'] ?? '🔁 顺序播放';
+  const modeKey = screenCfg?.musicMode || 'sequence';
+  const modeIcon = MODE_ICON[modeKey] ?? '🔁';
+  const modeText = MODE_TEXT[modeKey] ?? '顺序播放';
 
   return (
     <div className="card flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4" data-card="music">
@@ -340,6 +414,10 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
               data-testid="music-progress"
               onChange={(e) => setDragSec(Number(e.target.value))}
               onPointerUp={() => void commitSeek()}
+              // 手机上拖到格子外松手 / 系统手势打断不会有 pointerup，
+              // 本地值会一直压住权威播放头（「停止后进度条不归 0」的另一半）
+              onPointerCancel={() => void commitSeek()}
+              onBlur={() => void commitSeek()}
               onKeyUp={() => void commitSeek()}
               disabled={busy === 'mediaSeek'}
               className="mt-1 w-full"
@@ -394,14 +472,17 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
           ⏹
         </button>
 
+        {/* 循环四态：只放图标，模式名进 title / aria-label（2026-10-28 用户要求） */}
         <button
           type="button"
           onClick={() => void cycleMode()}
-          title="点击切换播放模式"
-          className="rounded-md border border-rose-200 px-2.5 py-1 text-xs text-rose-600 transition-colors hover:bg-rose-50"
+          title={`播放模式：${modeText}（点击切换）`}
+          aria-label={`播放模式：${modeText}`}
+          className="rounded-md border border-rose-200 px-2 py-1 text-xs leading-none text-rose-600 transition-colors hover:bg-rose-50"
           data-testid="music-mode"
+          data-mode={modeKey}
         >
-          {modeLabel}
+          {modeIcon}
         </button>
 
         {/* 音乐静音喇叭 —— **只静音背景音乐**，视频照常出声。
@@ -443,7 +524,15 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
       </div>
 
       {/* 歌单 */}
-      <div className="flex flex-col gap-1">
+      {/*
+        歌单区：`flex-1 min-h-0` 让它吃满卡片剩余高度。
+
+        ★ 少了这两个类，⤢ 弹窗里那张列表会长不起来：弹窗是 `.console-popup-body
+          [data-list-fit] { height:auto; flex:1 1 0% }`，靠**父级有确定高度**才能伸开；
+          父级若是 auto 高度，`flex-basis: 0` 就只剩内容高（实测 948 高的窗口里列表只有 125px）。
+          这正是 `verify-screen-grid-layout` 的「弹窗内卡片吃满窗口 + 列表可拉伸」那条。
+      */}
+      <div className="flex min-h-0 flex-1 flex-col gap-1">
         <div className="flex items-center justify-between">
           <span className="text-xs text-gray-400">歌单（{playlist.length}）· ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出歌单</span>
           {musicPushed ? (
@@ -462,10 +551,16 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
             歌单为空 · 点右上「导入歌曲」从曲库添加
           </p>
         ) : (
-          <ul className="max-h-32 overflow-y-auto rounded-md border border-gray-100">
+          // flex-1：列表吃满卡片剩余高度（行占位给的），超高内部滚动；
+          // min-h-[360px]：一行约 36px ⇒ 至少看得见 10 条，与「音乐 10 个左右高度」对齐
+          <ul className="h-[360px] shrink-0 overflow-y-auto rounded-md border border-gray-100" data-list-fit="1">
             {playlist.map((t, i) => (
               <li
-                key={`${t.id}-${t.url}`}
+                // ★ key 必须带下标：历史歌单里可能有同一首出现两次，`id-url` 会撞车，
+                // React 复用节点后多出来的行会留在 DOM 里（点了 🗑 歌曲“还在”的元凶之一）
+                key={`${t.id}-${t.url}-${i}`}
+                data-track-row={i}
+                data-track-id={t.id}
                 className={
                   'flex items-center gap-2 px-2 py-1 text-xs ' +
                   (musicPushed && music?.name === t.name ? 'bg-rose-50' : 'hover:bg-gray-50')
@@ -495,10 +590,11 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void removeFromPlaylist(t)}
-                    disabled={busy === `remove:${t.id}`}
+                    onClick={() => void removeFromPlaylist(i)}
+                    disabled={busy === `remove:${t.id}:${i}`}
                     title="从歌单移除（不会删除媒体库里的曲目）"
                     aria-label="移出歌单"
+                    data-remove-track={i}
                     className="rounded border border-red-200 px-1.5 py-0.5 text-[11px] leading-none text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60"
                   >
                     🗑
@@ -517,8 +613,8 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
       {pickerOpen ? (
         <MediaPickerModal
           kind="audio"
-          // 「已在歌单」角标由本卡提供（媒体库不再承载大屏状态）
-          onScreenIds={playlist.map((t) => t.id)}
+          // 已在歌单的曲子：弹窗里显示「已导入」且不可再选（重复导入会让歌单出现两三条同曲）
+          importedIds={playlist.map((t) => t.id)}
           onClose={() => setPickerOpen(false)}
           onConfirm={(r) => void onPicked(r)}
         />

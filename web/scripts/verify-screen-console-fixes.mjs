@@ -33,7 +33,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures += 1;
 };
 
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) {
   console.log('SKIP  拿不到管理员 token');
@@ -67,6 +67,11 @@ const killTree = (pid) => spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'
 // 现场状态的存档（验收过程中会改，末尾还原）
 const originalCeremony = (await getJson('/admin/api/cue/list'))?.data?.cue?.ceremony ?? null;
 const originalWall = await wallCount();
+/*
+ * 歌单也要存档：这条链路上会打开「导入歌曲」弹窗（哪怕只是读按钮文案 / 试勾选），
+ * 只要有一次误确认，用户的歌单里就会多出几首测试曲。以前没存，跑完没人发现。
+ */
+const originalPlaylist = (await getJson('/admin/api/setting/public'))?.data?.config?.screen?.musicPlaylist ?? [];
 let pushedVideo = false;
 
 let ws = null;
@@ -133,8 +138,15 @@ try {
       return Boolean(f && f.contentDocument && f.contentDocument.querySelector('audio')); })()`)) break;
     await sleep(1000);
   }
-  const muteState = await ev(`
-    (() => {
+  /*
+   * ★ 「audio 元素出现」≠「静音已经落到元素上」。
+   * 大屏页的静音是 `useEffect(applyGate)` 里写的，比元素挂载晚一拍；
+   * 早先这里拿到元素就立刻读 `audio.muted`，于是「已设静音」这条会随机读到
+   * 首帧的 false（2026-10-28 实测：元素在、readyState=0、muted=false，而手工探针
+   * 等 6s 后读同一 iframe 是 true）。改成轮询到 true（最多 15s）再取值：
+   * 真回归会等满 15s 仍是 false，照样红；只是不再被这一拍时序骗。
+   */
+  const readMute = `(() => {
       const f = document.querySelector('[data-preview-frame]');
       if (!f) return { err: '没有预览 iframe' };
       const doc = f.contentDocument;
@@ -146,8 +158,13 @@ try {
         paused: audio ? audio.paused : null,
         readyState: audio ? audio.readyState : null,
       };
-    })()
-  `);
+    })()`;
+  for (let i = 0; i < 30; i += 1) {
+    const s = await ev(readMute);
+    if (s && s.muted === true) break;
+    await sleep(500);
+  }
+  const muteState = await ev(readMute);
   check('预览 iframe 地址带上初始静音态（pvMuted=1）',
     typeof muteState?.src === 'string' && muteState.src.includes('pvMuted=1'), muteState?.src ?? JSON.stringify(muteState));
   check('已设的静音在首次打开时就落到大屏页的 <audio> 上（不再等一次 postMessage）',
@@ -187,21 +204,47 @@ try {
   // ---------------- ③ 视频控制台：首帧 + 进度条 ----------------
   console.log('\n----- ③ 视频控制台（首帧 / 进度条） -----');
   for (let i = 0; i < 20; i += 1) {
-    if (await ev(`Boolean(document.querySelector('[data-video-item] video'))`)) break;
+    // 缩略是「拍下来的首帧图」，不再是 <video>（见 VideoThumb：页面上不留 video）
+    if (await ev(`Boolean(document.querySelector('[data-video-item] [data-video-thumb-state="poster"]'))`)) break;
     await sleep(1000);
   }
   const thumb = await ev(`
     (() => {
-      const item = document.querySelector('[data-video-item]');
-      if (!item) return { err: '没有视频格子' };
-      const v = item.querySelector('video');
-      if (!v) return { err: '格子里没有 <video>（还是图标）' };
-      return { src: v.getAttribute('src'), readyState: v.readyState, videoWidth: v.videoWidth,
-               opacity: getComputedStyle(v).opacity, preload: v.getAttribute('preload') };
+      const items = [...document.querySelectorAll('[data-video-item]')];
+      if (!items.length) return { err: '没有视频格子' };
+      const wraps = items.map((it) => it.querySelector('[data-video-thumb]')).filter(Boolean);
+      const imgs = wraps
+        .map((w) => w.querySelector('img[data-video-poster]'))
+        .filter((img) => Boolean(img && img.complete && img.naturalWidth > 0));
+      return {
+        items: items.length,
+        thumbs: wraps.length,
+        states: wraps.map((w) => w.getAttribute('data-video-thumb-state')),
+        posters: imgs.length,
+        posterW: imgs.length ? imgs[0].naturalWidth : 0,
+        videos: document.querySelectorAll('[data-video-item] video').length,
+        frag: wraps.some((w) => {
+          const img = w.querySelector('img[data-video-poster]');
+          return img ? String(img.getAttribute('src') || '').includes('#t=') : false;
+        }),
+      };
     })()
   `);
-  check('选片格子渲染视频首帧（<video> 带 #t=0.1 且已出画）',
-    thumb && typeof thumb.src === 'string' && thumb.src.includes('#t=0.1') && thumb.readyState >= 2 && thumb.videoWidth > 0,
+  /*
+   * 2026-11-08 第三版起，缩略**不再是页面里的 <video>**：临时造离屏 video 拍下首帧
+   * → `toDataURL` → 立刻 pause/摘 src/移除，React 只渲染 <img>。
+   * 原因是鸿蒙 ArkWeb 无视 `preload`/`pause` 自己起播、还会带出系统播放器浮窗挡住操作面板。
+   * 所以判据变成：拿到的是一张**有像素的首帧图**，且格子里没有任何可播的 video。
+   */
+  /*
+   * 判据只钉「这条链路的结构」，不钉「这段视频能不能解码」：
+   * 库里存在本机没有解码器的片子（实测两段 HEVC），它们只会停在 🎬 占位；
+   * 「能解码的一定出图」由 verify-video-no-autoplay 用库里可解码的那几段钉住。
+   * 这里要的是：格子里的缩略已从「取帧中」落到终态（poster|failed）、**没有任何可播 video**、没有 #t=。
+   */
+  check('选片格子渲染视频首帧（静态图，格子里没有 video）',
+    Boolean(thumb) && thumb.thumbs > 0 && thumb.videos === 0 && thumb.frag === false
+      && thumb.states.every((st) => st === 'poster' || st === 'failed'),
     JSON.stringify(thumb));
 
   // 进度条：推一段视频后应出现可拖拽进度条
@@ -257,13 +300,23 @@ try {
     videoVol?.hasIconBtn === true && videoVol?.sameRowAsSlider === true && !videoVol.cardText.includes('音量'),
     JSON.stringify(videoVol?.cardText));
 
-  // 点图标真的能切静音
-  const before = (await (await fetch(`${API}/config/public`)).json()).data.screen.masterMute;
-  await ev(`(() => { const b = document.querySelector('[data-testid="music-mute-btn"]'); if (b) b.click(); return 1; })()`);
+  /*
+   * 点图标真的能切静音。
+   *
+   * 2026-10-27 修正断言口径：这颗喇叭切的是 **musicMute（只静音背景音乐）**，
+   * 不是预览卡那个 masterMute（大屏总闸）。早先这里读 `/config/public` 的
+   * `screen.masterMute`，语义演进后恒为 false →「false → false」永久假红。
+   * 现在读按钮自己的 `aria-pressed`：它由 `screenCfg.musicMute` 驱动（写回配置后再回流），
+   * 既证明点了有效、也证明配置真的落库并回流，且不依赖 public 配置是否暴露该字段。
+   */
+  const muteBtn = `document.querySelector('[data-testid="music-mute-btn"]')`;
+  const before = await ev(`${muteBtn} && ${muteBtn}.getAttribute('aria-pressed')`);
+  await ev(`(() => { const b = ${muteBtn}; if (b) b.click(); return 1; })()`);
   await sleep(2000);
-  const after = (await (await fetch(`${API}/config/public`)).json()).data.screen.masterMute;
-  check('点音乐喇叭图标真的切换了静音', before !== after, `masterMute ${before} → ${after}`);
-  await ev(`(() => { const b = document.querySelector('[data-testid="music-mute-btn"]'); if (b) b.click(); return 1; })()`);
+  const after = await ev(`${muteBtn} && ${muteBtn}.getAttribute('aria-pressed')`);
+  check('点音乐喇叭图标真的切换了背景音乐静音', before !== null && after !== null && before !== after,
+    `aria-pressed ${before} → ${after}`);
+  await ev(`(() => { const b = ${muteBtn}; if (b) b.click(); return 1; })()`);
   await sleep(1500);
 
   // ---------------- ⑤ 现场快捷排版 ----------------
@@ -376,14 +429,16 @@ try {
     (() => {
       const modal = document.querySelector('[role="dialog"]');
       const panel = modal.querySelector('[data-cue-resource="music"]');
-      const chips = [...modal.querySelectorAll('[data-cue-target^="music:"]')];
-      return { hasPanel: Boolean(panel), chipCount: chips.length,
-               hasLoop: Boolean(modal.querySelector('[data-cue-loop]')),
-               text: modal.innerText.includes('可多选') };
+      const pick = modal.querySelector('[data-cue-pick="music"]');
+      return { hasPanel: Boolean(panel), hasPickBtn: Boolean(pick),
+               pickText: pick ? pick.textContent.trim() : null,
+               hasLoop: Boolean(modal.querySelector('[data-cue-loop]')) };
     })()
   `);
-  check('音乐选「选择资源…」后展开二级列表（可多选 + 循环播放）',
-    musicPanel?.hasPanel === true && musicPanel?.chipCount > 0 && musicPanel?.hasLoop === true && musicPanel?.text === true,
+  // 2026-11-07：音乐/视频改为「按钮唤起独立挑选弹窗」，行内只留已选项
+  check('音乐选「选择资源…」后展开面板（挑选弹窗入口 + 循环播放）',
+    musicPanel?.hasPanel === true && musicPanel?.hasPickBtn === true
+      && musicPanel?.hasLoop === true && /选择音乐/.test(musicPanel?.pickText || ''),
     JSON.stringify(musicPanel));
 
   // 公告：常驻 / 限时
@@ -412,13 +467,28 @@ try {
   // 保存往返：资源的 id 必须原样落库（服务端只在执行时按 id 现解析地址）
   const audios = (await (await fetch(`${API}/media/list?kind=audio`)).json())?.data ?? [];
   const pickAudio = String(audios[0]?.id ?? '');
+  // 走独立挑选弹窗：点开 → 选中那一行（data-pick-id）→ 确定选择
   await ev(`(() => {
-    const modal = document.querySelector('[role="dialog"]');
-    const chip = modal.querySelector('[data-cue-target="music:${pickAudio}"]');
-    if (chip) chip.click();
-    return 1;
+    const b = document.querySelector('[data-cue-pick="music"]');
+    if (b) b.click();
+    return Boolean(b);
+  })()`);
+  for (let i = 0; i < 20 && !(await ev(`Boolean(document.querySelector('[data-pick-id="${pickAudio}"]'))`)); i += 1) {
+    await sleep(300);
+  }
+  await ev(`(() => {
+    const row = document.querySelector('[data-pick-id="${pickAudio}"]');
+    if (row) row.click();
+    return Boolean(row);
   })()`);
   await sleep(400);
+  await ev(`(() => {
+    const ok = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((b) => (b.textContent || '').includes('确定选择'));
+    if (ok) ok.click();
+    return Boolean(ok);
+  })()`);
+  await sleep(600);
   await ev(`document.querySelector('[data-testid="ceremony-save"]').click()`);
   await sleep(2500);
   const savedCeremony = (await (await fetch(`${API}/config/public`)).json()).data.cue.ceremony;
@@ -506,6 +576,9 @@ try {
   try {
     if (pushedVideo) await post('/admin/api/screen/video?url=');
     if (originalCeremony) await post('/admin/api/setting/public', { cue: { ceremony: originalCeremony } });
+    if (Array.isArray(originalPlaylist)) {
+      await post('/admin/api/setting/public', { screen: { musicPlaylist: originalPlaylist } });
+    }
   } catch { /* 还原失败不影响结论 */ }
   try { ws?.close(); } catch { /* ignore */ }
   killTree(edge.pid);

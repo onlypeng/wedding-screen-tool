@@ -1,0 +1,8 @@
+{
+    "usingComponents": {
+        "t-icon": "tdesign-miniprogram/icon/icon"
+    },
+    "navigationBarTitleText": "默契问答",
+    "navigationBarBackgroundColor": "#FDF8F2",
+    "disableScroll": false
+}

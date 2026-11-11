@@ -85,10 +85,32 @@
     styleEl.textContent = on
       ? '.hide{display:block!important}.reveal,[data-reveal]{opacity:1!important;transform:none!important}'
       : '';
+
+    // 滚动条：宾客端一律不画（scroll-common.css 的默认规则），
+    // 但排版模式下要放回来 —— 编辑时得靠它看出内容还剩多长、哪里还能往下滚。
+    // 只切 class，不写内联样式：内联会把「默认隐藏」这条规则永久顶掉，
+    // 切回动画预览时滚动条就回不来了。
+    try {
+      document.documentElement.classList.toggle('wed-reveal', !!on);
+    } catch (e) { /* 极老内核没有 classList.toggle 的第二参数，忽略 */ }
+
     if (on) {
       // 已经处于隐藏态的元素立即放出来，不等下一次翻页
       var hidden = document.querySelectorAll('.js-animate.hide');
       for (var i = 0; i < hidden.length; i++) hidden[i].classList.remove('hide');
+    }
+
+    /*
+      排版模式要把氛围粒子**停掉**：花瓣 / 雪花铺满整屏，编辑时既挡视线，
+      也让「这张照片有没有铺到位」看不准。关掉再开时重新铺一层（apply 内部先 stop）。
+    */
+    var fx = window.InviteFx;
+    if (fx && typeof fx.stop === 'function') {
+      if (on) {
+        fx.stop();
+      } else if (window.__WED_FX__) {
+        try { fx.apply(window.__WED_FX__); } catch (e) { /* 不阻塞 */ }
+      }
     }
   }
 
@@ -142,6 +164,22 @@
     return { hits: [], px: x, py: y };
   }
 
+  /**
+   * 传播焦点时要用**文档里所有** `data-slot` 节点，不能用登记表。
+   *
+   * 登记表（slotNodes）只有运行时登记过的那一批 —— 而模板常常把同一个槽位画在好几处
+   * （封面一张、相册里再一张）。漏掉任何一处，现象就是「预览看着没动」：
+   * 确实动了，只是动的那份不在你盯着的地方（诊断时两个节点一个改了一个没改）。
+   * 高亮/翻页仍走 `findSlot`（它们要的是「叠放层」语义），只有传播焦点用这里。
+   */
+  function focalNodes(slot) {
+    try {
+      return Array.prototype.slice.call(document.querySelectorAll('[data-slot="' + String(slot) + '"]'));
+    } catch (e) {
+      return [];
+    }
+  }
+
   /** 找到某个槽位当前登记的第一个节点（同号槽位可能有多层，取最先登记的） */
   function findSlot(slot) {
     var want = String(slot);
@@ -188,6 +226,104 @@
   }
 
   // ---------------------------------------------------------------- 焦点编辑
+  /*
+    管理台下发的焦点 override 表：slot -> {x,y,s}。
+
+    为什么要有这张表：预览会因为换图 / 换模板 / 点「刷新预览」而重载，
+    重载后页面手里的 __SITE__ 是**已保存**的配置 —— 正在调、还没保存的焦点会被擦掉，
+    看起来像「刚才白调了」。记一张表 + 提高优先级，重载后照样是我在调的那一版。
+  */
+  var focalOverrides = {};
+  // 导出来给验收脚本读：端到端要断言「预览里真用了这份值」
+  window.__WED_FOCAL__ = focalOverrides;
+
+  /** 记账：把管理台发来的焦点存进 override 表 */
+  function rememberFocal(slot, f) {
+    focalOverrides[String(slot)] = {
+      x: Number(f.x) || 50,
+      y: Number(f.y) || 50,
+      s: Number(f.s) || 1
+    };
+  }
+
+  /** 把 override 表重放一遍：找不到节点说明那一屏还没渲染出来，返回已应用的槽位数 */
+  function replayFocal() {
+    if (!window.InvitePhoto) return 0;
+    focalDebug.replays += 1;
+    var n = 0;
+    for (var slot in focalOverrides) {
+      if (!Object.prototype.hasOwnProperty.call(focalOverrides, slot)) continue;
+      var nodes = focalNodes(slot);
+      for (var i = 0; i < nodes.length; i++) {
+        try {
+          window.InvitePhoto.applyFocal(nodes[i], focalOverrides[slot]);
+          n++;
+        } catch (e) { /* 背景图槽位没有 img，忽略 */ }
+      }
+    }
+    return n;
+  }
+
+  /*
+    让 override 的优先级高于 __SITE__：接管 InvitePhoto.focalOf 之后，
+    页面自己任何一次 applyFocal(frame, null)（模板渲染完会自己补一遍）都会读到 override，
+    于是「管理台改了焦点」和「模板自己重绘」不再打架 —— 不用猜谁先谁后。
+
+    ⚠️ 接管必须挑时机：invite-photo.js 是模板页自己 <script> 引入的，比本文件
+    （解析阶段被 document.write 注入）来得**晚**，第一次进来 window.InvitePhoto 多半
+    还不存在。装不上就没有任何人报错，症状是「改完焦点预览纹丝不动」—— 所以这里
+    显式暴露 patched 标记给验收脚本断言（verify-invite-focal-live）。
+  */
+  var focalDebug = { patched: false, replays: 0, received: 0, applied: 0, missed: 0 };
+  window.__WED_FOCAL_DEBUG__ = focalDebug;
+
+  function patchFocalOf() {
+    if (!window.InvitePhoto || window.InvitePhoto.__wedOverrideInstalled) return;
+    var orig = window.InvitePhoto.focalOf;
+    window.InvitePhoto.focalOf = function (slot) {
+      var o = focalOverrides[String(slot)];
+      if (o) return { x: o.x, y: o.y, s: o.s };
+      return orig.apply(window.InvitePhoto, arguments);
+    };
+    window.InvitePhoto.__wedOverrideInstalled = true;
+    focalDebug.patched = true;
+  }
+
+  /*
+    模板是先异步取配置再渲染的，槽位节点什么时候出现没人知道。
+    与其让管理台轮询（父页也在重推，见 InviteEditor.replayFocal），不如这里盯住 DOM：
+    文档一变就把 override 重放一遍（debounce 120ms，渲染一批节点只跑一次）。
+    只观察 childList —— applyFocal 改的是行内样式，不会自激。
+  */
+  var watcherInstalled = false;
+
+  function installFocalWatcher() {
+    if (watcherInstalled || !window.MutationObserver || !document.body) return;
+    watcherInstalled = true;
+    var timer = 0;
+    var mo = new MutationObserver(function () {
+      if (timer) return;
+      timer = setTimeout(function () {
+        timer = 0;
+        try { replayFocal(); } catch (e) { /* 节点变更期间重放失败，下次 Mutation 再补 */ }
+      }, 120);
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function installFocalReplay() {
+    var attempts = 0;
+    (function attempt() {
+      patchFocalOf();
+      if (!window.InvitePhoto) {
+        if (++attempts < 25) setTimeout(attempt, 300);
+        return;
+      }
+      replayFocal();
+      installFocalWatcher();
+    })();
+  }
+
   /**
    * 给普通 <img> 槽位接上「拖拽调焦点 / 滚轮缩放」（invite-photo.js 的编辑态交互）。
    * 只处理 object-fit:cover 的图 —— 非裁剪排版里 object-position 没有视觉意义，
@@ -346,6 +482,33 @@
         applyRevealAll(!!d.__wedRevealAll);
         return;
       }
+      /*
+        管理台调「显示范围」时是**逐帧**把焦点发过来的：预览必须立刻跟着变，
+        一次调整等一次整页重载没法用。这里直接调 InvitePhoto.applyFocal，
+        与管理台用的是同一套 CSS 语义（见 invite-photo.js 文件头）。
+
+        要点是这张 override 表（`rememberFocal`）：预览 iframe 会因为换图、换模板、
+        点「刷新预览」而重载，重载后页面是按**已保存**的配置渲染的 —— 正在调却还没保存
+        的焦点会被擦掉。于是这里把每次收到的焦点记账下来，并让它的优先级高于 __SITE__（
+        `patchFocalOf`）。文档一变（模板重新渲染）就把账重放一遍（`installFocalReplay`），
+        于是「预览始终显示我正在调的样子」，而邀请函要等保存才变 —— 两件事分开。
+      */
+      if (d.__wedFocal && window.InvitePhoto) {
+        rememberFocal(d.__wedFocal.slot, d.__wedFocal);
+        focalDebug.received += 1;
+        var nodes = focalNodes(d.__wedFocal.slot);
+        for (var fi = 0; fi < nodes.length; fi++) {
+          try {
+            window.InvitePhoto.applyFocal(nodes[fi], focalOverrides[String(d.__wedFocal.slot)]);
+            focalDebug.applied += 1;
+          } catch (err) { /* 背景图槽位没有 img，忽略 */ }
+        }
+        if (!nodes.length) {
+          // 槽位还没渲染出来：MutationObserver 重放会补上，这里记个数便于排查
+          focalDebug.missed += 1;
+        }
+        return;
+      }
       if (d.__wedHighlight === undefined) return;
       if (!d.__wedHighlight) { highlight(null); return; }
       // 编辑模式下留一小份「上次收到的指令与命中情况」：管理台的高亮没反应时，
@@ -406,6 +569,8 @@
     }
 
     installWheelBridge();
+    // 保持「正在调没保存」的焦点：桥一接上就记账并盯住后续重绘
+    installFocalReplay();
 
     // 焦点编辑：等 invite-runtime 把槽位登记完（配置就绪 + DOM 解析完成），
     // 装上「拖拽调焦点 / 滚轮缩放」。一直没槽位就 8 秒后收手（纯文字预览页）。

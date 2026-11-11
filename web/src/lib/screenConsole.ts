@@ -11,7 +11,7 @@
  */
 
 import { saveSiteSetting } from './adminApi';
-import { getAdminClient } from './ws';
+import { asData, getAdminClient } from './ws';
 import { WS_CODE } from '@/types/api';
 import type { ResEntity } from '@/types/api';
 import type {
@@ -188,28 +188,6 @@ export function subscribeConsole(handlers: ConsoleSubscriptionHandlers): () => v
     offMessage();
     offOpen();
   };
-}
-
-/**
- * 把 WS 的 `data` 还原成对象。
- *
- * WS 只解析**信封**那一层（`{code,msg,data}`），`data` 是服务端塞进去的
- * JSON 字符串还是对象、取决于发送方：本工程的广播一律用字符串，所以每条订阅都要解一层。
- * 忘记解的后果是**静默的类型错误**（`as` 硬转不报错），症状离现场很远 —— 见下方 CONSOLE_STATUS。
- */
-function asData<T>(raw: unknown): T | null {
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw !== 'string') return raw as T;
-  return safeParse<T>(raw);
-}
-
-function safeParse<T>(raw: string): T | null {
-  try {
-    const parsed = JSON.parse(raw) as T;
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 // ----------------------------------------------------------------------

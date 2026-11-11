@@ -139,6 +139,28 @@ export default function VideoOverlay({
     lastSeekAtRef.current = Date.now();
   }, []);
 
+  /**
+   * 快照推算的「此刻应该在的播放头」；**循环播放返回 null**（= 不对齐）。
+   *
+   * <h3>★ 循环播放为什么必须放弃对齐</h3>
+   * 循环是**元素自己**把 `currentTime` 绕回 0 的（`loop` 属性），而服务端的
+   * `position` 是「某一刻的播放头 + 那一刻的时间戳」，它会一直往前长：
+   * 第二圈时客户端在 1 秒、推算值已经 6 秒 —— 漂移纠正于是判定「落后 5 秒」，
+   * 把播放头 seek 到 6 秒（片尾），元素立刻结束又绕回 0…
+   * 现场表现就是**视频一直重复开头、永远播不完**（2026-11-06 手机端实测：
+   * 5.2 秒的片子每 3 秒被拽回一次，服务端 `position` 被压到 0.75 秒不动）。
+   *
+   * 循环点本来就只有元素知道（它按自己的解码时长绕回），服务端无从推算，
+   * 所以这一路直接不对齐：让 `<video loop>` 自己跑，快照只用来决定「放哪一段」。
+   */
+  const expectedTimeOf = useCallback((state: ScreenSnapshotVideo | null): number | null => {
+    if (!state || !state.url) return null;
+    if (state.loop) return null;
+    return state.playing
+      ? state.position + (Date.now() - state.positionedAt) / 1000
+      : state.position;
+  }, []);
+
   // 音量即时生效（不重载）
   useEffect(() => {
     const el = videoRef.current;
@@ -181,11 +203,8 @@ export default function VideoOverlay({
       } catch {
         // ignore
       }
-      const state = snapRef.current;
-      const target = state && state.playing
-        ? state.position + (Date.now() - state.positionedAt) / 1000
-        : (state?.position ?? 0);
-      if (target > 0.5) seekTo(el, target);
+      const target = expectedTimeOf(snapRef.current);
+      if (target != null && target > 0.5) seekTo(el, target);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, visible]);
@@ -211,15 +230,16 @@ export default function VideoOverlay({
     const el = videoRef.current;
     const state = snapRef.current;
     if (!el || !state || !state.visible || !state.url || !visible) return;
-    const target = state.playing
-      ? state.position + (Date.now() - state.positionedAt) / 1000
-      : state.position;
-    if (Math.abs(el.currentTime - target) > 0.3) seekTo(el, target);
+    const target = expectedTimeOf(state);
+    if (target != null && Math.abs(el.currentTime - target) > 0.3) seekTo(el, target);
     if (state.playing && el.paused) void tryPlay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq, visible]);
 
   // 漂移纠正：每秒核对一次（缓冲卡顿由服务端兜底）
+  //
+  // ★ 只**往前**拉，从不往回拽：往回跳是「重启」，那只能由服务端指令（seq 变化）触发。
+  //   双向纠正时，一块卡住的屏会被反复拽回几秒前 —— 现场就是「一直重复开头」。
   useEffect(() => {
     if (!visible) return undefined;
     const timer = window.setInterval(() => {
@@ -227,11 +247,15 @@ export default function VideoOverlay({
       const state = snapRef.current;
       if (!el || !state || !state.playing || el.readyState < 1) return;
       if (el.seeking || Date.now() - lastSeekAtRef.current < SEEK_COOLDOWN_MS) return;
-      const expected = state.position + (Date.now() - state.positionedAt) / 1000;
-      if (Math.abs(el.currentTime - expected) > DRIFT_TOLERANCE) seekTo(el, expected);
+      const expected = expectedTimeOf(state);
+      // 循环播放没有权威播放头（见 expectedTimeOf 的说明）；越过片尾也别再追
+      if (expected == null) return;
+      if (state.duration > 0 && expected > state.duration + 1) return;
+      if (expected - el.currentTime > DRIFT_TOLERANCE) seekTo(el, expected);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [visible, seekTo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, seekTo, expectedTimeOf]);
 
   // 全局首次交互解锁
   useEffect(() => {

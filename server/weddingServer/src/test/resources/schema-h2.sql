@@ -128,3 +128,17 @@ ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `screen_enabled` BOOLEAN DEFAULT FA
 -- ------------------------------------------------------------
 ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `group_name` VARCHAR(255) DEFAULT '';
 ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `tags` VARCHAR(500) DEFAULT '';
+
+-- RSVP 出席回执（docs/05 N6 本轮补全）。本文件是 DROP+CREATE 全量重建，
+-- IF NOT EXISTS 只为重复执行不报错；guest_key 唯一约束即「一人一条」。
+CREATE TABLE IF NOT EXISTS `invite_rsvp` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `guest_key` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(50) NULL,
+  `attend` VARCHAR(16) NULL,
+  `count` INT NULL,
+  `note` VARCHAR(200) NULL,
+  `create_date` DATETIME NULL,
+  `update_date` DATETIME NULL,
+  CONSTRAINT `uk_invite_rsvp_guest` UNIQUE (`guest_key`)
+);

@@ -1,35 +1,90 @@
-.bg {
-    position: absolute;
-    z-index: -1;
-    height: 100vh;
-    width: 750rpx;
+/**
+ * 活动页（抽奖）· 现代轻奢婚礼
+ *
+ * 布局：整页 flex 纵向流式（取代原来的 position:fixed 硬编码三段），
+ * 背景图固定铺底 + 渐隐罩，内容层在其上。
+ * 强调位一律 var(--wb-accent)，由服务端下发的 accent 在根节点注入。
+ */
+
+@import "/styles/tokens.wxss";
+
+/* ==================== 舞台与背景 ==================== */
+
+.stage {
+    position: relative;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: calc(env(safe-area-inset-top) + 48rpx) var(--wb-space-8) calc(var(--wb-space-12) + env(safe-area-inset-bottom));
 }
 
-.wrapper {
+.stage-bg {
     position: fixed;
-    top: 200rpx;
-    height: 550rpx;
+    top: 0;
+    left: 0;
     width: 100%;
+    height: 100%;
+    z-index: 0;
 }
 
-.wrapperBottom {
+/* 上下双向渐隐：顶部压暗衬托标题，底部压暗衬托面板 */
+.stage-mask {
     position: fixed;
-    bottom: 0;
-    height: 650rpx;
+    top: 0;
+    left: 0;
     width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(180deg,
+            var(--wb-overlay-mid) 0%,
+            var(--wb-overlay-weak) 40%,
+            var(--wb-overlay-strong) 100%);
 }
 
-page {
-    overflow: hidden;
+/* ==================== L1 品牌抬头 ==================== */
+
+/* 压在舞台照片上的品牌名：颜色要比奶油底的抬头浅一档，否则压在暗部会糊 */
+.stage-brand {
+    position: relative;
+    z-index: 2;
+    font-size: var(--wb-font-sm);
+    letter-spacing: 6rpx;
+    color: var(--wb-color-champagne-light);
+    text-shadow: var(--wb-text-shadow-sm);
 }
 
-.countdown-title {
+/* ==================== L2 标题 ==================== */
+
+.hero-title {
+    position: relative;
+    z-index: 2;
+    margin-top: var(--wb-space-6);
+    font-weight: var(--wb-weight-bold);
+    line-height: var(--wb-lh-tight);
     text-align: center;
-    color: #f2786d;
-    font-weight: 900;
-    animation-name: myScale;
-    animation-duration: 1.5s;
-    animation-iteration-count: infinite;
+    padding: 0 var(--wb-space-8);
+    /* 压在照片上，加阴影保证任何背景下都读得清 */
+    text-shadow: var(--wb-text-shadow-light);
+}
+
+/* ==================== L3 倒计时 ==================== */
+
+.countdown {
+    position: relative;
+    z-index: 2;
+    margin-top: var(--wb-space-10);
+    text-align: center;
+}
+
+.countdown-label {
+    font-size: var(--wb-font-sm);
+    letter-spacing: 4rpx;
+    color: var(--wb-color-cream-50);
+    opacity: 0.9;
+    margin-bottom: var(--wb-space-3);
+    text-shadow: var(--wb-text-shadow-sm);
 }
 
 .countdown-box {
@@ -38,70 +93,68 @@ page {
     justify-content: center;
 }
 
+/* TDesign 倒计时：数字白色、单位香槟金 */
 .external-count {
-    color: red;
-    font-size: 60rpx;
-    margin-top: 20rpx;
+    color: var(--wb-color-white);
+    font-size: 52rpx;
+    font-weight: var(--wb-weight-semibold);
+    text-shadow: var(--wb-text-shadow);
 }
 
-.btn-join,
-.btn-is-join,
-.btn-win,
-.btn-is-win {
-    position: absolute;
-    z-index: 9;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 90%;
-    text-align: center;
-    color: pink;
-    top: 40%;
-    padding: 60rpx 0;
+.external-split {
+    color: var(--wb-color-champagne-light);
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-medium);
+}
+
+/* ==================== L4 主行动：爱心 ==================== */
+
+.action {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    margin-top: var(--wb-space-10);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
 }
 
 .wrap {
     position: relative;
-    width: 370rpx;
-    height: 300rpx;
-    margin: 0 auto;
-    animation: love 1s infinite;
+    width: 320rpx;
+    height: 280rpx;
+    /* 心跳：动效保留，只把节奏放缓一点（原 1s 偏急促） */
+    animation: love 1.4s infinite;
 }
 
-.box-left {
+.heart {
+    position: absolute;
+    top: 30rpx;
     width: 150rpx;
     height: 250rpx;
-    background-color: red;
-    /* 平移、旋转 */
-    transform: translate(55rpx) rotate(-45deg);
-    /* 圆角属性 */
+    background: var(--wb-gradient-accent);
     border-radius: 120rpx 120rpx 0 0;
-    /* 添加阴影光环 */
-    box-shadow: 0 0 80rpx 0 red;
+    /* 光环：跟随强调色，模糊后是柔和光晕 */
+    box-shadow: 0 0 48rpx var(--wb-accent);
 }
 
-.box-right {
-    position: relative;
-    top: -250rpx;
-    width: 150rpx;
-    height: 280rpx;
-    background-color: red;
-    /* 平移、旋转 */
-    transform: translate(161rpx) rotate(45deg);
-    /* 圆角属性 */
-    border-radius: 120rpx 120rpx 0 0;
-    /* 添加阴影光环 */
-    box-shadow: 0 0 80rpx 0 red;
+.heart--left {
+    left: 26rpx;
+    transform: rotate(-45deg);
 }
 
-/* 爱心的动画名字为love，一定要前后对应 */
+.heart--right {
+    left: 142rpx;
+    transform: rotate(45deg);
+}
+
 @keyframes love {
-    /* 此处主要是通过变形属性的缩放来实现跳动 */
     0% {
         transform: scale(1);
     }
 
     50% {
-        transform: scale(.9);
+        transform: scale(0.92);
     }
 
     100% {
@@ -109,108 +162,39 @@ page {
     }
 }
 
-.bottomWrapper {
-    height: 350rpx;
+/* 请求进行中：置灰并不吃点击，避免连点重复参与 */
+.is-busy {
+    opacity: 0.55;
+    pointer-events: none;
 }
 
-.bottomWrapper .text {
-    padding: 0 30rpx;
-    color: #fb8d9a;
-    height: 130rpx;
-    overflow-y: scroll;
-}
-
-.bottomWrapper .prizeList {
-    padding: 0 30rpx;
-    color: #ff5534;
-    font-family: monospace;
-    font-weight: bolder;
+.action-text {
+    margin-top: var(--wb-space-6);
+    min-height: 56rpx;
     text-align: center;
 }
 
-.bottomWrapper .prizeList .prizeTitle {
-    font-size: 40rpx;
+.action-text--static {
+    font-size: var(--wb-font-xl);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-white);
+    letter-spacing: 2rpx;
+    text-shadow: var(--wb-text-shadow);
 }
 
-.bottomWrapper .prizeList .prizeListItem {
-    font-size: 32rpx;
-    width: 500rpx;
-    height: 150rpx;
-    margin: 0 auto;
-    border-radius: 30rpx;
-    margin-top: 10rpx;
-    overflow-y: scroll;
-    border: 1px solid gold;
-}
-
-
-@keyframes shine {
-    0% {
-        box-shadow: 0 0 0 0 transparent;
-    }
-
-    50% {
-        box-shadow: 0 0 10px 3px gold;
-    }
-
-    100% {
-        box-shadow: 0 0 0 0 transparent;
-    }
-}
-
-.shining-box {
-    animation-name: shine;
-    animation-duration: 2s;
+/* 逐字跳动：延迟由 wxml 按序号内联给出，改文案/加字数都不用再碰 CSS */
+.jump-text {
+    display: inline-block;
+    font-size: var(--wb-font-xl);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-white);
+    text-shadow: var(--wb-text-shadow);
+    animation-name: jump;
+    animation-duration: 0.5s;
     animation-iteration-count: infinite;
 }
 
 @keyframes jump {
-    0% {
-        transform: translateY(0);
-    }
-
-    50% {
-        transform: translateY(-10px);
-    }
-
-    100% {
-        transform: translateY(0);
-    }
-}
-
-.jump-text {
-    display: inline-block;
-    animation-name: jump;
-    animation-duration: 0.5s;
-    animation-iteration-count: infinite;
-    padding-top: 10rpx;
-}
-
-.jump-text:nth-child(1) {
-    animation-delay: 0s;
-}
-
-.jump-text:nth-child(2) {
-    animation-delay: 0.2s;
-}
-
-.jump-text:nth-child(3) {
-    animation-delay: 0.4s;
-}
-
-.jump-text:nth-child(4) {
-    animation-delay: 0.6s;
-}
-
-.jump-text:nth-child(5) {
-    animation-delay: 0.8s;
-}
-
-.jump-text:nth-child(6) {
-    animation-delay: 1s;
-}
-
-@keyframes wave {
     0% {
         transform: translateY(0);
     }
@@ -224,97 +208,144 @@ page {
     }
 }
 
-.wave-text {
+/* ==================== L5 玻璃面板 ==================== */
+
+.panel {
     position: relative;
+    z-index: 2;
+    width: 100%;
+    margin-top: auto;
+    padding: var(--wb-space-8);
+    background-color: var(--wb-surface-glass);
+    border: 1rpx solid var(--wb-color-border);
+    border-radius: var(--wb-radius-xl);
+    box-shadow: var(--wb-shadow-md);
+}
+
+.panel-desc {
+    font-size: var(--wb-font-sm);
+    line-height: var(--wb-lh-loose);
+    color: var(--wb-color-ink-700);
+}
+
+.prize {
+    margin-top: var(--wb-space-6);
+}
+
+.prize-title {
+    font-size: var(--wb-font-sm);
+    font-weight: var(--wb-weight-semibold);
+    letter-spacing: 4rpx;
+    color: var(--wb-color-champagne-dark);
+    text-align: center;
+}
+
+.prize-chips {
+    margin-top: var(--wb-space-4);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+/* 奖品 chip：香槟金浅底 + 深色字，波动动画保留 */
+.prize-chip {
+    margin: var(--wb-space-2);
+    padding: var(--wb-space-2) var(--wb-space-6);
+    border-radius: var(--wb-radius-pill);
+    background-color: var(--wb-tint-gold-weak);
+    border: 1rpx solid var(--wb-tint-gold-line);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-champagne-dark);
     animation-name: wave;
-    animation-duration: 0.5s;
+    animation-duration: 3s;
     animation-iteration-count: infinite;
-    margin-top: 10rpx;
 }
 
-.t-popup {
-    border-radius: 50rpx !important;
+@keyframes wave {
+    0% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-6rpx);
+    }
+
+    100% {
+        transform: translateY(0);
+    }
 }
 
-.success {
-    width: 500rpx;
+/* 加载失败：可点的重试入口 */
+.panel-error {
+    padding: var(--wb-space-4);
+    text-align: center;
+    font-size: var(--wb-font-sm);
+    line-height: var(--wb-lh-base);
+    color: var(--wb-color-danger);
+    background-color: var(--wb-tint-danger-weak);
+    border-radius: var(--wb-radius-md);
+}
+
+/* ==================== L6 结果弹窗 ==================== */
+
+/* 弹窗外壳（.wb-dialog）与底部留白（.wb-dialog__footer）是共享件，
+   见 styles/components.wxss；这里只写抽奖结果弹窗独有的弧形抬头与结果文案。 */
+.dialog-arc {
     position: relative;
-    background-color: white;
-    border-radius: 50rpx;
-}
-
-.wrapperSuccess {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    position: relative;
-}
-
-.radus {
-    border-radius: 30rpx 30rpx 50% 50%;
-    text-align: center;
-    font-size: 24px;
-    font-weight: bold;
-    color: #FFFFFF;
-}
-
-.close {
-    position: absolute;
-    bottom: -100rpx;
-    left: 50%;
-    transform: translateX(-50%);
-}
-
-.block {
-    border-radius: 40rpx !important;
-}
-
-.acquire {
-    text-align: center;
-    font-size: 48rpx;
-    font-weight: bold;
-    color: #FF6060;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    white-space: pre-line;
-}
-
-.openid {
-    font-size: 20rpx;
-    text-align: center;
-    margin: 20rpx 0 20rpx 0;
-    color: #fb8d9a;
-}
-
-.btnGood {
-    width: 174px;
-    height: 108rpx;
-    line-height: 108rpx;
-    text-align: center;
-    margin: 0 auto;
-    color: white;
-    font-size: 56rpx;
-    font-weight: bold;
-    background: linear-gradient(71deg, #FF7272 1%, #FF7272 31%, #FFAB87 85%);
-    border-radius: 68rpx;
-    margin-bottom: 50rpx;
-    margin-top: 50rpx;
-}
-
-.arc {
-    background: linear-gradient(71deg, #FF7272 1%, #FF7272 31%, #FFAB87 85%);
     height: 150rpx;
-    border-radius: 0 0 50% 50%;
+    background: linear-gradient(120deg, var(--wb-accent) 0%, var(--wb-accent) 40%, var(--wb-color-champagne) 100%);
+    border-radius: var(--wb-radius-xl) var(--wb-radius-xl) 50% 50%;
+}
+
+.dialog-arc__text {
+    line-height: 150rpx;
+    text-align: center;
+    font-size: var(--wb-font-lg);
+    font-weight: var(--wb-weight-semibold);
+    color: var(--wb-color-white);
+    letter-spacing: 6rpx;
+}
+
+.dialog-deco {
+    position: absolute;
+    width: 60rpx;
+    height: 60rpx;
+}
+
+.dialog-deco--left {
+    top: -20rpx;
+    right: 32rpx;
+}
+
+.dialog-deco--top {
+    left: 20rpx;
+    top: 56rpx;
+}
+
+.dialog-body {
+    padding: var(--wb-space-10) var(--wb-space-8) var(--wb-space-6);
     text-align: center;
 }
 
-.radus {
-    border-radius: 30rpx 30rpx 50% 50%;
-    text-align: center;
-    line-height: 150rpx;
-    font-size: 48rpx;
-    font-weight: bold;
-    color: #FFFFFF;
+.dialog-result {
+    font-size: var(--wb-font-xxl);
+    font-weight: var(--wb-weight-bold);
+    line-height: var(--wb-lh-tight);
+    color: var(--wb-accent);
+}
+
+.dialog-result--win {
+    color: var(--wb-color-champagne-dark);
+}
+
+.dialog-openid {
+    margin-top: var(--wb-space-4);
+    font-size: var(--wb-font-sm);
+    color: var(--wb-color-ink-500);
+    letter-spacing: 1rpx;
+}
+
+.dialog-btn {
+    height: 88rpx;
+    font-size: var(--wb-font-md);
 }

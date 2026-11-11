@@ -1,0 +1,77 @@
+/**
+ * TDesign 主题变量映射
+ *
+ * 目标：让 TDesign 组件「穿上」本项目的视觉，而**不改动任何组件的 theme 属性**
+ * （现有 3 处 theme="danger"、1 处 theme="primary" 一个都不改）。
+ *
+ * 用法：app.wxss 里 @import 本文件；变量定义在 page 上，对组件内部生效。
+ *
+ * 注意（踩坑预防）：
+ * 1. 这里只覆盖 TDesign 的「公共主题变量」子集，组件名不生效时不会报错，而是静默回落
+ *    到组件默认色 —— 所以页面级关键视觉仍以 wb-* 类为准，不要把视觉全押在变量上；
+ * 2. 少数组件内部样式带 !important（如 input 的天蓝底），变量改不动，
+ *    这类位置要在页面里用 t-class 外部样式类覆盖（见各页 wxss）。
+ */
+
+@import "/styles/tokens.wxss";
+
+page {
+    /* ---- 品牌色 → 强调色（可被服务端 accent 覆盖） ---- */
+    --td-brand-color: var(--wb-accent);
+    --td-brand-color-light: var(--wb-tint-accent);
+    --td-brand-color-focus: var(--wb-accent);
+    --td-brand-color-active: var(--wb-accent);
+    --td-brand-color-disabled: var(--wb-color-ink-100);
+
+    /* ---- 语义色 ---- */
+    --td-error-color: var(--wb-color-danger);
+    --td-warning-color: var(--wb-color-warning);
+    --td-success-color: var(--wb-color-success);
+
+    /* ---- 背景 ---- */
+    --td-bg-color-page: var(--wb-color-cream-100);
+    --td-bg-color-container: var(--wb-color-white);
+    --td-bg-color-container-hover: var(--wb-color-cream-50);
+    --td-bg-color-component: var(--wb-color-cream-200);
+    --td-bg-color-component-hover: var(--wb-color-ink-100);
+    --td-bg-color-secondarycomponent: var(--wb-color-cream-200);
+    --td-bg-color-secondarycomponent-hover: var(--wb-color-ink-100);
+
+    /* ---- 文本 ---- */
+    --td-text-color-primary: var(--wb-color-ink-900);
+    --td-text-color-secondary: var(--wb-color-ink-700);
+    --td-text-color-placeholder: var(--wb-color-ink-300);
+    --td-text-color-disabled: var(--wb-color-ink-300);
+    --td-text-color-anti: var(--wb-color-white);
+
+    /* ---- 边框 ---- */
+    --td-border-color: var(--wb-color-border);
+    --td-border-level-1-color: var(--wb-color-border);
+
+    /* ---- 单元格（中奖名单 / 弹幕管理列表） ---- */
+    --td-cell-bg-color: var(--wb-color-white);
+    --td-cell-border-color: var(--wb-color-border);
+    --td-cell-text-color: var(--wb-color-ink-900);
+    --td-cell-title-color: var(--wb-color-ink-900);
+    --td-cell-description-color: var(--wb-color-ink-500);
+    --td-cell-note-color: var(--wb-color-ink-500);
+    --td-cell-vertical-padding: var(--wb-space-6);
+    --td-cell-horizontal-padding: var(--wb-space-8);
+
+    /* ---- 按钮：统一胶囊形 ---- */
+    --td-button-border-radius: var(--wb-radius-pill);
+
+    /* ---- 输入框 ---- */
+    --td-input-bg-color: var(--wb-color-cream-200);
+    --td-input-border-color: var(--wb-color-border);
+
+    /* ---- 网格（管理首页三个入口） ---- */
+    --td-grid-bg-color: var(--wb-color-white);
+    --td-grid-border-color: var(--wb-color-border);
+    --td-grid-text-color: var(--wb-color-ink-900);
+    --td-grid-description-color: var(--wb-color-ink-500);
+
+    /* ---- 圆角 ---- */
+    --td-radius-default: var(--wb-radius-md);
+    --td-radius-round: var(--wb-radius-pill);
+}

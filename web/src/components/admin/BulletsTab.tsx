@@ -14,6 +14,7 @@ import {
   type BulletClearScope,
 } from '@/lib/adminApi';
 import type { BulletPageItem, PageResultDto } from '@/types/models';
+import AvatarCell from './AvatarCell';
 import ConfirmDialog from './ConfirmDialog';
 import { ListEmpty, ListError, ListLoading, Pager } from './ListStates';
 import type { ShowToast } from './useToast';
@@ -215,19 +216,9 @@ export default function BulletsTab({ showToast }: BulletsTabProps) {
                 (item.isUserBan ? 'border-gray-100 opacity-60' : 'border-gray-200')
               }
             >
-              {item.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- 头像为外链 URL，无需 next/image
-                <img
-                  src={item.avatarUrl}
-                  alt={item.nickName}
-                  loading="lazy"
-                  className="h-9 w-9 shrink-0 rounded-full object-cover"
-                />
-              ) : (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs text-gray-500">
-                  {(item.nickName || '嘉').slice(0, 1)}
-                </span>
-              )}
+              {/* 头像可能是 /avatar/raw/{uid}、/image/raw/{id} 或微信外链 ——
+                  前两种必须补全 origin，取不到的（图片已删 / 外链失效）退回首字母占位 */}
+              <AvatarCell uid={item.id} src={item.avatarUrl} name={item.nickName} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-gray-900">
                   {item.isUserBan && (

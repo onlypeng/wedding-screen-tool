@@ -21,7 +21,7 @@ const TRANSITION_MS = Number(process.env.TRANSITION_MS || 1400);
 const FIX = process.env.FIX === '1';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const login = await (await fetch(`${API}/manage/login?pwd=${encodeURIComponent(PWD)}`)).json();
+const login = await (await fetch(`${API}/manage/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) })).json();
 const token = login?.data?.token;
 if (!token) { console.log('SKIP 拿不到 token'); process.exit(2); }
 const auth = { Authorization: `Bearer ${token}` };

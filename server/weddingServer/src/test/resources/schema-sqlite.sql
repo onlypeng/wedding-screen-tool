@@ -107,3 +107,16 @@ CREATE TABLE IF NOT EXISTS `media` (
   `duration_ms` BIGINT NULL,
   `create_date` DATETIME NULL
 );
+
+-- RSVP 出席回执（docs/05 N6 本轮补全）。guest_key 表内唯一约束 =
+-- 「一人一条、重复提交覆盖」的数据库级保障（与前端 guestKey() 规则对齐）。
+CREATE TABLE IF NOT EXISTS `invite_rsvp` (
+  `id` INTEGER PRIMARY KEY AUTOINCREMENT,
+  `guest_key` VARCHAR(64) NOT NULL UNIQUE,
+  `name` VARCHAR(50) NULL,
+  `attend` VARCHAR(16) NULL,
+  `count` INT NULL,
+  `note` VARCHAR(200) NULL,
+  `create_date` DATETIME NULL,
+  `update_date` DATETIME NULL
+);

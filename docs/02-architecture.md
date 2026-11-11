@@ -91,6 +91,7 @@
 
 落地方式：
 - 自定义 `OncePerRequestFilter` 子类 `JwtAuthFilter`，通过 `FilterRegistrationBean` 注册到 `/*`，`order` 设为较低优先级（在 CORS 之后）。
+- 访问日志过滤器 `AccessLogFilter`（2026-10-24 新增，`wedding.access-log.enabled` 可关）：每个请求一行 `[access] 方法 URI 状态 耗时ms ua=...`，顺序在 JWT **之外层**（要记录鉴权短路后的 401）。静态/二进制资源（`/invite/{模板}/`、图片/媒体/头像直链、常见静态后缀）不记，防日志被图片冲爆；查询串里 `pwd/token/code/secret/key/ak` 的值打码——日志会进文件，不能变成第二个泄露面。
 - 白名单通过 `JwtProp.whiteList` 配置（`List<String>`），在 Filter 内用 `AntPathMatcher` + 一条数字 id 正则匹配。
 - 校验失败直接 `response.setStatus(401)` 并写出统一响应体，不进入 Controller。
 - CORS 由既有 `CorsConfig`（`CorsFilter` Bean）处理，需补 `Authorization` 到 `addAllowedHeader`（当前已是 `*`，但仍显式放行并保持 `allowCredentials`）。
@@ -550,7 +551,7 @@ export interface WsMessage<T = unknown> { code: number; msg: string; data: T | n
 
 ### 4.4 管理模块
 
-#### D-1 `GET /manage/login?pwd`
+#### D-1 `POST /manage/login`（body `{pwd}`；2026-10-23 起，原 GET 查询串传口令已废弃）
 - **鉴权**：公开
 - **成功（签发管理 Token）**：
 ```json

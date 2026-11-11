@@ -15,6 +15,7 @@ import vip.maosi.weddingServer.response.DefinedCode;
 import vip.maosi.weddingServer.security.JwtAuthFilter;
 import vip.maosi.weddingServer.security.JwtProp;
 import vip.maosi.weddingServer.security.JwtTokenService;
+import vip.maosi.weddingServer.service.ImageService;
 import vip.maosi.weddingServer.service.SitePublicConfigService;
 import vip.maosi.weddingServer.service.SiteSettingService;
 import vip.maosi.weddingServer.support.TestSecurityHelper;
@@ -46,6 +47,7 @@ class AdminSettingControllerTest {
     private SiteSettingService siteSettingService;
     private SessionManagerUtils sessionManagerUtils;
     private SitePublicConfigService sitePublicConfigService;
+    private ImageService imageService;
 
     @BeforeEach
     void setUp() {
@@ -54,6 +56,7 @@ class AdminSettingControllerTest {
         sessionManagerUtils = Mockito.mock(SessionManagerUtils.class);
         Mockito.when(sessionManagerUtils.sendMessageToAll(anyString(), anyString(), any(), any(DefinedCode.class)))
                 .thenReturn(org.apache.commons.lang3.tuple.Pair.of(-1, "sessions为空,发送失败"));
+        imageService = Mockito.mock(ImageService.class);
 
         // 真实 SitePublicConfigService（yaml 默认值）+ mock 掉持久层
         vip.maosi.weddingServer.meta.SiteConfigProp siteConfigProp = new vip.maosi.weddingServer.meta.SiteConfigProp();
@@ -65,6 +68,7 @@ class AdminSettingControllerTest {
         ReflectionTestUtils.setField(controller, "siteSettingService", siteSettingService);
         ReflectionTestUtils.setField(controller, "sitePublicConfigService", sitePublicConfigService);
         ReflectionTestUtils.setField(controller, "sessionManagerUtils", sessionManagerUtils);
+        ReflectionTestUtils.setField(controller, "imageService", imageService);
 
         JwtProp jwtProp = TestSecurityHelper.jwtProp();
         JwtAuthFilter filter = new JwtAuthFilter(jwtProp, new JwtTokenService(jwtProp));
@@ -150,6 +154,51 @@ class AdminSettingControllerTest {
                         .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(-1));
+    }
+
+    @Test
+    @DisplayName("POST setting/public：封面指着已不存在的图 → 拒绝落库（防 404 的 og:image）")
+    void saveSetting_danglingCover_rejected() throws Exception {
+        // 多 tab 旧草稿 / 重新裁切后，都可能把一张已删除的封面 id 存回来
+        when(imageService.existsByIdLite(999)).thenReturn(false);
+
+        mockMvc.perform(post("/admin/api/setting/public")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"share\":{\"imageUrl\":\"/image/raw/999\"}}")
+                        .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(-1));
+
+        verify(siteSettingService, never()).savePatch(anyString());
+        verify(sessionManagerUtils, never()).sendMessageToAll(anyString(), anyString(), any(), any(DefinedCode.class));
+    }
+
+    @Test
+    @DisplayName("POST setting/public：封面图存在 / 空串 / 外链 → 不拦（只拦本站图片直链）")
+    void saveSetting_coverVariants_onlyDanglingBlocked() throws Exception {
+        when(imageService.existsByIdLite(62)).thenReturn(true);
+
+        // ① 图还在 → 放行
+        mockMvc.perform(post("/admin/api/setting/public")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"share\":{\"imageUrl\":\"/image/raw/62\"}}")
+                        .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+        verify(siteSettingService).savePatch(anyString());
+
+        // ② 空串 = 不配封面；③ 外链（默认配置里的占位值）不归我们管 —— 都不拦
+        for (String url : new String[]{"", "https://example.com/share.png"}) {
+            mockMvc.perform(post("/admin/api/setting/public")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"share\":{\"imageUrl\":\"" + url + "\"}}")
+                            .header(JwtAuthFilter.HEADER, TestSecurityHelper.bearer(TestSecurityHelper.adminToken())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200));
+        }
+        verify(imageService, never()).existsByIdLite(999);
+        // 三次放行各自落库一次
+        verify(siteSettingService, Mockito.times(3)).savePatch(anyString());
     }
 
     @Test

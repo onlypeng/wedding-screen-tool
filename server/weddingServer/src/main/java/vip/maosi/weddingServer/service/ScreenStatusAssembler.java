@@ -77,6 +77,17 @@ public final class ScreenStatusAssembler {
                 .setPreviews(sessionManagerUtils.onlineCount(SessionKeys.SCREEN_PREVIEW.name()))
                 .setBulletEnabled(siteRuntimeState.isBulletEnabled())
                 .setBulletEnabledDefault(siteConfigProp.getFeatures().isSendBullet())
+                // 摇一摇给的是「站点开关 ∧ 现场开关」的合取值（见 ScreenStatusDto 注释）；
+                // 默认值取生效配置而不是 yaml：features.shakeGame 在管理台能改，
+                // 用 yaml 原值会让「恢复默认」把管理者关掉的玩法又打开。
+                .setShakeEnabled(config.getFeatures().isShakeGame() && siteRuntimeState.isShakeEnabled())
+                .setShakeEnabledDefault(config.getFeatures().isShakeGame())
+                // 开轮模式（自动循环 / 司仪手动）是运行态的事，与「能不能摇」无关，单独下发
+                .setShakeManual(siteRuntimeState.isShakeManual())
+                // 三款小游戏同样给合取值（站点 ∧ 现场），控制台据此显示开关态与按钮可用性
+                .setQuizEnabled(config.getFeatures().isQuizGame() && siteRuntimeState.isQuizEnabled())
+                .setCatchEnabled(config.getFeatures().isCatchGame() && siteRuntimeState.isCatchEnabled())
+                .setVoteEnabled(config.getFeatures().isVoteGame() && siteRuntimeState.isVoteEnabled())
                 .setActivityCode(config.getActivityCode())
                 .setAnnounce(siteRuntimeState.getAnnounce())
                 .setWinnersShowing(siteRuntimeState.isWinnersShowing())

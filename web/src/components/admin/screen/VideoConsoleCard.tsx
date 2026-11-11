@@ -32,6 +32,7 @@ import type { MediaPickerResult } from './MediaPickerModal';
 import MediaPreviewModal from './MediaPreviewModal';
 import type { MediaPreviewItem } from './MediaPreviewModal';
 import VideoCfgModal from './VideoCfgModal';
+import VideoThumb from '../VideoThumb';
 import { IMPORT_BTN_CLASS, IMPORT_LABEL } from './consoleTypes';
 import type { ConsoleCtx } from './consoleTypes';
 
@@ -163,8 +164,18 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
     if (duration > 0) lastDurRef.current = duration;
   }, [duration]);
   const shownDuration = duration > 0 ? duration : lastDurRef.current;
-  /** 播放头：拖动中看本地值，否则看快照插值（**不再依赖某块屏上报**） */
-  const playhead = dragSec ?? videoState?.current ?? 0;
+  /**
+   * 播放头：拖动中看本地值，否则看快照插值（**不再依赖某块屏上报**）。
+   *
+   * ★ 停止态（整层收起 = 它的停止）**一律归 0**（2026-11-06「停止按钮进度条不归 0」）：
+   * 服务端 `video-ctrl?action=stop` 已经把 `position` 清零，但盘上还留着最后一次上报的
+   * `current`；拖动中的本地值 `dragSec` 只要没被清掉也会一直盖住权威值 —— 于是「已经停了」
+   * 在界面上完全看不出来。这里两道都堵上：停止即归零 + 进入停止态清掉拖动值。
+   */
+  const playhead = dragSec ?? (videoState?.stopped ? 0 : videoState?.current ?? 0);
+  useEffect(() => {
+    if (videoState?.stopped) setDragSec(null);
+  }, [videoState?.stopped]);
 
   // 记住「正在放的是哪一段」：本机推的、别的终端推的（只要它还在大屏视频列表里）都记，
   // 供停止后点 ▶ 重播。
@@ -407,24 +418,36 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
     async (result: MediaPickerResult) => {
       setPickerOpen(false);
       if (result.kind !== 'video' || result.items.length === 0) return;
+      // 已在视频列表里的片子不再重复加（弹窗已禁选，这里是第二道闸）
+      const exist = new Set(videos.map((v) => v.id));
+      const fresh = result.items.filter((m) => !exist.has(m.id));
+      if (fresh.length === 0) {
+        showToast('选中的视频都已在视频列表里，无需重复导入');
+        return;
+      }
       try {
         await run('video:import', async () => {
           const res = await setMediaScreenBatch(
-            result.items.map((m) => m.id),
+            fresh.map((m) => m.id),
             true,
           );
           if (res.code !== 200) {
             showToast(res.msg || '导入大屏失败', 'error');
             return;
           }
-          showToast(`已将 ${result.items.length} 段视频加入大屏视频库`);
+          const skipped = result.items.length - fresh.length;
+          showToast(
+            skipped > 0
+              ? `已将 ${fresh.length} 段视频加入大屏视频库（${skipped} 段已存在，已跳过）`
+              : `已将 ${fresh.length} 段视频加入大屏视频库`,
+          );
           await load();
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : '导入失败，请重试', 'error');
       }
     },
-    [run, showToast, load],
+    [videos, run, showToast, load],
   );
 
   return (
@@ -472,6 +495,10 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
               aria-label="播放进度"
               onChange={(e) => setDragSec(Number(e.target.value))}
               onPointerUp={() => void commitSeek()}
+              // 手机上按住拖到格子外松手 / 系统手势打断时不会有 pointerup，
+              // 本地拖动值就会永远压住权威播放头（「停止后进度条不归 0」的另一半）
+              onPointerCancel={() => void commitSeek()}
+              onBlur={() => void commitSeek()}
               onKeyUp={() => void commitSeek()}
               disabled={busy === 'videoSeek'}
               className="mt-1 w-full"
@@ -526,19 +553,22 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
           ⏹
         </button>
 
+        {/* 循环开关：只放图标，状态名进 title / aria-label（2026-10-28 用户要求） */}
         <button
           type="button"
           onClick={() => void toggleLoop()}
-          title="循环播放开关"
+          title={loopOn ? '循环播放：已开启（点击改为播完即停）' : '循环播放：已关闭（点击改为循环）'}
+          aria-label={loopOn ? '循环播放已开启' : '循环播放已关闭'}
+          aria-pressed={loopOn}
           className={
-            'rounded-md border px-2.5 py-1 text-xs transition-colors ' +
+            'rounded-md border px-2 py-1 text-xs leading-none transition-colors ' +
             (loopOn
               ? 'border-rose-200 text-rose-600 hover:bg-rose-50'
               : 'border-gray-300 text-gray-600 hover:bg-gray-100')
           }
           data-testid="video-loop"
         >
-          {loopOn ? '🔁 循环' : '➡️ 不循环'}
+          {loopOn ? '🔁' : '➡️'}
         </button>
 
         {/* 音量：喇叭图标就是「静音推送 / 带声推送」开关，滑杆紧跟循环按钮右侧 ——
@@ -573,7 +603,9 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
       </div>
 
       {/* 选片网格：单击选中 / 双击播放；每项 ▶ 在大屏播放 / 👁 本机预览 / 🗑 移出大屏视频列表 */}
-      <div className="flex flex-col gap-1">
+      {/* flex-1 min-h-0：列表区吃满卡片剩余高度（行占位给的），超高内部滚动；
+          min-h-[320px]：卡片再矮也至少看得见 3 列 × 2 排以上的视频格子 */}
+      <div className="flex min-h-0 flex-1 flex-col gap-1">
         <span className="text-xs text-gray-400">
           大屏视频列表（{videos.length}）· 双击按「{modeLabel}」播放
         </span>
@@ -583,7 +615,8 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
           </p>
         ) : (
           <div
-            className="grid max-h-40 grid-cols-3 gap-2 overflow-y-auto"
+            className="grid h-[360px] shrink-0 grid-cols-3 gap-2 overflow-y-auto"
+            data-list-fit="1"
             // 同图片控制台：列是 1fr，`aspect-video` 的高度无法在行定尺时从宽度换算，
             // 行只能按格子内容算高 → 多段视频时格子会上下重叠。显式给 max-content 定尺。
             style={{ gridAutoRows: 'max-content' }}
@@ -614,8 +647,8 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
                     className="absolute inset-0 block w-full disabled:opacity-50"
                   >
                     {/* 首帧：让 <video> 定位到 0.1s 取画。preload=metadata 只取文件头，
-                        /media/raw 支持 Range，因此不会把整段视频拖进列表 */}
-                    <VideoThumb src={`${mediaRawSrc(v.url, v.id)}#t=0.1`} alt={v.name || v.filename} />
+                        /media/raw 支持 Range，因此不会把整段视频拖进列表。 */}
+                    <VideoThumb src={mediaRawSrc(v.url, v.id)} alt={v.name || v.filename} />
                   </button>
                   {playing ? (
                     <span className="pointer-events-none absolute left-1 top-1 rounded bg-emerald-600 px-1 text-[9px] text-white">
@@ -671,8 +704,8 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
       {pickerOpen ? (
         <MediaPickerModal
           kind="video"
-          // 「已在大屏视频列表」角标由本卡提供（媒体库不再承载大屏状态）
-          onScreenIds={videos.map((v) => v.id)}
+          // 已在视频列表里的片子：弹窗显示「已导入」且不可再选
+          importedIds={videos.map((v) => v.id)}
           onClose={() => setPickerOpen(false)}
           onConfirm={(r) => void onPicked(r)}
         />
@@ -689,48 +722,5 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
         />
       ) : null}
     </div>
-  );
-}
-
-/**
- * 选片格子的缩略图 —— **画面就是视频自己的首帧**。
- *
- * <p>以前这里是一个 🎬 emoji：操作者在一堆片子里只能靠文件名认人，选错片段就得上台重放。
- * 现在直接渲染一个 `<video>` 并把播放头定位到 0.1 秒（URL 里的 `#t=0.1`），浏览器画出那一帧
- * 就把它显示出来；`preload="metadata"` 只取文件头，配合后端 `/media/raw` 的 Range 支持，
- * 列表里不会把整段视频拖下来。
- *
- * <p>兜底：首帧还没画出来（或解码失败）时先显示 🎬 占位，画出来了再淡入——
- * 绝不给一个空白格子，也绝不因为加载慢就让列表「闪一下都是图标」。
- */
-function VideoThumb({ src, alt }: { src: string; alt: string }) {
-  const [ready, setReady] = useState(false);
-  return (
-    <span className="absolute inset-0 block">
-      <span
-        className={
-          'absolute inset-0 flex items-center justify-center text-lg transition-opacity ' +
-          (ready ? 'opacity-0' : 'opacity-100')
-        }
-        aria-hidden="true"
-      >
-        🎬
-      </span>
-      <video
-        src={src}
-        preload="metadata"
-        muted
-        playsInline
-        aria-label={alt}
-        // 首帧可用即可显示；少数浏览器要等 seek 完成才出画，两条都收
-        onLoadedData={() => setReady(true)}
-        onSeeked={() => setReady(true)}
-        onError={() => setReady(false)}
-        className={
-          'absolute inset-0 h-full w-full object-cover transition-opacity duration-200 ' +
-          (ready ? 'opacity-100' : 'opacity-0')
-        }
-      />
-    </span>
   );
 }

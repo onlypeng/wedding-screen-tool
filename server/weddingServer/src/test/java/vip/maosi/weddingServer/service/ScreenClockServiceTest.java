@@ -67,6 +67,41 @@ class ScreenClockServiceTest {
     }
 
     @Test
+    @DisplayName("管理台控制台在线（ADMIN_WATCH）→ ACTIVE：打开大屏控制不该显示『已停摆』")
+    void adminWatch_countsAsConsumer() {
+        SessionManagerUtils sessions = Mockito.mock(SessionManagerUtils.class);
+        when(sessions.onlineCount(SessionKeys.WEDDING_SHOW.name())).thenReturn(0);
+        when(sessions.onlineCount(SessionKeys.ADMIN_WATCH.name())).thenReturn(1);
+
+        ScreenClockService clock = new ScreenClockService();
+        clock.setWindows(1000L, 2000L);
+        ReflectionTestUtils.setField(clock, "sessionManagerUtils", sessions);
+
+        // 即便现场一台屏都没开、且从未有过消费者：控制台开着就是 ACTIVE
+        assertThat(clock.currentLifecycle(50_000L)).isEqualTo(ScreenClockService.ACTIVE);
+        assertThat(clock.idleMillis()).isGreaterThanOrEqualTo(0L);
+
+        // 控制台 Tab 切走 → 超宽限期后照旧回落 IDLE（省资源语义不丢）
+        when(sessions.onlineCount(SessionKeys.ADMIN_WATCH.name())).thenReturn(0);
+        assertThat(clock.currentLifecycle(50_000L + 1_001L)).isEqualTo(ScreenClockService.IDLE);
+    }
+
+    @Test
+    @DisplayName("预览窗在线（SCREEN_PREVIEW）不算消费者 → 仍 IDLE（开个后台页面不该顶成 ACTIVE）")
+    void previewSession_isNotConsumer() {
+        SessionManagerUtils sessions = Mockito.mock(SessionManagerUtils.class);
+        when(sessions.onlineCount(SessionKeys.WEDDING_SHOW.name())).thenReturn(0);
+        when(sessions.onlineCount(SessionKeys.ADMIN_WATCH.name())).thenReturn(0);
+        when(sessions.onlineCount(SessionKeys.SCREEN_PREVIEW.name())).thenReturn(2);
+
+        ScreenClockService clock = new ScreenClockService();
+        clock.setWindows(1000L, 2000L);
+        ReflectionTestUtils.setField(clock, "sessionManagerUtils", sessions);
+
+        assertThat(clock.currentLifecycle(50_000L)).isEqualTo(ScreenClockService.IDLE);
+    }
+
+    @Test
     @DisplayName("keepAwake 把已 IDLE 的控制器拉回 ACTIVE（管理台轮询 / 大屏上行续期）")
     void keepAwake_resumesFromIdle() {
         SessionManagerUtils sessions = Mockito.mock(SessionManagerUtils.class);

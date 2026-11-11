@@ -1,5 +1,6 @@
 package vip.maosi.weddingServer.util;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.io.UnsupportedEncodingException;
 
+@Slf4j
 @EnableConfigurationProperties(TokenProp.class)
 @Component
 public class SignUtils {
@@ -32,7 +34,8 @@ public class SignUtils {
                   "&noncestr=" + nonce_str +
                   "&timestamp=" + timestamp +
                   "&url=" + url;
-        System.out.println(string1);
+        // 不打 string1：它含 jsapi_ticket（等同凭证），落进日志等于把 ticket 摊开
+        log.debug("微信 JS-SDK 签名串已生成（url={}，长度 {}）", url, string1.length());
 
         try
         {

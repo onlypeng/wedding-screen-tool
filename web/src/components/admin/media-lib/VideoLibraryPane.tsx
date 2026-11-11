@@ -3,15 +3,22 @@
 /**
  * 视频子 Tab：网格 + 首帧预览，点击播放。
  *
- * <p>缩略用 `<video src={url}#t=0.5 preload="metadata" muted>` 取首帧（零依赖，只要一小段 Range）；
- * 点击卡片打开放大层播放（`/media/raw/{id}` 支持 Range，可拖动）。
+ * <p>缩略用公共 {@link VideoThumb}：只画首帧、**任何设备都不播放**（以前这里是
+ * `<video src={url}#t=0.5>` —— `#t=` 是「从 0.5 秒开始播」的媒体片段语义，手机上
+ * 一进媒体库十几个格子就一起播起来，见 VideoThumb 的注释）。
+ *
+ * <p>点击卡片打开放大层播放（`/media/raw/{id}` 支持 Range，可拖动）。★ 放大层在
+ * **手机上不自动播**：那是触屏，用户常常只是点开看一眼，自动播既耗流量又打断人；
+ * 桌面照旧自动播（点开就是想看）。
  *
  * <p>本页只管文件（播放 / 下载 / 编辑 / 删除）。「哪段进大屏视频库」在「大屏控制」
  * 的视频控制台里选。
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { mediaRawSrc } from '@/lib/adminApi';
+import { isTouchDevice } from '@/lib/touchDevice';
+import VideoThumb from '../VideoThumb';
 import { ListEmpty } from '../ListStates';
 import { useDragSelect } from './useDragSelect';
 import type { MediaRow } from './mediaLibraryTypes';
@@ -66,6 +73,19 @@ export default function VideoLibraryPane({
     setPreview(null);
   }
 
+  /**
+   * 放大层「桌面自动播、手机不自动播」。
+   *
+   * <p>写成 effect 里 `play()` 而不是给 `<video autoPlay>`：属性在服务端渲染时就已经
+   * 落地、水合前浏览器就开始播了 —— 手机端拦不住。这里 `isTouchDevice()` 只看客户端。
+   */
+  useEffect(() => {
+    if (!preview) return;
+    const el = previewRef.current;
+    if (!el || isTouchDevice()) return;
+    void el.play().catch(() => undefined);
+  }, [preview]);
+
   if (rows.length === 0) {
     return <ListEmpty text="没有匹配的视频，试试重置筛选或点击「上传」添加视频。" />;
   }
@@ -108,13 +128,7 @@ export default function VideoLibraryPane({
                   className="relative block aspect-video w-full"
                   title={batchMode ? '点击勾选' : '点击播放'}
                 >
-                  {/* eslint-disable-next-line jsx-a11y/media-has-caption -- 首帧静音预览 */}
-                  <video
-                    src={`${src}#t=0.5`}
-                    preload="metadata"
-                    muted
-                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
-                  />
+                  <VideoThumb src={src} alt={row.displayName} />
                   <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
                     <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-sm text-white backdrop-blur-sm transition-transform group-hover:scale-110">
                       ▶
@@ -204,7 +218,7 @@ export default function VideoLibraryPane({
             ref={previewRef}
             src={mediaRawSrc(preview.url, preview.id)}
             controls
-            autoPlay
+            playsInline
             onClick={(e) => e.stopPropagation()}
             className="max-h-[80vh] max-w-[80vw] rounded-lg bg-black shadow-2xl"
           />

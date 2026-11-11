@@ -28,15 +28,30 @@ export type MediaPickerResult =
 
 interface MediaPickerModalProps {
   kind: MediaPickerKind;
+  /**
+   * 标题 / 确认按钮文案覆盖（可选）。
+   *
+   * <p>同一个弹窗被两种场景复用：控制台的「导入图片/歌曲/视频」是**入库**语义，
+   * 而环节编辑里的「选择资源」是**挑用一个已有资源**语义 —— 文案混用会让操作者
+   * 以为自己在做别的事。默认仍沿用统一导入文案，只有环编辑那边显式覆盖。
+   */
+  title?: string;
+  confirmLabel?: string;
+  /** 顶部说明文案覆盖（默认是「导入」语义的那段） */
+  hint?: string;
   /** 已入库的项（回显勾选态，可选） */
   selectedIds?: number[];
   /**
-   * 已经在大屏上的 id（只作角标提示，可选）。
+   * 已经**导入到大屏列表**的 id（歌单 / 片单 / 照片墙），可选。
    *
-   * <p>由调用方显式传入，而不是从媒体行里读：媒体库与「大屏状态」是两件事，
-   * 挑照片时「这张已经在墙上」这条信息来自**大屏那边**，让调用方给更诚实。
+   * <p>由调用方显式传入，而不是从媒体行里读：媒体库与「大屏列表」是两件事，
+   * 「这首已经在歌单里」这条信息只有大屏那边知道。
+   *
+   * <p>★ 这些项会显示「已导入」角标并且**不可再选**（2026-11-07 用户「导入时显示已导入，
+   * 不可重复导入」）。以前允许重复勾选，同一首歌会在歌单里出现两三条一模一样的记录；
+   * 列表项 key 撞车之后 React 连「移除」都理不顺 —— 用户看到的就是「点了 🗑 歌曲还在」。
    */
-  onScreenIds?: number[];
+  importedIds?: number[];
   onClose: () => void;
   onConfirm: (result: MediaPickerResult) => void;
 }
@@ -46,8 +61,11 @@ const TITLE: Record<MediaPickerKind, string> = IMPORT_LABEL;
 
 export default function MediaPickerModal({
   kind,
+  title,
+  confirmLabel,
+  hint,
   selectedIds = [],
-  onScreenIds = [],
+  importedIds = [],
   onClose,
   onConfirm,
 }: MediaPickerModalProps) {
@@ -57,8 +75,25 @@ export default function MediaPickerModal({
   const [medias, setMedias] = useState<MediaMetaDto[]>([]);
   const [checked, setChecked] = useState<Set<number>>(new Set(selectedIds));
   const [filters, setFilters] = useState<MediaFilters>({ ...EMPTY_FILTERS });
-  /** 已在大屏上的 id（角标提示用） */
-  const onScreen = useMemo(() => new Set(onScreenIds), [onScreenIds]);
+  /** 已导入大屏列表的 id：只做角标 + 禁选（见 importedIds 的说明） */
+  const imported = useMemo(() => new Set(importedIds), [importedIds]);
+
+  /**
+   * 切换某一项的选中态。**已导入的项一律不响应** —— 点击、拖选两条入口都走这里，
+   * 所以只要卡住这一个函数，就不可能出现「又导一遍」。
+   */
+  const toggle = useCallback(
+    (id: number) => {
+      if (imported.has(id)) return;
+      setChecked((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    },
+    [imported],
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,15 +124,6 @@ export default function MediaPickerModal({
   useEffect(() => {
     void load();
   }, [load]);
-
-  const toggle = (id: number) => {
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   /**
    * 拖拉多选：按住起点往下一划即可批量勾选（起点未选中 = 这一趟全加，已选中 = 这一趟全减）。
@@ -140,7 +166,7 @@ export default function MediaPickerModal({
 
   return (
     <Modal
-      title={TITLE[kind]}
+      title={title ?? TITLE[kind]}
       size="lg"
       onClose={onClose}
       footer={
@@ -158,7 +184,7 @@ export default function MediaPickerModal({
             disabled={checked.size === 0}
             className="rounded-md bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
           >
-            确认导入（{checked.size}）
+            {confirmLabel ?? '确认导入'}（{checked.size}）
           </button>
         </>
       }
@@ -170,8 +196,13 @@ export default function MediaPickerModal({
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-[11px] text-gray-400">
-            上传进媒体库的资源<b>默认不进大屏列表</b>，在这里手动挑；按住鼠标拖过一片可批量勾选
-            （起点未选中 = 整趟加选，起点已选中 = 整趟减选）。
+            {hint ?? (
+              <>
+                上传进媒体库的资源<b>默认不进大屏列表</b>，在这里手动挑；按住鼠标拖过一片可批量勾选
+                （起点未选中 = 整趟加选，起点已选中 = 整趟减选）。
+                <b className="ml-1 text-gray-500">带「已导入」角标的项已在列表中，不可重复导入。</b>
+              </>
+            )}
           </p>
           {/* 筛选栏：关键词 / 分组单选 / 标签多选（与媒体库 Tab 同一内核） */}
           <div className="flex flex-wrap items-center gap-2">
@@ -239,22 +270,31 @@ export default function MediaPickerModal({
             <div className="grid select-none grid-cols-3 gap-2 sm:grid-cols-4">
               {visible.map((row) => {
                 const on = checked.has(row.id);
+                const done = imported.has(row.id);
                 return (
                   <button
                     key={row.id}
                     type="button"
+                    // 已导入：视觉上禁用（`toggle` 里还有一道硬闸，双保险）
+                    disabled={done}
                     onClick={() => {
                       // 拖选已在 pointerdown 处理过这一下，别再切一次（否则等于没变）
                       if (drag.consumeClick()) return;
                       toggle(row.id);
                     }}
-                    onPointerDown={drag.onItemPointerDown(row.id)}
-                    onPointerEnter={drag.onItemPointerEnter(row.id)}
+                    onPointerDown={done ? undefined : drag.onItemPointerDown(row.id)}
+                    onPointerEnter={done ? undefined : drag.onItemPointerEnter(row.id)}
                     className={
                       'group relative aspect-square overflow-hidden rounded-md border-2 transition-colors ' +
-                      (on ? 'border-rose-500' : 'border-transparent hover:border-gray-300')
+                      (done
+                        ? 'cursor-not-allowed border-transparent opacity-55'
+                        : on
+                          ? 'border-rose-500'
+                          : 'border-transparent hover:border-gray-300')
                     }
-                    title={row.filename}
+                    title={done ? `${row.filename}（已导入）` : row.filename}
+                    data-pick-id={row.id}
+                    data-picked={done ? '1' : '0'}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -264,18 +304,22 @@ export default function MediaPickerModal({
                       loading="lazy"
                       className="h-full w-full object-cover"
                     />
-                    {onScreen.has(row.id) ? (
-                      <span className="absolute left-1 top-1 rounded bg-rose-600 px-1 text-[10px] text-white">
-                        大屏库
+                    {done ? (
+                      <span className="absolute left-1 top-1 rounded bg-gray-900/70 px-1 text-[10px] text-white">
+                        已导入
                       </span>
                     ) : null}
                     <span
                       className={
                         'absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full text-xs ' +
-                        (on ? 'bg-rose-600 text-white' : 'bg-black/40 text-white')
+                        (done
+                          ? 'bg-gray-900/60 text-white'
+                          : on
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-black/40 text-white')
                       }
                     >
-                      {on ? '✓' : ''}
+                      {done || on ? '✓' : ''}
                     </span>
                   </button>
                 );
@@ -285,28 +329,44 @@ export default function MediaPickerModal({
             <ul className="max-h-[50vh] select-none overflow-y-auto">
               {visible.map((row) => {
                 const on = checked.has(row.id);
+                const done = imported.has(row.id);
                 return (
                   <li key={row.id}>
                     <button
                       type="button"
+                      disabled={done}
                       onClick={() => {
                         if (drag.consumeClick()) return;
                         toggle(row.id);
                       }}
-                      onPointerDown={drag.onItemPointerDown(row.id)}
-                      onPointerEnter={drag.onItemPointerEnter(row.id)}
-                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-gray-50"
+                      onPointerDown={done ? undefined : drag.onItemPointerDown(row.id)}
+                      onPointerEnter={done ? undefined : drag.onItemPointerEnter(row.id)}
+                      className={
+                        'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm ' +
+                        (done ? 'cursor-not-allowed opacity-55' : 'hover:bg-gray-50')
+                      }
+                      title={done ? '已导入，无需重复导入' : row.displayName}
+                      data-pick-id={row.id}
+                      data-picked={done ? '1' : '0'}
                     >
                       <span
                         className={
                           'flex h-5 w-5 shrink-0 items-center justify-center rounded border text-xs ' +
-                          (on ? 'border-rose-500 bg-rose-500 text-white' : 'border-gray-300')
+                          (done
+                            ? 'border-gray-300 bg-gray-100 text-gray-400'
+                            : on
+                              ? 'border-rose-500 bg-rose-500 text-white'
+                              : 'border-gray-300')
                         }
                       >
-                        {on ? '✓' : ''}
+                        {done || on ? '✓' : ''}
                       </span>
                       <span className="truncate text-gray-700">{row.displayName}</span>
-                      {row.groupName ? (
+                      {done ? (
+                        <span className="ml-auto shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
+                          已导入
+                        </span>
+                      ) : row.groupName ? (
                         <span className="ml-auto shrink-0 text-xs text-gray-400">{row.groupName}</span>
                       ) : null}
                     </button>

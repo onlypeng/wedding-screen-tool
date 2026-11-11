@@ -10,12 +10,34 @@
  *   ③ 运维工具 —— ⟳刷新状态 / 📋复制大屏地址 / 📦缓存大屏资源 / 🧹清理缓存 / 🔒大屏密码；
  *      **已下放到「现场快捷」卡内**（原在页头独占一行，占约 34px 垂直空间）；
  *      弹层（密码 / 清理二次确认）仍由本组件持有并渲染在缩放容器之外；
- *   ④ 网格（6 张真实卡）—— 预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频。
+ *   ④ 网格（6 个槽位）—— 预览 → 现场快捷 → **环节编排+互动（合并卡）** → 图片 → 音乐 → 视频。
  *
  * 组装 {@link ConsoleCtx} 下发各卡片，避免每张卡片各带一长串 props。
+ *
+ * 布局（2026-10-27 用户拍板**恢复固定布局**；同日二次改造：去掉等比缩放 + 上 4 列）：
+ *   固定网格（{@link ScreenConsoleGrid}）+ {@link CardSlot}，卡片顺序与占位固定：
+ *   预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频 → 互动。
+ *   **可调网格（拖拽换位 / 列档 / 行档 / 布局编辑模式）已整套下线**——三轮反馈下来
+ *   用户要的是「稳定、不会被自己调乱」的固定版式。
+ *   保留两项增强：每卡 ⤢ 弹出独立窗口（{@link ConsolePopup}）、预览关闭后收成横条。
+ *
+ * <h3>★ 为什么不再用 ConsoleFitScale 等比缩放（2026-10-27 用户第二次反馈）</h3>
+ *   原设计把整块网格 `transform: scale(k)` 缩到一屏放下。实测 1920×1080：
+ *   控制台自然高 1418px、可用高 1035px ⇒ k=0.73 ⇒ **网格实际只画到 1233px 宽，
+ *   两侧各 448px 纯空白（屏宽的 36% 白白浪费）**；同时 12px 的按钮字被压成 8.8px，
+ *   现场看着费劲。这就是「明明能放 4 列却只有 3 列 + 两边大空白 + 字太小」三件事
+ *   的同一个根因：**缩放用的是高度预算，代价却记在宽度和字号上**。
+ *
+ *   现在改为：**网格按原尺寸渲染、宽度铺满内容区**，高度不够就让页面滚动
+ *   （4 列 2 行后自然高 ~1000px，1080p 一屏正好，1600×900 只需滚一点点）。
+ *   好处是字号恢复真实像素、卡片等比变大、宽度用满；代价是小屏要滚——这是用户
+ *   明确选择的方向（「空间浪费 / 字看着费劲」优先于「绝对不滚动」）。
+ *
+ *   ⚠️ 缩放下线后，弹层 portal 到 body 这条规矩**仍然保留**：将来若再加 transform
+ *   包装，fixed 包含块的坑会立刻回来，别为了省事把 portal 去掉。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   getSiteSetting,
   screenCacheClear,
@@ -28,12 +50,14 @@ import { ListError, ListLoading } from './ListStates';
 import type { ShowToast } from './useToast';
 import type { PublicScreen, ScreenCacheProgress } from '@/types/models';
 import { useScreenConsole } from './screen/useScreenConsole';
-import ConsoleFitScale from './screen/ConsoleFitScale';
+import ConsolePopup from './screen/ConsolePopup';
+import CardSlot from './screen/CardSlot';
 import ScreenConsoleGrid from './screen/ScreenConsoleGrid';
 import PreviewCard from './screen/PreviewCard';
 import QuickDeckCard from './screen/QuickDeckCard';
 import CueDeckCard from './screen/CueDeckCard';
 import ImageConsoleCard from './screen/ImageConsoleCard';
+import InteractConsoleCard from './screen/InteractConsoleCard';
 import MusicConsoleCard from './screen/MusicConsoleCard';
 import VideoConsoleCard from './screen/VideoConsoleCard';
 import ScreenPasswordModal from './screen/ScreenPasswordModal';
@@ -42,6 +66,18 @@ import type { ConsoleCtx } from './screen/consoleTypes';
 interface ScreenControlTabProps {
   showToast: ShowToast;
 }
+
+/** 弹出窗口的标题（与卡片名一致；独立窗口的标题栏用） */
+const CARD_TITLES: Record<string, string> = {
+  preview: '预览',
+  quick: '现场快捷',
+  cue: '环节编排',
+  cueInteract: '环节编排 · 互动',
+  image: '图片控制台',
+  music: '音乐控制台',
+  video: '视频控制台',
+  interact: '互动控制台',
+};
 
 /** 解析 `status.cacheState`（大屏经 code 17 回报、服务端规整后的 5 字段 JSON 串） */
 function parseCacheState(raw?: string): ScreenCacheProgress | null {
@@ -66,7 +102,15 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
   const [clearLocal, setClearLocal] = useState(false);
   /** 「清理缓存」二次确认弹层开关（F1：破坏性操作需二次确认，对齐参考 confirmDo） */
   const [confirmClear, setConfirmClear] = useState(false);
-
+  /** 当前弹出为独立窗口的卡片 id（一次只开一个） */
+  const [popupId, setPopupId] = useState<string | null>(null);
+  /**
+   * 预览开启态（2026-10-27）：由 PreviewCard 的 `onOpenChange` 回报。
+   * 关掉预览后这张卡只剩一条状态条 ⇒ 槽位改成通栏横条 + 不吃 stretch，
+   * 把整格空间让出来（用户反馈「关闭了但占用范围还在」）。
+   * 初值 true 与 PreviewCard 的默认 `open=true` 一致，避免首帧闪一下布局。
+   */
+  const [previewOpen, setPreviewOpen] = useState(true);
   /** 缓存同步后短时轮询状态，把大屏回报的 cacheState 进度显示出来 */
   const cachePollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const stopCachePoll = useCallback(() => {
@@ -272,31 +316,130 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
     },
   };
 
+  /**
+   * 卡片公共定义（固定布局与弹出窗口共用同一份元素）。
+   * 普通函数而非 useMemo——ctx 每个渲染都是新对象，memo 依赖恒失效只会造成
+   * 「假命中」的错觉；React 对同类型同 key 的子树只做 reconcile，不会重挂卡片。
+   *
+   * `cueInteract` = 环节编排 + 互动控制台合成的一张卡（用户 2026-10-30
+   * 「把游戏互动浓缩和环节编排放到一个控制台，高度中间线平均分开」）。
+   * 两半的等高与「中间线」由 globals.css 的 `.console-split`（`grid-template-rows: 1fr 1fr`）
+   * 负责；这里只负责把两张卡各自的 DOM 原样塞进上下两个 half，卡片组件零改动。
+   */
+  const buildCards = (): Record<string, ReactNode> => {
+    const cue = <CueDeckCard ctx={ctx} />;
+    const interact = <InteractConsoleCard ctx={ctx} />;
+    return {
+      preview: (
+        <PreviewCard
+          status={status}
+          polling={polling}
+          photoIndex={photoIndex}
+          masterMute={Boolean(screenCfg?.masterMute)}
+          onToggleMasterMute={(next) => void toggleMasterMute(next)}
+          busy={busy === 'masterMute'}
+          onOpenChange={setPreviewOpen}
+        />
+      ),
+      quick: <QuickDeckCard ctx={ctx} />,
+      cue,
+      interact,
+      /*
+       * 2026-11-03（第二轮）：合并卡**一个标题、一张卡的边框**，两半只当区内两块。
+       * 用户要求「合并标题 + 节省空间 + 不要单独变宽」：
+       *   · 标题行只在最外层一条（🎭 环节编排 · 互动），两半各自的 h3/emoji 由
+       *     globals.css 的 `.console-split [data-split-half] h3 { display:none }` 隐掉；
+       *   · 两半的 `.card` 被剥掉边框/内边距/背景（`border:0;padding:0;background:transparent`），
+       *     否则就是「卡里套两张卡」——一层边框 2px + 内边距 12px × 2 全是白花的空间；
+       *   · 中间用一条虚线分隔，仍然保持用户要的「上下各 50%」。
+       */
+      cueInteract: (
+        <div className="card console-split-card" data-card="cueInteract" data-testid="cue-interact-split">
+          <div className="flex items-center gap-2">
+            <span aria-hidden="true">🎭</span>
+            <h3 className="text-sm font-semibold text-gray-800">环节编排 · 互动</h3>
+            <span className="flex-1" />
+          </div>
+          <div className="console-split">
+            <div data-split-half="cue">{cue}</div>
+            <div data-split-half="interact">{interact}</div>
+          </div>
+        </div>
+      ),
+      image: <ImageConsoleCard ctx={ctx} />,
+      music: <MusicConsoleCard ctx={ctx} />,
+      video: <VideoConsoleCard ctx={ctx} />,
+    };
+  };
+
+  const cardNodes = buildCards();
+
   return (
     <section className="console-dense flex flex-col gap-2" data-testid="screen-control-tab">
       {/*
-        等比自适应：卡片网格整体按视口剩余高度缩放，版式比例不随屏幕改变。
-        弹层（密码 / 二次确认）刻意留在本容器之外 —— transform 会成为 fixed 的
-        包含块，放进来会导致弹层定位错乱。
+        布局固定（2026-10-27）：不再有「调整布局 / 拖拽 / 列行档」这套控件。
+        只留一行极简提示——⤢ 是 hover 才出现的，不给提示没人知道卡片能弹出。
       */}
-      <ConsoleFitScale>
-        {/* 3 列卡片网格：预览 → 现场快捷 → 环节编排 → 图片 → 音乐 → 视频 */}
-        <ScreenConsoleGrid>
-          <PreviewCard
-            status={status}
-            polling={polling}
-            photoIndex={photoIndex}
-            masterMute={Boolean(screenCfg?.masterMute)}
-            onToggleMasterMute={(next) => void toggleMasterMute(next)}
-            busy={busy === 'masterMute'}
-          />
-          <QuickDeckCard ctx={ctx} />
-          <CueDeckCard ctx={ctx} />
-          <ImageConsoleCard ctx={ctx} />
-          <MusicConsoleCard ctx={ctx} />
-          <VideoConsoleCard ctx={ctx} />
-        </ScreenConsoleGrid>
-      </ConsoleFitScale>
+      <div className="flex items-center gap-2" data-testid="layout-toolbar" data-mode="fixed">
+        <span className="text-xs text-gray-400">固定布局</span>
+        <span className="ml-auto text-[11px] text-gray-300">
+          悬停卡片右侧 ⤢ 可弹出独立窗口 · 关闭预览后该卡收成横条
+        </span>
+      </div>
+
+      {/*
+        网格按原尺寸渲染、宽度铺满（等比缩放下线，原因见文件头）。每张卡套 CardSlot：
+        右侧 24px 让位条给 ⤢，与卡片本体零重叠（不挡「导入图片/导入歌曲/刷新」）。
+        预览关掉时（previewOpen=false）该槽只加 self-start，收成状态条那么高的矮条，
+        行高交给同行另外两张（通栏档已删，3 列下跨满会反而把整页撑高）。
+      */}
+      <ScreenConsoleGrid>
+        <CardSlot
+          id="preview"
+          popupTitle="预览"
+          onPopup={setPopupId}
+          selfStart={!previewOpen}
+        >
+          {cardNodes.preview}
+        </CardSlot>
+        <CardSlot id="quick" popupTitle="现场快捷" onPopup={setPopupId}>
+          {cardNodes.quick}
+        </CardSlot>
+        {/*
+          环节编排 + 互动控制台合成一张卡（2026-10-30），**与其他卡同宽（各 1 格）**。
+          早年它跨 2 格（`span="double"`）是为了补 4 列末行的空档，但用户 2026-11-03
+          明确「不要单独变宽，要与其他控制台宽度一致」⇒ 回到 1 格，`double` 档随之删除。
+          现在 6 张卡在 3 列下正好 2 × 3 填满（4 列下会空 2 格，所以 4 列牌坊一并拆掉）。
+        */}
+        <CardSlot id="cueInteract" popupTitle="环节编排 · 互动" onPopup={setPopupId}>
+          {cardNodes.cueInteract}
+        </CardSlot>
+        {/*
+          三张媒体卡**等宽**（各占 1 格）——2026-10-28 用户明确要求
+          「音乐视频图片控制台宽度一致」。
+          4 列下第二行只有这 3 张 ⇒ 右下角空 1 格（结构性，7 张变 6 张也躲不掉：
+          第一行被 preview/quick/合并卡 填满，媒体组必须整体在第二行）。
+          3 列下正好 2 × 3 全填满。
+        */}
+        <CardSlot id="image" popupTitle="图片控制台" onPopup={setPopupId}>
+          {cardNodes.image}
+        </CardSlot>
+        <CardSlot id="music" popupTitle="音乐控制台" onPopup={setPopupId}>
+          {cardNodes.music}
+        </CardSlot>
+        <CardSlot id="video" popupTitle="视频控制台" onPopup={setPopupId}>
+          {cardNodes.video}
+        </CardSlot>
+      </ScreenConsoleGrid>
+
+      {/*
+        控制台弹出窗口：portal 到 body（见 ConsolePopup 文件头）。
+      */}
+      {popupId && cardNodes[popupId] ? (
+        <ConsolePopup title={CARD_TITLES[popupId] ?? popupId} onClose={() => setPopupId(null)}>
+          {cardNodes[popupId]}
+        </ConsolePopup>
+      ) : null}
 
       {passwordOpen ? (
         <ScreenPasswordModal

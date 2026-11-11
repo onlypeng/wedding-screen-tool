@@ -104,9 +104,10 @@ public class SessionManagerUtils {
      * <ol>
      *   <li><b>收全量广播</b>：预览窗必须与现场大屏收到同样的指令（含 code 15/16 缓存指令，
      *       否则预览窗那份同源缓存预取不了 / 清不掉）；</li>
-     *   <li><b>不计入 online、不续期消费者心跳</b>：在线台数只认 {@link SessionKeys#WEDDING_SHOW}
-     *       （见各处 {@code onlineCount} 与 {@code ScreenClockService#onlineScreens}）；
-     *       预览窗只是镜子，不能把 ACTIVE/IDLE/FROZEN 生命态或 keepAwake 续期带偏；</li>
+ *   <li><b>不计入 online、不算控制器消费者</b>：在线台数只认 {@link SessionKeys#WEDDING_SHOW}
+ *       （见各处 {@code onlineCount} 与 {@code ScreenClockService#hasConsumer}；
+ *       控制台观察会话 {@code ADMIN_WATCH} 算消费者、但同样不计入 online）；
+ *       预览窗只是镜子，不能把 ACTIVE/IDLE/FROZEN 生命态或 keepAwake 续期带偏；</li>
      *   <li><b>上行一律忽略</b>：预览窗上报的任何消息都不落状态、不转发
      *       （见 {@code WeddingShowBulletHandler#handleMessage} 的 {@code isPreviewSession} 早退）。</li>
      * </ol>

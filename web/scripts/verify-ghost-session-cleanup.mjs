@@ -60,7 +60,7 @@ function killTree(pid) {
   spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
 }
 
-const login = await call(`/manage/login?pwd=${encodeURIComponent(PWD)}`);
+const login = await call('/manage/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pwd: PWD }) });
 token = login?.data?.token || '';
 if (!token) {
   console.log(`SKIP  拿不到管理员 Token（${JSON.stringify(login).slice(0, 160)}）`);

@@ -12,11 +12,21 @@
 
 // 解析期注入百度地图：AK 从刚就绪的 window.__SITE__ 读；用 '<'+'/script>' 拼结束标签，
 // 避免在 HTML 源码里出现字面量 </script> 截断当前内联脚本。
+//
+// ★ 只在 provider === 'baidu' 时才注入（2026-11-08）。此前不看服务商一律注入，后果是
+// 「选了高德也照样下载并执行百度那套 JS」—— 而百度主脚本内部靠 document.write 加载
+// 自己的实现文件，**只要它那一次 write 落在解析期之后，就会 document.open() 把整页清空**。
+// 实测：管理台右列预览（iframe 里带 `?__edit=1&__draft=…` 打开）会白屏，控制台报
+// `Cannot read properties of null (reading '_rd')`——正是百度脚本在已被清空的文档上跑。
+// 直接打开 /invitation 时网络快慢不同、偶尔不复现，所以这个雷一直没被记账。
 const BMAP_BOOTSTRAP = `(function () {
   try {
     var site = window.__SITE__ || {};
-    var ak = (site.map && site.map.ak) || '';
+    var map = site.map || {};
+    var ak = map.ak || '';
     if (!ak) return; // 未配置 AK：地图区域稍后自行降级提示，不再加载脚本
+    // 服务商不是百度：这一页根本不会用到 BMap，别把有「清空文档」风险的主脚本拉进来
+    if (String(map.provider || 'baidu').toLowerCase() !== 'baidu') return;
     var nativeAlert = window.alert;
     window.__mapRefusedReason = '';
     window.alert = function (msg) {

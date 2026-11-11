@@ -491,3 +491,71 @@ hasCur=true, curStr='_', curSpeed=100（光标 100ms 闪烁）
 | 邀请函 | `web/src/components/invitation/Anim.tsx`、`Typewriter.tsx`、`InvitationPager.tsx`、`sections/Section0..6.tsx` |
 | 邀请函样式 | `web/src/app/globals.css`（`.inv-*` + 40+ keyframes） |
 | 管理台 | `web/src/components/admin/**`（含 `admin/screen/**`）+ Tailwind 工具类 |
+
+---
+
+## 2026-11-09 · 第 2 屏「文字重叠」复盘（`swing` 的 opacity:1 陷阱）
+
+现场：邀请函第 2 屏一进去（0.7s，还没到 3s）就已经有「❤️甜蜜的❤️ / 婚礼 / 邀请函」三行红字叠在一起，
+和 0.5s 入场的「准备」压成一团。
+
+| # | 根因 | 为什么会这样 | 修法 |
+| --- | --- | --- | --- |
+| ① | `@keyframes swing` 的 0% 就写了 `opacity: 1` | 它主要给 `data-sec="shake"` 用（元素那时本来就在显示，必须不透明）。而入场元素带 `animation-fill-mode: both` ⇒ **delay 期间按 0% 帧渲染** ⇒ delay 3s/3.5s 的三个元素从头就在屏幕上 | 新增入场版 `@keyframes swingIn`（0% 改 `opacity: 0`，摆动轨迹不变），第 2 屏三处改用 `swingIn`；`swing` 原样保留给 `data-sec="shake"` |
+| ② | 左右那对「准备 / 好了吗」入场方向写反 | 左边的用 `bounceInRight`、右边的用 `bounceInLeft` ⇒ 两句都斜穿整屏，1.85s 在正中相遇（各 48% 交叠） | 改成各从自己那侧进场（左 `bounceInLeft` / 右 `bounceInRight`） |
+| ③ | 「❤️甜蜜的❤️」退场 `zoomOutDown` | 它是「边缩边往下掉 2000px」，从 20% 一路掉穿 30% 的「婚礼」——实测 3.95s 两行压在一起（旧字还剩 0.89 不透明度） | 退场改 `zoomOut`（原地缩小淡出），无穿行 |
+
+**通用规则**：`animation-fill-mode: both` 下，**任何 `delay` 都会先把 0% 帧画出来**。
+所以「入场关键帧」的 0% 必须 `opacity: 0`；0% 写死 `opacity: 1` 的关键帧只能用于
+「退场 / 待机 / 循环」这类元素本来就该可见的场合。同一个名字两头都要用时，拆成两条。
+
+**验收**：`web/scripts/verify-invite-classic-sequence.mjs`（8 项）。核心是页面内每 110ms 采一次
+「所有可见文本的**文字自身盒**（Range，而非块级 100% 宽）」两两算交叠 —— 用块级盒会把整行都算成
+占位，隔着 84px 的两行也会被误判重叠。最后一项是**反证**：把 `swingIn` 的 0% 注入回 `opacity: 1`，
+断言必须重新报出重叠（实测 865ms 就报「准备 × 邀请函 90%」），否则说明断言本身是假绿。
+另附探针 `web/scripts/probe-classic-overlap.mjs`（可指定屏号，逐帧打印重叠明细）。
+
+---
+
+## 2026-11-09（续）· 第 3 屏「钻石不在圆中间」+ 经典主题「图片不显示」
+
+### ① 钻石偏心：`line-height` 撑行框 + 内联图片
+
+`.circle-box`（40×40、`border-box`，内容区 36×36）上写了 `line-height: 44px` + `text-align: center`，
+图片是内联元素、`vertical-align: middle` ⇒ 它按**行框中线**摆放，而行框（44px）比内容盒高 8px。
+实测偏移：**上 7.1px、左 3.8px**（左右偏移来自行内盒与 `text-align` 的亚像素舍入叠加）。
+
+改法：`display: flex; align-items: center; justify-content: center;`，删掉 `line-height`；
+`img` 同时约束 `max-width` / `max-height`（只写 `max-width` 时竖图会顶出圆）。
+改后偏移 **dx=0 / dy=-0.01px**。
+
+### ② 经典主题照片「手机上看不到」：SSR 与客户端算出两串不同的地址
+
+`mediaUrl()` 早先是 `${API_BASE_URL}${url}`：
+
+- **服务端**（无 `window`）`toViewerHost()` 原样返回 ⇒ SSR 的 HTML 里是 `http://localhost:8899/image/raw/9106`；
+- **客户端**水合时改写成 `http://<当前主机>:3000/...`；
+- React 水合**不修正属性**；随后 `setConfig(真实配置)` 的重渲染又和「水合时的虚拟 DOM」
+  （已经是新地址）比较，判定「没变」⇒ **真实 DOM 永远停在 `localhost:8899`**。
+
+症状因此非常迷惑：本机（localhost / 127.0.0.1）一切正常，**手机/别的电脑打开全部裂图**
+（`localhost` 指的是设备自己）。静态模板没这问题——它们的 `invite-runtime.js` 一直产出相对路径。
+
+改法：`mediaUrl()` 只返回站内**路径**（`/image/raw/9106`），同源请求交给 `next.config.mjs`
+的 rewrites 转发。SSR 与客户端产出的字符串完全一致，水合没有分歧；局域网 / HTTPS 反代 /
+自定义域名三种场景都不再关心后端端口。
+
+★ 排查这类问题的正确入口是 **SSR 直出的 HTML**：`curl` 一下看里面写的是什么地址，
+比在浏览器里看 DOM 快得多（DOM 可能已经被水合「冻」在错误值上）。
+
+### ③ 顺带补齐：classic 不认 `__draft`（管理台预览选完照片不更新）
+
+管理台「照片」页签每改一张就重载预览 iframe，把未保存的槽位以 `?__draft=[{n,url}]` 传进去；
+静态模板的 `invite-runtime.js` 一直在读，**classic（React 版）此前没读** ⇒
+「照片选好了，右边预览还是旧图」，看着就是「这个主题的图片不显示」。
+
+现在 `InviteConfigContext` 在**挂载后**解析 `__draft`（不在渲染期读，避免 SSR/CSR 产出不同），
+按「槽位精确匹配 → 已填槽位循环 → 显式空草稿即空」的规则替换照片，与静态模板一致。
+
+验证：`web/scripts/verify-invite-classic-fixes.mjs`（14 项：静态写法 / SSR HTML 无 `localhost:8899`
+/ 钻石偏移 < 1.5px / 逐屏照片全同源加载 / 全程 0 次 8899 请求 / `__draft` 真的替换照片）。

@@ -38,6 +38,14 @@ public class SiteConfigProp {
     private Admin admin = new Admin();
     private Features features = new Features();
     private Screen screen = new Screen();
+    /**
+     * 小程序互动页（抽奖页 / 弹幕页）的文案与配色。
+     *
+     * <p>新增这组是为了让「换一场婚礼」不再需要改小程序源码重新发版：
+     * 默认值与 {@link vip.maosi.weddingServer.dto.PublicConfigDto.Mini} 逐字段对齐，
+     * 经 {@code /config/public} 下发给小程序；小程序端再各自内置一份同样的兜底值。
+     */
+    private Mini mini = new Mini();
     private Cue cue = new Cue();
     private Media media = new Media();
 
@@ -63,13 +71,22 @@ public class SiteConfigProp {
     }
 
     /**
-     * 邀请函地图页配置（百度地图，BD-09 坐标系）。
-     * 坐标默认 {@code 0} 表示「还没配」：前端据此隐藏地图并给出说明。
+     * 邀请函地图页配置。
+     *
+     * <p><b>坐标系跟着 {@code provider} 走</b>：百度 = BD-09，高德 = GCJ-02。
+     * 两套差几百米，所以「服务商」和「坐标」必须一起记，换服务商时前端要顺带换算
+     * （见 web 侧 {@code lib/geo.ts}）。
+     *
+     * <p>坐标默认 {@code 0} 表示「还没配」：前端据此隐藏地图并给出说明。
      */
     @Data
     public static class MapConfig {
+        /** {@code baidu} / {@code amap}；未知值一律按百度处理 */
+        private String provider = "baidu";
         /** 百度地图浏览器端 AK；只从环境变量取，仓库里不留值 */
         private String ak;
+        /** 高德 Web 端 Key；同样只从环境变量取 */
+        private String amapKey = "";
         private double longitude;
         private double latitude;
         private int zoom = 15;
@@ -103,6 +120,101 @@ public class SiteConfigProp {
     public static class Features {
         /** 是否允许现场观众发送弹幕（初始值；运行时可经大屏控制临时切换） */
         private boolean sendBullet = true;
+        /**
+         * 是否开放「全场摇一摇」集体游戏。
+         *
+         * <p><b>为什么它必须有个开关，而不能像照片轮播那样常年开着</b>：
+         * 摇一摇是唯一一个「宾客一动就占大屏中央」的功能 —— 只要有一桌人开始摇，
+         * 大屏就会弹出实时榜单。致辞 / 交换戒指 / 敬酒这些环节里，这是纯粹的干扰。
+         * 关掉之后服务端直接闭门（不再开轮、上报也不计数），小程序入口同时隐藏，
+         * 不是「前端藏了个按钮」那种纸糊开关。
+         *
+         * <p><b>刻意不跟现场弹幕开关（{@code siteRuntimeState.isBulletEnabled()}）联动</b>：
+         * 弹幕与祝福会抢镜，仪式中要静默；而摇一摇恰恰是「司仪喊一声大家一起摇」这类
+         * 助燃环节的玩法，仪式中反而常常最需要它。两者现场取舍相反，共用一个开关只会互相掣肘。
+         */
+        private boolean shakeGame = true;
+        /**
+         * 是否开放「默契问答」。三款互动游戏各自独立开关：本场只想玩其中一两个时，
+         * 关掉的会从小程序入口彻底消失，服务端也一并闭门。
+         */
+        private boolean quizGame = true;
+        /** 是否开放「接福气」 */
+        private boolean catchGame = true;
+        /** 是否开放「心动投票」 */
+        private boolean voteGame = true;
+    }
+
+    /**
+     * 小程序互动页配置（抽奖页 {@code activity} / 弹幕页 {@code bullet}）。
+     *
+     * <p><b>这里的默认值必须与 {@code PublicConfigDto.Mini} 逐字段一致</b>：
+     * 小程序端也内置了同一份兜底值，三处不一致就会出现「改了配置但小程序还是旧文案」。
+     * 想留空表示「用小程序内置的」时，字符串字段填空串、布尔字段按注释取值。
+     */
+    @Data
+    public static class Mini {
+        /** 抽奖页设计 */
+        private Act activity = new Act();
+        /** 弹幕页设计 */
+        private Bul bullet = new Bul();
+        /** 摇一摇设计 */
+        private Shake shake = new Shake();
+
+        /** 抽奖页设计 */
+        @Data
+        public static class Act {
+            /** 倒计时上方的大标题 */
+            private String title = "开奖倒计时";
+            /** 参与按钮文案 */
+            private String joinText = "点击送祝福 参与抽奖";
+            /** 已参与未开奖的文案 */
+            private String joinedText = "已参与，等待开奖";
+            /** 中奖文案 */
+            private String winText = "恭喜你，已中奖！";
+            /** 未中奖文案 */
+            private String loseText = "未中奖，谢谢参与~";
+            /** 主题色（标题 / 倒计时 / 爱心 / 按钮） */
+            private String accent = "#E08A76";
+            /** 背景图，空串用小程序内置背景 */
+            private String bgImage = "";
+            /** 是否显示奖品列表 */
+            private boolean showPrizeList = true;
+            /** 中奖弹窗里的“好的”按钮文案 */
+            private String okText = "好的";
+            /** 未参与时的兜底文案（活动已开奖但本人没参与） */
+            private String missedText = "哎呀，手速慢了~";
+        }
+
+        /** 弹幕页设计 */
+        @Data
+        public static class Bul {
+            /** 输入框占位文案 */
+            private String placeholder = "新婚快乐~";
+            /** 发送按钮文案 */
+            private String sendText = "立即发送";
+            /** 没有弹幕时的空态文案 */
+            private String emptyText = "赶快发送祝福吧~";
+            /** 弹幕开关关闭时的横幅文案 */
+            private String offText = "弹幕已关闭，请稍后再来~";
+            /** 主题色 */
+            private String accent = "#E08A76";
+            /** 是否显示顶部照片轮播 */
+            private boolean showSwiper = true;
+        }
+
+        /** 摇一摇设计（页面文案 + 轮次时长）。默认值与 PublicConfigDto.Mini.Shake 对齐。 */
+        @Data
+        public static class Shake {
+            /** 页面标题 */
+            private String title = "摇一摇";
+            /** 页面副标题 / 玩法说明 */
+            private String tipText = "用力摇动手机，冲上大屏榜单！";
+            /** 主题色 */
+            private String accent = "#E08A76";
+            /** 单轮时长（秒），服务端夹取 10–300 */
+            private int durationSec = 30;
+        }
     }
 
     /**

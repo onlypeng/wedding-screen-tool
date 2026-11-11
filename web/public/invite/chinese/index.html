@@ -330,12 +330,195 @@
       color: var(--gold-soft);
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
     }
+
+    /* ---------- 封面：精致化（2026-11-05） ----------
+       原来只有「红渐变 + 喜字 + 两盏灯笼」，中间一大片空白，看着像没做完。
+       这里补三层，全部纯 CSS，不加图片、不用 filter：
+         ① 双线金框 —— 一眼就是「印出来的请柬」，而不是一张网页；
+         ② 喜字背后的金色光晕 —— 缓慢呼吸，把视线钉在中间；
+         ③ 底部远山剪影 —— 深红叠深红，压住下沿，顺带把「向上滑动」托起来。
+       文字仍是分层入场：喜字 → 名字 → 日期 → 提示，节奏比整块淡入从容。 */
+    .cover::before {
+      content: "";
+      position: absolute;
+      inset: 18px;
+      border: 1px solid rgba(220, 185, 106, 0.42);
+      pointer-events: none;
+      z-index: 1;
+    }
+    .cover::after {
+      content: "";
+      position: absolute;
+      inset: 24px;
+      border: 1px solid rgba(220, 185, 106, 0.16);
+      pointer-events: none;
+      z-index: 1;
+    }
+    .cover-glow {
+      position: absolute;
+      left: 50%;
+      top: 40%;
+      width: 420px;
+      height: 420px;
+      margin: -210px 0 0 -210px;
+      border-radius: 50%;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(240, 220, 174, 0.4) 0%, rgba(240, 220, 174, 0) 64%);
+      animation: glowBreath 6.5s ease-in-out infinite alternate;
+      z-index: 0;
+    }
+    @keyframes glowBreath {
+      from { opacity: 0.5; transform: scale(0.9); }
+      to   { opacity: 1;    transform: scale(1.08); }
+    }
+    .cover-mountain {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 190px;
+      pointer-events: none;
+      background:
+        radial-gradient(58% 100% at 18% 122%, rgba(58, 4, 8, 0.8) 0%, rgba(58, 4, 8, 0) 68%),
+        radial-gradient(68% 100% at 80% 130%, rgba(58, 4, 8, 0.66) 0%, rgba(58, 4, 8, 0) 70%),
+        linear-gradient(to top, rgba(58, 4, 8, 0.5), rgba(58, 4, 8, 0));
+      z-index: 0;
+    }
+    /* 内层元素压到装饰之上。
+       ⚠️ 灯笼不能跟着写 `position: relative` —— 它本来就是 `position:absolute`
+         挂在左右上角的，改成 relative 会退出绝对定位、变成 flex 子项堆到画面中间
+         （2026-11-05 实测：两盏灯笼叠在喜字上）。它只需要抬 z-index。 */
+    .cover .xi,
+    .cover .names,
+    .cover .invite-line,
+    .cover .date,
+    .cover .down { position: relative; z-index: 2; }
+    .cover .lantern { z-index: 2; }
+
+    @keyframes xiIn {
+      from { opacity: 0; transform: scale(0.84); letter-spacing: 0.18em; }
+      to   { opacity: 1; transform: none; }
+    }
+    .cover .xi { animation: xiIn 1.7s cubic-bezier(0.22, 0.9, 0.36, 1) 0.15s both; }
+
+    @keyframes coverNamesIn {
+      from { opacity: 0; transform: translateY(18px); letter-spacing: 0.52em; }
+      to   { opacity: 1; transform: none; letter-spacing: 0.35em; }
+    }
+    .cover .names { animation: coverNamesIn 1.5s cubic-bezier(0.22, 0.9, 0.36, 1) 0.5s both; }
+
+    @keyframes coverFadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: none; }
+    }
+    .cover .invite-line { animation: coverFadeUp 1.1s ease 0.85s both; }
+    .cover .date { animation: coverFadeUp 1.2s ease 1s both; }
+    .cover .down { animation: breathe 2.4s ease-in-out 2s infinite; }
+
+    /* 名字与日期之间一道金线：收束视线，也让「邀请函 / 日期」不显得散 */
+    .cover .invite-line::after {
+      content: "";
+      display: block;
+      width: 34px;
+      height: 1px;
+      margin: 14px auto 0;
+      background: linear-gradient(to right, transparent, var(--gold), transparent);
+      opacity: 0.75;
+    }
+
+    /* ---------- 相册 / 卡片：轻柔入场 ---------- */
+    .scroll-x .shot {
+      transition: transform 0.6s cubic-bezier(0.22, 0.9, 0.36, 1), box-shadow 0.6s ease;
+    }
+    .scroll-x .shot:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .cover-glow, .cover .xi, .cover .names,
+      .cover .invite-line, .cover .date { animation: none; }
+    }
+
+    /* ---------- 我们的故事 / 温馨提示（2026-11-05 加长页面） ----------
+       中式不用圆点，用**菱形节点**（gold 方块转 45°），配一根极淡的金线：
+       和封面的金框、请柬文的金线是同一套语汇。 */
+    .story {
+      list-style: none;
+      margin: 0 auto;
+      padding: 0;
+      max-width: 430px;
+    }
+    .story li { position: relative; padding: 0 0 28px 26px; }
+    .story li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 7px;
+      height: 7px;
+      background: var(--gold);
+      transform: rotate(45deg);
+    }
+    .story li::after {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: 21px;
+      bottom: 0;
+      width: 1px;
+      background: rgba(220, 185, 106, 0.5);
+    }
+    .story li:last-child { padding-bottom: 0; }
+    .story li:last-child::after { display: none; }
+    .story .when {
+      font-size: 12px;
+      letter-spacing: 0.22em;
+      color: var(--red);
+      opacity: 0.85;
+    }
+    .story h4 { margin: 7px 0 0; font-size: 16px; font-weight: 600; }
+    .story p { margin: 6px 0 0; font-size: 14px; line-height: 1.9; color: #6b5647; }
+    /* 中式配图：细金边 + 近乎直角，像夹在请柬里的一张相片 */
+    .story-photo {
+      display: block;
+      width: 100%;
+      margin-top: 12px;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      border: 1px solid rgba(220, 185, 106, 0.5);
+      padding: 3px;
+      background: #fff;
+    }
+
+    .notes {
+      list-style: none;
+      margin: 0 auto;
+      padding: 0;
+      max-width: 430px;
+    }
+    .notes li {
+      display: flex;
+      gap: 14px;
+      padding: 13px 0;
+      border-bottom: 1px dashed rgba(161, 31, 36, 0.2);
+      font-size: 14px;
+      line-height: 1.8;
+      color: #6b5647;
+    }
+    .notes li:last-child { border-bottom: none; }
+    .notes li span {
+      flex: 0 0 42px;
+      padding-top: 3px;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: var(--red);
+    }
   </style>
 </head>
 
 <body>
   <!-- 封面 -->
   <header class="cover">
+    <div class="cover-glow" aria-hidden="true"></div>
+    <div class="cover-mountain" aria-hidden="true"></div>
     <div class="lantern left"><div class="body"></div><div class="tassel"></div></div>
     <div class="lantern right"><div class="body"></div><div class="tassel"></div></div>
     <div class="xi">囍</div>
@@ -362,6 +545,35 @@
     </div>
   </section>
 
+  <!-- 我们的故事（2026-11-05 加长页面） -->
+  <section class="story-sec">
+    <div class="sec-head reveal">
+      <span class="en">OUR STORY</span>
+      <h2>我们的故事</h2>
+      <div class="rule"></div>
+    </div>
+    <ol class="story reveal">
+      <li>
+        <span class="when">二〇一九 · 初逢</span>
+        <h4>同在一场雨中避雨</h4>
+        <p>巷口的屋檐下，你递来半把伞，说「同行一段吧」。</p>
+        <img class="story-photo" src="../public/photo/4.jpg" alt="">
+      </li>
+      <li>
+        <span class="when">二〇二二 · 相知</span>
+        <h4>把四季过成了家常</h4>
+        <p>春天腌梅子，冬天煨汤，日子被熬得越来越浓。</p>
+        <img class="story-photo" src="../public/photo/5.jpg" alt="">
+      </li>
+      <li>
+        <span class="when">二〇二五 · 结缘</span>
+        <h4>择吉日，共此一生</h4>
+        <p><span data-site="date-text">10月3日</span>，谨备喜筵，恭候您来见证。</p>
+        <img class="story-photo" src="../public/photo/6.jpg" alt="">
+      </li>
+    </ol>
+  </section>
+
   <!-- 卷轴相册：照片槽位 2–9 -->
   <section class="album">
     <p class="album-title reveal">琴瑟和鸣<small>· 左右滑动 ·</small></p>
@@ -374,6 +586,9 @@
       <img class="shot" src="../public/photo/7.jpg" alt="">
       <img class="shot" src="../public/photo/8.jpg" alt="">
       <img class="shot" src="../public/photo/9.jpg" alt="">
+      <img class="shot" src="../public/photo/10.jpg" alt="">
+      <img class="shot" src="../public/photo/11.jpg" alt="">
+      <img class="shot" src="../public/photo/12.jpg" alt="">
     </div>
   </section>
 
@@ -408,6 +623,21 @@
       <p class="row"><span class="k">详址</span><span data-site="venue-detail">详细地址</span></p>
       <p class="contact" data-site="contact">联系电话</p>
     </div>
+  </section>
+
+  <!-- 温馨提示 -->
+  <section class="notes-sec">
+    <div class="sec-head reveal">
+      <span class="en">NOTES</span>
+      <h2>温馨提示</h2>
+      <div class="rule"></div>
+    </div>
+    <ul class="notes reveal">
+      <li><span>吉时</span>请于 11:30 前入席，仪式 12:08 准时开始</li>
+      <li><span>着装</span>中式或浅色系皆宜；若逢雨天请备平底鞋</li>
+      <li><span>交通</span>地铁 2 号线云栖站 B 口，步行约 6 分钟；自驾可免费停车</li>
+      <li><span>其它</span>席间有摄影摄像，欢迎一同入镜；厅内禁烟</li>
+    </ul>
   </section>
 
   <!-- 视频邀约（后台配置「视频地址」后显示；classic 全屏逐页版暂不支持） -->
@@ -446,6 +676,7 @@
     配置与地图的解析阶段注入 + 布局路由 + 公共交互：统一在 invite-common.js 里。
     这两步的先后顺序不能换 —— inject() 用 document.write，必须在解析阶段执行。
   -->
+  <script src="/invite/public/js/invite-nav.js"></script>
   <script src="/invite/public/js/invite-common.js"></script>
   <script>
     InviteCommon.inject();
