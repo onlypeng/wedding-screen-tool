@@ -1,19 +1,11 @@
 'use client';
 
 /**
- * 邀请函编辑器（PORT-AD-4 / docs/06 §9.3，五标签页：照片 / 文字 / 音乐 / 视频 / 地图）。
+ * 邀请函编辑器：五个页签（照片 / 文字 / 音乐 / 视频 / 地图）+ 右侧 390×844 实时预览。
  *
- * 右侧是**真实的邀请页**实时预览（`<iframe>`，画幅 390×844）：classic 走 `/invitation`，
- * 其余布局走 `/invite/<layout>/`，均带 `?__edit=1` 进入编辑态。
- *
- * 与预览的协议（见 `web/public/invite/public/js/invite-edit.js`）：
- *   · 入站（本组件 → iframe）：`{__wedHighlight:n}` / `{__wedHighlight:n,__wedScroll:true}`
- *     / `{__wedRevealAll:bool}`
- *   · 出参（iframe → 本组件）：`{__weddingEdit:'slot',slot,page}`（点照片换图）、
- *     `{__weddingFocal:{slot,x,y,s}}`（拖拽调焦点）
- *
- * 照片槽位与草稿的对应（复刻主仓库）：槽位表按布局展开，草稿照片按顺序循环预填；
- * 保存时把「已填槽位」按序导出为 `invite.photos`。
+ * <p>预览是真实邀请页：classic 走 `/invitation`，其余走 `/invite/<layout>/`，
+ * 都带 `?__edit=1`。协议见 `invite-edit.js`：入站 `__wedHighlight` / `__wedRevealAll`，
+ * 出参 `__weddingEdit`（点照片换图）与 `__weddingFocal`（拖拽调焦点）。
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';

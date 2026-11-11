@@ -1,36 +1,12 @@
 'use client';
 
 /**
- * 大屏动态背景（docs/08 §4.1 / §6.1，SC1-FE-2；docs/10 §3.2 FX-SC-2）。
+ * 大屏动态背景：10 种样式（none/stars/hearts/petals/bokeh/snow/aurora/fireflies/
+ * confetti/bubbles），未知值回落 `stars`。`stars` 走 canvas，`aurora` 走渐变光雾，
+ * 其余走零依赖的 CSS 粒子层。
  *
- * 10 种样式 `none/stars/hearts/petals/bokeh/snow/aurora/fireflies/confetti/bubbles`
- * （未知值一律回落 `stars`，容错优先）：
- *   - `stars`     → 复用既有 {@link StarBackground}（canvas 五角星 + 流星，能力零回退）；
- *   - `none`      → 纯色底（`backgroundColor`）；
- *   - `aurora`    → 极光（非粒子：4 团渐变光雾缓慢漂移，mix-blend-mode: screen）；
- *   - 其余 6 种   → 零新增依赖的 CSS 粒子层。
- *
- * <p>粒子预设**各自独立**参数（数量 / 字符 / 色板 / 方向 / 速度 / 尺寸 / 更新器 / 底色），
- * 逐条对齐参考项目 `frontend/screen/src/components/Background.vue` 的 tsParticles 配置：
- * <pre>
- *   hearts    ❤ Verdana  48  top    2~5     10~26  wobble(12,4)   opacity .35~.85  #1f090f
- *   petals    🌸         48  bottom 0.8~2.2 8~20   rotate(6~20)   wobble(16,5)     #171019
- *   bokeh     circle     32  none   0.15~.55 24~150 opacity 呼吸(.4~1.2)           #14151f
- *   snow      circle    120  bottom 0.6~2.8 1.2~6  wobble(14,2~5) opacity 闪烁(.3~.9) #0e1622
- *   fireflies circle     34  none   0.5~1.4 3~7    呼吸发光 .5~1                    #0a1119
- *   confetti  ribbon     60  bottom 1.0~2.6 8~18   翻转下落       opacity .7~1     #131028
- *   bubbles   glass      40  top    0.5~1.6 10~42  摇摆上浮 + 椭圆变形  .35~.8     #071722
- * </pre>
- *
- * <h3>二期增强：进出屏幕不再「硬闪」</h3>
- * 以前粒子从屏外平移进来、到屏外才消失，边缘处是**瞬间出现 / 瞬间消失**的。
- * 现在主运动关键帧两端加了透明度包络（0 → 1 → 1 → 0），包络用
- * `calc(var(--bgfx-o) * 1)` 乘上每颗粒子各自的静态透明度 —— 远处的粒子本来就更淡，
- * 包络不会把它们一律拉满。
- *
- * <p>关键约束：粒子布点用**确定性常量表**（种子化伪随机，模块加载期一次性展开）——
- * 绝不在 render 里 `Math.random()`，否则 SSR 与客户端首屏不一致会触发 hydration 抖动。
- * 展开后的落地参数（数量 / 尺寸 / 时序 / 摇摆幅度）可被静态快照与 headless 断言。
+ * <p>粒子布点用**确定性常量表**（模块加载期一次性展开），不在 render 里
+ * `Math.random()` —— 否则 SSR 与客户端首屏不一致会触发 hydration 抖动。
  */
 
 import type { CSSProperties } from 'react';

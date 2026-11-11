@@ -16,15 +16,7 @@ import type {
   ScreenSnapshotPhoto,
 } from '@/types/models';
 
-/**
- * 当前张的相框尺寸（供 `--frame-w/h` 用）。
- *
- * <p>2026-11-07：**并排两张已整套删除**（用户：「去除同时显示多张图片的功能，因为在多个
- * 不同大小屏幕时会导致进度冲突」）。当时它靠"这块屏按自己舞台几何算一格放几张、再由服务端
- * 按这个数跳步"，多块不同尺寸的屏同时在线时，谁报的 span 都只是**它自己**的几何，
- * 服务端只能采信最后一条 —— 于是推进节拍跟其中任何一块屏都对不齐，进度必然冲突。
- * 现在一格恒定一张，所有屏共用同一个 index，语义回到最简单也最不会出错的形态。
- */
+/** 当前张的相框尺寸（供 `--frame-w/h` 用）。一格恒定一张，所有屏共用同一个 index。 */
 function frameBoxOf(img: HTMLImageElement | undefined): { w: number; h: number } | null {
   if (!img || !img.complete || !img.naturalWidth) return null;
   const w = img.offsetWidth;
@@ -33,67 +25,21 @@ function frameBoxOf(img: HTMLImageElement | undefined): { w: number; h: number }
 }
 
 /**
- * 大屏照片轮播（PORT-SC-2 + 一期 SC1-FE-3，等价升级 screen/components/Images.vue）。
+ * 大屏照片轮播。
  *
- * 与主仓库的差异（零新增依赖的约束下用原生 CSS 重实现）：
- * - 数据源：`/image/screen-list`（公开、无 Token、**只回元信息**）；**只轮播「进大屏照片墙」的图片**
- *   （`screenEnabled=true`；若一张都没标记则回退到全部，绝不打白大屏）；
- *   展示地址用直链 `/image/raw/{id}`（P3-09），旧服务端 `/image/screen-list` 不存在时
- *   回退 `/image/list` 并沿用它的 Base64 兜底；
- * - **12 相框**（原「模板」）：基础 4（full / frame / polaroid / kenburns）+ 装饰 8
- *   （film / magazine / shadow / gold / neon / vintage / heart / circle）；
- * - 切换动画：见 {@link EFFECT_FX}（fade/slide/cube/flip/coverflow + 二期新增 6 种 + random）；
- *   `random` = **每张图片各自随机**（由服务端走带号推导，两块屏一致），非「每组一个」；
- * - **显示方式**（原「照片填充」）：智能聚焦（铺满 + 主体/人脸定位）/ 完整显示（不裁剪）；
- * - **遮罩**（照片与背景之间那一层）：关闭 / 纯色 / 磨砂玻璃 / 图片主色渐变 / 照片模糊 /
- *   镜像反射 / 平铺马赛克，带透明度；
- * - **一期新增**：应用 `transitionMs`（0–2000ms）；自动轮播由服务端推进（快照）。
+ * <p>数据源 `/image/screen-list`（只回元信息，展示走直链 `/image/raw/{id}`）；只轮播
+ * `screenEnabled=true` 的照片，一张都没标记时回退全部。12 相框 = 基础 4 + 装饰 8，
+ * 切换动画见 {@link EFFECT_FX}。`random` 由服务端走带号 `photo.seq` 推导，
+ * 保证多块屏同一帧动画一致。
  *
- * <h3>为什么默认不裁照片</h3>
- * 旧的 `fit=cover` 走 `object-fit: cover`，横向铺满的同时把上下（或左右）切掉——
- * 合影切头、竖构图婚照切得只剩一条，现场反馈最直接。因此「完整显示」是默认：
- * 前景 `object-fit: contain`，四周留出的地方交给**遮罩层**（照片与背景之间）与动态背景；
- * 旧配置里残留的 `auto` / `blur` / `cover` 等值都归到「完整显示」。要铺满才显式选
- * 「智能聚焦」——它会先做一次主体 / 人脸定位，把裁切窗口挪到人身上（见 {@link smartFocus}）。
- *
- * <h3>两块屏的「出场动画」必须一致</h3>
- * `random` 以前是**每块屏各自 `Math.random()`** 挑一个入场动画——同一帧两块屏大概率挑到
- * 两个不同的动画，现场看起来就是「这边缩放、那边翻转」。而且它是写在 `useEffect` 里的，
- * 动画类比 `active` 类晚一个 commit 才落到 DOM 上，起播时刻也各不相同。
- *
- * 现在动画由**服务端走带号 `photo.seq` 决定**：`seq` 是权威快照里的值，所有屏读到的是同一个
- * 数字，经 {@link randomFx}（纯函数、无随机源）算出同一个动画，且直接在渲染期算出类名、
- * 与 `active` 同一次提交生效。既逐帧一致，也不再有「晚一拍」的错位。
- *
- * <h3>入场 / 出场成对</h3>
- * 以前只有「新图入场」，旧图是靠 `opacity` 过渡硬切没的——滑动类动画会看到旧图原地消失。
- * 现在换张时把上一张标成 `leaving`，与当前张用**同一个动效的配对出场动画**（`lv-*`），
- * 二者时长都由后台「过渡时长」`--carousel-ms` 驱动。
+ * <p>两块屏必须一致的两个点：动画由 `seq` 算（不在客户端 `Math.random()`），
+ * 且旧图要走配对的 `lv-*` 出场（否则旧图原地消失）。
  */
 
-/**
- * 显示方式（原「照片填充」）。
- *
- * <p>只有两种：
- * <ul>
- *   <li>{@code contain} **完整显示**：前景 `object-fit: contain`，**一个像素都不裁**，
- *       四周留出的地方交给遮罩层与动态背景；</li>
- *   <li>{@code face} **智能聚焦**：前景 `object-fit: cover` 铺满整屏，会裁边——但先做一次
- *       主体 / 人脸检测，把裁切窗口挪到主体上（见 {@link smartFocus}），铺满又不丢人。</li>
- * </ul>
- *
- * <p>历史值（`auto` / `blur` / `cover` / `gradient` / `mirror` / `tiled` / `solid` / `crop`）
- * 由 {@link decideDisplay} 归一：`crop` 归 `face`（没人脸时就是居中裁，行为等价），
- * 其余一律归 `contain`。当年无条件 `cover` 会横竖切掉合影边缘，所以默认绝不裁切。
- */
+/** 显示方式：`contain` 完整显示（默认，不裁） / `face` 智能聚焦（铺满 + 主体定位）。 */
 type DisplayMode = 'contain' | 'face';
 
-/**
- * 遮罩：夹在照片层与背景层之间的一层效果（原来的「铺底」）。
- *
- * <p>`off` 时整层不装配（连一次解码都省掉）；其余效果铺在照片后面，
- * 强度由 `maskOpacity` 控制，动态背景按需透出来。
- */
+/** 遮罩：夹在照片层与背景层之间的一层效果，`off` 时整层不装配。 */
 type MaskKind = 'off' | 'solid' | 'frost' | 'gradient' | 'blur' | 'mirror' | 'tile';
 
 const MASK_KINDS: readonly MaskKind[] = ['off', 'solid', 'frost', 'gradient', 'blur', 'mirror', 'tile'];
@@ -108,12 +54,8 @@ interface SlideImage {
 }
 
 /**
- * random 模式可选的入场动画池（样式见 globals.css）。
- *
- * <p>语义是「**每张图片各自随机**」：随机源是服务端走带号 `photo.seq`，
- * 每换一张 seq +1 → 就换一个动画；而 seq 对所有屏是同一个值，所以现场两块屏
- * 同一帧的动画一致（不会「这边缩放、那边翻转」）。刻意不含 `fx-fade` ——
- * 混进来会让某些张看起来「像没切换」，与「每次切换都看得出变化」的预期不符。
+ * random 模式的入场动画池。随机源是服务端 `photo.seq`，所有屏算出同一个结果；
+ * 刻意不含 `fx-fade`（混进来会像「没切换」）。
  */
 const RANDOM_FX = [
   'fx-zoom',
@@ -155,18 +97,10 @@ const EFFECT_FX: Record<string, string> = {
 };
 
 /**
- * 由「服务端走带号」推导入场动画（**纯函数，无随机源**）。
+ * 由服务端走带号推导入场动画（纯函数，无随机源）。
  *
- * <p>这是「两块屏出场动画不一致」的修复点：入参是权威快照里的 {@code photo.seq}，
- * 所有屏拿到同一个数字 → 算出同一个动画。用一次 32 位整数混合（xorshift + 乘法）
- * 而不是直接 {@code seq % 长度}，是为了让相邻两次切换看起来不像「按顺序轮」。
- *
- * <p><b>为什么禁用最近 4 档而不是只禁上一档</b>：`seq` 的步长并不保证恒为 1
- * （暂停/恢复、跳转、以及 tick 自动推进都会 +1，实测一次 `photo-jump` 之后
- * 又跟了一次 tick 时步长就是 2）。只和 {@code seq-1} 比对时，步长为 2 就会漏掉
- * 「上一张真正用过的那个动画」，于是出现连着两张一样——现场看着像「随机没生效」。
- * 把 {@code seq-1..4} 的映射全部列为禁用、取其后的第一个空位，步长 1~4 都能兜住；
- * 且它仍然是 {@code seq} 的纯函数，各屏算出来完全一致。
+ * <p>禁用最近 4 档而不是 1 档：`seq` 步长可能是 2（跳转后再 tick），只比上一档会
+ * 连着两张同一个动画。
  */
 const RANDOM_FX_BAN_DEPTH = 4;
 
@@ -190,12 +124,7 @@ function randomFx(seq: number): string {
   return RANDOM_FX[idx];
 }
 
-/**
- * 过渡时长兜底与夹取区间（docs/08 §4.1：大屏端夹 **0–2000ms**）。
- *
- * <p>下限是 0：现场要「立刻切」时不想要过渡，就不该被迫留一段拖影。
- * 注意 0 是**合法值**，不能被 `!value` 当成「没配」而回落到兜底。
- */
+/** 过渡时长：0–2000ms，0 是合法值（立刻切），不能当「没配」回落兜底。 */
 const TRANSITION_MS_MIN = 0;
 const TRANSITION_MS_MAX = 2000;
 const TRANSITION_MS_FALLBACK = 900;
@@ -205,30 +134,14 @@ function clampTransitionMs(value: number | undefined): number {
   return Math.min(Math.max(Math.round(value), TRANSITION_MS_MIN), TRANSITION_MS_MAX);
 }
 
-/**
- * 擦除类特效：入场那张**从第一帧就是不透明的**（靠 clip-path / mask 掀开去盖旧的），
- * 所以「旧图还没走、新图已经半透」这种重影本来就不会发生 —— 它们不参与
- * 「按尺寸差收缩重叠」的调整（延迟它们只会露出空档）。
- */
+/** 擦除类：入场那张第一帧就不透明，不参与「按尺寸差收缩重叠」。 */
 const COVER_FX = new Set(['fx-reveal', 'fx-iris', 'fx-blinds', 'fx-curtain']);
 
-/**
- * 「画面尺寸差多少」的判定区间（宽高比之比）。
- *
- * <p>1.25 以下视为「差不多大」，保持纯交叉淡化；1.9 以上视为「一大一小」，
- * 收缩到几乎不重叠。中间线性过渡。实测竖图 0.56 换横图 2.0 时比值 3.57 ⇒ 满档。
- */
+/** 尺寸差档位区间（宽高比之比）：<1.25 视作一样大，>1.9 视作一大一小，中间线性。 */
 const FX_JUMP_MIN_RATIO = 1.25;
 const FX_JUMP_MAX_RATIO = 1.9;
 
-/**
- * 入场动画**第一帧就不是全透明**的几款（0.3~0.4）。
- *
- * <p>它们靠「半透明模糊 / 侧转」进场，正常切换时这份透明度制造层次；但在
- * 「一大一小」的收缩节奏里，新图会先被延迟一段 —— 延迟期间 `animation-fill-mode: both`
- * 会一直停在这个 0.3~0.4 的起始帧上，于是「旧图还很亮 + 新图已经三成」又变成重影。
- * 给这几款的相框再加一层纯透明度的「补帘」（`data-xf-veil`），把延迟期压到 0。
- */
+/** 首帧就带 0.3~0.4 透明度的几款：延迟期间会露出重影，需要补一层透明帘子。 */
 const IN_VISIBLE_FX = new Set(['fx-blur', 'fx-coverflow', 'fx-stack']);
 
 /** 遮罩不透明度兜底与夹取区间（%）—— 与 `screenConsole.clampMaskOpacity` 同口径 */
@@ -438,19 +351,10 @@ export default function ImagesCarousel({
   /** 与入场配对的出场动画类（`fx-zoom` → `lv-zoom`） */
   const leaveClass = `lv-${fxClass.slice(3)}`;
   /**
-   * 刚被换下的那张（播配对出场动画）。
-   * 只记下标：它用的动画与「当前张正在用的入场动画」天然成对，不必再单独存一份。
+   * 刚被换下的那张（播配对出场动画）。只记下标，动画与当前张天然成对。
    *
-   * <h3>为什么必须在**渲染期**推算，不能放进 useEffect</h3>
-   * effect 跑在提交之后。于是「index 变了」的那一次提交里 `leavingIndex` 还是旧值 ——
-   * 刚被换下的那张既没有 `active`（它已经不是当前张）也没有 `leaving`，按 base 规则
-   * 落到 `opacity: 0`；遮罩层的 `is-out` 同样缺席。合起来就是**一帧空白**：
-   * 旧照片消失、新照片还没进场、底也缺一块 —— 现场看到的就是「切换时闪一下」。
-   * （修掉 slide 级 opacity 过渡之后这帧更明显了：以前那条约 0.9s 的 opacity 过渡
-   *   会把它糊过去，现在没有过渡，一秒的破绽都藏不住。）
-   *
-   * 这里用 React 官方的「渲染期修正 state」写法：在渲染中 setState 会**立刻重算本次渲染**、
-   * 不把中间态提交到 DOM，因此「新张 + 旧张」永远在同一次提交里一起就位，没有空档。
+   * <p>必须在**渲染期**推算：放进 effect 会晚一次提交，那一帧旧图既没 `active` 也没
+   * `leaving`，落到 base 的 `opacity:0` ⇒ 现场闪一下空白。
    */
   const [leavingIndex, setLeavingIndex] = useState<number | null>(null);
   const [renderedIndex, setRenderedIndex] = useState(index);
@@ -469,32 +373,11 @@ export default function ImagesCarousel({
   }, [leavingIndex, transitionMs]);
 
   /**
-   * 把「照片按 contain 缩放后的实际**布局**尺寸」写进根节点的 `--frame-w/h`。
+   * 把照片按 contain 缩放后的**布局**尺寸写进 `--frame-w/h`（相框底色要贴着照片）。
    *
-   * <p>为什么必须由 JS 提供：相框底色层要**紧贴照片**（不能再铺满整块 stage-pad，
-   * 那会把动态背景挡住）。可 `contain` 之后照片到底占多大，是浏览器按图片原始
-   * 比例算的，CSS 侧表达不出来 —— 三种纯 CSS 写法都试过并失败：
-   * 挂卡片上会挤小照片、`max-content` 会退回原始像素、`fit-content` 会让照片溢出。
-   *
-   * <h3>★ 为什么量 `offsetWidth/Height` 而不是 `getBoundingClientRect()`</h3>
-   * `rect` 是**变换后**的外接框 —— 它把照片自己的缩放/旋转/透视投影也算进去了。
-   * 相框底色（`.carousel-card-bg`）是照片的**同层兄弟**，会吃到**同一份**父级
-   * 动画变换；如果这里再量投影值写进相框尺寸，等于把同一个变换**应用两次**：
-   * 实测 `fx-cube` 过渡期间相框宽度会飙到 5 万 px、中心偏离照片 2.6 万 px，
-   * 现场看到的就是「框飞出去 / 框和照片完全脱节」。
-   *
-   * `offsetWidth/Height` 是**布局尺寸**，不含任何 transform —— 正是相框该有的
-   * 基准尺寸。本项目所有相框都不占布局（`border-width: 0`，环厚用 `box-shadow`
-   * 画，见 globals.css「相框的边框统一改成不占布局的描边」），因此它与「无 transform
-   * 时的 rect 尺寸」逐像素相等，切换测量方式不会改变任何模板的视觉。
-   *
-   * <h3>为什么不能用 `scale` 反推</h3>
-   * 试过 `rect.width / scale`：`fx-cube` / `fx-coverflow` 用的是
-   * `perspective(...) rotateY(...)`，投影宽度**不是**简单的 scale 关系（近大远小），
-   * 反推不出来；只有布局尺寸是干净的。
-   *
-   * <p>`ResizeObserver` 兼听两件事：窗口/舞台尺寸变化，以及跨模板切换时
-   * `--stage-pad` 变化导致的照片尺寸变化。
+   * <p>★ 必须用 `offsetWidth/Height`：`getBoundingClientRect()` 含自身变换，相框是照片的
+   * 同层兄弟、会吃同一份变换，再量投影值等于变换应用两次（`fx-cube` 下相框会飞到 5 万 px）。
+   * 也不能 `rect.width / scale` 反推 —— 透视投影不是线性缩放。
    */
   useEffect(() => {
     const root = rootRef.current;
@@ -693,32 +576,11 @@ export default function ImagesCarousel({
   const leavingImage = leavingIndex != null ? images[leavingIndex] ?? null : null;
 
   /**
-   * 切换节奏：两张照片「差不多大」时才交叉淡化，「一大一小」时改成**先清场再上片**。
+   * 切换节奏：两张差不多大才交叉淡化，一大一小改成「先清场再上片」。
    *
-   * <h3>为什么必须按尺寸差区分（2026-11-07 用户「小图切大图时，小图还不消失」）</h3>
-   * 相框是**内容尺寸**的（见 `.carousel-frame` 的注释），所以每张照片在屏幕上占的
-   * 矩形大小并不一样。原来的切换是「旧的整段保持不透明、只在末尾归零 + 新的从 0 淡入」，
-   * 两张一样大时看着没问题（新的那张盖住旧的），可**小图换大图**时中间那一两百毫秒
-   * 是：小图 0.94 亮度 + 大图 0.34 亮度叠在一起 —— 实测 t=227ms 就是这个数，
-   * 现场看就是「小照片还没走，大照片已经淡着压上来」的重影。
-   *
-   * <p>解法是把重叠量做成**尺寸差的函数**：
-   * <ul>
-   *   <li>尺寸接近（宽高比差 < 1.25）→ 保持原来的交叉淡化（最优雅）；</li>
-   *   <li>差得越多 → 旧图越早淡完、新图越晚开始，极端情况重叠只剩 5%（几乎「先清场」）；</li>
-   *   <li>渐变区间 1.25 ~ 1.9 之间线性过渡，避免在某个比例上「突然换挡」。</li>
-   * </ul>
-   *
-   * <p>三个尺寸由 CSS 变量交给 globals.css：`--xf-out-ms`（旧图淡出时长）、
-   * `--xf-in-delay` / `--xf-in-ms`（新图延迟与时长）。总时长仍等于 `transitionMs`，
-   * 不会因为这次优化把切换整体拖长。
-   *
-   * <p>两种情况下**不调整**（恒 0）：
-   * <ul>
-   *   <li>铺满 / 智能聚焦（`displayMode !== 'contain'`）：两张都占满舞台，尺寸一样；</li>
-   *   <li>擦除类特效（`fx-reveal / iris / blinds / curtain`）：入场那张**从第一帧就是不透明的**，
-   *       靠 `clip-path` / `mask` 掀开把旧的盖住，本来就不存在重影；给它们延迟反而会露出空档。</li>
-   * </ul>
+   * <p>相框是内容尺寸，小图切大图时若仍交叉淡化，会出现「小图 0.94 + 大图 0.34」的重影。
+   * 重叠量做成尺寸差的函数（`--xf-out-ms` / `--xf-in-delay` / `--xf-in-ms`），总时长不变。
+   * 铺满显示与擦除类特技不调整（前者尺寸一样，后者入场即不透明）。
    */
   const fxJumpT = (() => {
     if (!leavingImage || !activeImage || leavingImage.id === activeImage.id) return 0;
@@ -749,26 +611,10 @@ export default function ImagesCarousel({
    */
   const xfInVeil = fxJumpT > 0 && IN_VISIBLE_FX.has(fxClass);
   /**
-   * 遮罩的「正在淡出」态 —— 只为了**点停止时不要闪一下**。
+   * 遮罩的「正在淡出」态：只为点停止时不要闪一下。
    *
-   * <p>停止会把 `.screen-carousel` 整层 `display:none`，遮罩跟着瞬间消失。但照片墙
-   * 上有交叉淡变，遮罩又压着背景特效，瞬时卸掉会看到一下突兀的跳变。所以：**点停止**
-   * 时**先不卸载**，挂上 `is-closing` 让它按 `bedClose` 淡出，动画结束
-   * （`onAnimationEnd`）再真正卸载。淡出时长交给 CSS（`--bed-close-ms`），
-   * 这里不重复一份数字。
-   *
-   * <p>★ 只有**停止（`hidden`）**走淡出。其它让遮罩消失的原因——把遮罩设成「关闭」、
-   * 相框切成「全屏」、显示方式切成「铺满（智能聚焦）」——都是**配置变更**，
-   * 本来就该立刻生效（用户刚在后台点了选项，等 420ms 才消失反而像卡住）。
-   * 而且那几条路径上整层 `.screen-carousel` 并不隐藏，慢慢淡出的旧遮罩会与
-   * 新的「无遮罩」画面重叠一段时间，看着更怪。所以它们维持原来的瞬时卸载。
-   *
-   * <p>为什么用「渲染期修正 state」而不是 `useEffect`：effect 跑在提交**之后**，
-   * 那么「停止」那一次提交会带着**旧值**（`closing=false`）渲染 —— 遮罩还在、
-   * 还没来得及挂 `is-closing`，中间态就被真的画到屏幕上（这就是以前各种「闪一下」的成因）。
-   * 在渲染里直接 `setState` 会立刻重算、不提交中间态。
-   *
-   * <p>（这段必须写在 `activeImage` / `leavingImage` **之后** —— 它要读这两个值。）
+   * <p>只有停止（`hidden`）走淡出；改配置导致遮罩消失属于配置生效，立即卸载。
+   * 用渲染期修正 state，避免 effect 晚一次提交把中间态画出来。
    */
   const bedShouldShow = !hidden && Boolean(activeImage) && showMask;
   /** 只有「因为停止而消失」才淡出；因为改配置（遮罩关闭 / 全屏相框 / 铺满）而消失的，立即卸载 */

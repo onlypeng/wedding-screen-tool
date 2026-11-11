@@ -1,32 +1,14 @@
 'use client';
 
 /**
- * 大屏实时预览卡（docs/08 §1.1 ① / §7.4，SC1-FE-1）。
+ * 大屏实时预览卡：iframe 指向真正的 `/screen`，预览即真身。
  *
- * 「所见即所得」：iframe 指向真正的大屏页 `/screen`——预览即真身，天然同步。
+ * <p>取舍：src 在挂载后才设置（登录页 / 其它 Tab 不会漏出声音）；预览静音经 postMessage
+ * 只影响本机；浮窗 portal 到 body、可拖动、位置记忆；关闭预览会卸载 iframe（断 WS、
+ * 省 CPU），但状态带与大屏声音总开关保留。
  *
- * 几条刻意的取舍：
- *   - **src 不写死在 JSX**：组件只在「已登录 + 停在大屏控制 Tab」时挂载，挂载后才 setSrc，
- *     切走即卸载 → 登录页 / 其它 Tab 里不会漏出预览声音；
- *   - **预览声音**：父页经 `postMessage` 通知 iframe 内媒体静音（只影响本机预览，
- *     现场大屏不受影响）；`localStorage` 记忆 `wedding-admin-pv-muted`；
- *   - **浮动 = 画中画**：浮窗经 `createPortal` 挂到 `document.body`，**不留在控制台网格里**
- *     （见下），可**拖动标题栏**移动、位置记忆到 `wedding-admin-pv-pos`；
- *   - **可关闭**：`✕ 关闭预览` 直接卸载 iframe（断开它那条 WS、不再占用本机 CPU/带宽），
- *     卡片收成一行占位 + 「开启预览」按钮；**状态带与大屏声音总开关始终保留**
- *     （关的是「看画面」，不是「控制台」——现场台数 / 弹幕 / 静音仍要看得见、点得动）；
- *   - **大屏声音总开关**：即时下发 `screen.masterMute`（切换不打断正在播放的内容）。
- *     它是**大屏所有声音**的总开关（音乐 / 视频 / 任何音源），不是「音乐专用」——
- *     全屏静音的唯一入口放在这里，音乐控制台不再重复放一个。
- *
- * <h3>★ 浮动为什么必须 portal 出去</h3>
- * 控制台网格原先被 `ConsoleFitScale` 用 `transform: scale(k)` 等比缩放，而
- * **transform 会成为 `position: fixed` 的包含块**——留在网格里的浮窗会以缩放容器为定位
- * 基准（不是视口），还会被再乘一次 k 而整体变小、拖动手感与落点全错。
- * 缩放在 2026-10-27 已下线（见 ScreenControlTab 文件头），但浮窗仍一律
- * `createPortal(card, document.body)`：DOM 挂到 body 下，`fixed` 才真的以视口定位、
- * 拖动坐标与 `clientX/Y` 一一对应，也不会被将来任何祖先的 transform/filter/contain 带偏。
- * （同一条规矩见各弹层：弹层也都不放进网格容器。）
+ * <p>★ 浮窗必须 portal：`transform` 会成为 `position: fixed` 的包含块，留在网格里会
+ * 以缩放容器定位并被再乘一次 scale —— 缩放下线后这条规矩仍然有效。
  */
 
 import {
