@@ -78,16 +78,24 @@ console.log('\n① 静态规则');
   const img = read('src/components/admin/screen/ImageConsoleCard.tsx');
   const mus = read('src/components/admin/screen/MusicConsoleCard.tsx');
   const vid = read('src/components/admin/screen/VideoConsoleCard.tsx');
-  // 2026-11-03：第一行压到自然高后，省下的 ~50px 给了媒体卡列表（360 → 450）。
-  // 关键是**三张必须同值**（等高基准），具体数值跟着一屏节奏走。
-  check('三卡列表统一 h-[360px]（等高基准）',
-    /grid h-\[360px\] shrink-0/.test(img) && /grid h-\[360px\] shrink-0/.test(vid) && /ul className="h-\[360px\] shrink-0/.test(mus));
-  check('三卡列表带 data-list-fit（弹窗里可拉伸）',
+  const css = read('src/app/globals.css');
+  /*
+   * 2026-11-11：列表不再写死 360px。图片列表高度由 globals.css 按「恰好 3 行」算
+   * （cqw 换算，换列数自动重算）；音乐/视频改成 flex-1 跟随同一行高度 ——
+   * 三张卡等高靠「图片卡定高 + 另外两张伸缩」实现，不再是三处写同一个数字。
+   */
+  check('图片列表高度交给 CSS（3 行），源码不再写死 h-[360px]',
+    !/h-\[360px\]/.test(img) && /data-testid="photo-wall-list"/.test(img));
+  check('音乐/视频列表改成 flex-1 跟随行高（不再各写一份固定高）',
+    /ul className="min-h-0 flex-1/.test(mus) && /grid min-h-0 flex-1/.test(vid));
+  check('三卡列表都带 data-list-fit（保留给放大场景）',
     (img.match(/data-list-fit/g) ?? []).length >= 1 &&
       (mus.match(/data-list-fit/g) ?? []).length >= 1 &&
       (vid.match(/data-list-fit/g) ?? []).length >= 1);
+  check('globals.css：照片列表按 3 行定高（3/4/5 列各一条 cqw 算式）',
+    css.includes('height: 100cqw;') && css.includes('calc(75cqw - 1.5px);')
+      && css.includes('calc(60cqw - 2.4px);'));
 
-  const css = read('src/app/globals.css');
   check('globals.css：槽位内卡片 height:100%（拉平同行矮卡）',
     /\.console-panel-body > \.card\s*\{\s*height:\s*100%/.test(css));
   check('globals.css：弹窗样式已清除（.console-popup-body 不再存在）',

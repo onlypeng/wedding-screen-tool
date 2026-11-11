@@ -615,7 +615,7 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
           </p>
         ) : (
           <div
-            className="grid h-[360px] shrink-0 grid-cols-3 gap-2 overflow-y-auto"
+            className="grid min-h-0 flex-1 grid-cols-3 gap-2 overflow-y-auto"
             data-list-fit="1"
             // 同图片控制台：列是 1fr，`aspect-video` 的高度无法在行定尺时从宽度换算，
             // 行只能按格子内容算高 → 多段视频时格子会上下重叠。显式给 max-content 定尺。

@@ -473,7 +473,7 @@ export default function ImageConsoleCard({ ctx }: ImageConsoleCardProps) {
             // 按钮占用显示」）。列数少了，格子变大，按钮占比自然降下来。
             // ⚠️ 不要再写死 `grid-cols-5`：Tailwind 的工具类和 globals.css 里
             // 那条 `[data-testid="photo-wall-list"]` 特异性相同，谁赢取决于打包顺序。
-            className="grid h-[360px] shrink-0 gap-1.5 overflow-y-auto"
+            className="grid shrink-0 gap-1.5 overflow-y-auto"
             data-list-fit="1"
             // 行高必须显式给 max-content —— 否则「格子上下重叠」：
             // 列是 `1fr`（宽度在行定尺时还不是确定值），`aspect-square` 的高度就没法从宽度换算，

@@ -4864,19 +4864,40 @@ body:has(.screen-root) {
   container-type: inline-size;
 }
 
+/*
+ * 列表高度固定为**恰好 3 行**（2026-11-11 用户：「保留三行图片列表就行」）。
+ * 格子是 aspect-square，cell =（容器宽 - (列数-1)*6px）/ 列数，
+ * 3 行高 = 3*cell + 2*6px。用 cqw（容器查询单位）表达，换列数时自动重算：
+ *   3 列 → 100cqw｜4 列 → 75cqw - 1.5px｜5 列 → 60cqw - 2.4px
+ * 不写死 px：同一套样式在 1366 / 1600 / 1920 下都正好 3 行，不会露半行。
+ */
 [data-testid='photo-wall-list'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 100cqw;
+  /*
+   * ★ 隐藏滚动条：高度是用 cqw 按「格子宽 = 列宽」算的，而滚动条会占掉 12~15px 宽，
+   *   格子变窄 ⇒ 实际行高比算式小 ⇒ 容器底部多出几像素，露出第 4 行的**一条边**
+   *   （实测 3px 的残行，看着像被裁了一半）。列表本身用滚轮/触摸就能滚，
+   *   隐藏滚动条不影响操作，却让「恰好 3 行」成立。
+   */
+  scrollbar-width: none;
+}
+[data-testid='photo-wall-list']::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 @container (min-width: 340px) {
   [data-testid='photo-wall-list'] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: calc(75cqw - 1.5px);
   }
 }
 
 @container (min-width: 390px) {
   [data-testid='photo-wall-list'] {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: calc(60cqw - 2.4px);
   }
 }
 

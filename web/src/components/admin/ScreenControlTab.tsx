@@ -315,7 +315,7 @@ export default function ScreenControlTab({ showToast }: ScreenControlTabProps) {
        *   · 中间用一条虚线分隔，仍然保持用户要的「上下各 50%」。
        */
       cueInteract: (
-        <div className="card console-split-card" data-card="cueInteract" data-testid="cue-interact-split">
+        <div className="card console-split-card rounded-lg border border-gray-200 bg-white" data-card="cueInteract" data-testid="cue-interact-split">
           <div className="flex items-center gap-2">
             <span aria-hidden="true">🎭</span>
             <h3 className="text-sm font-semibold text-gray-800">环节编排 · 互动</h3>

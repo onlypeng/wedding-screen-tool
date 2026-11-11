@@ -544,9 +544,8 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
             歌单为空 · 点右上「导入歌曲」从曲库添加
           </p>
         ) : (
-          // flex-1：列表吃满卡片剩余高度（行占位给的），超高内部滚动；
-          // min-h-[360px]：一行约 36px ⇒ 至少看得见 10 条，与「音乐 10 个左右高度」对齐
-          <ul className="h-[360px] shrink-0 overflow-y-auto rounded-md border border-gray-100" data-list-fit="1">
+          // flex-1 + min-h-0：高度跟随同一行（由图片卡的「3 行照片」定高），超高内部滚动
+          <ul className="min-h-0 flex-1 overflow-y-auto rounded-md border border-gray-100" data-list-fit="1">
             {playlist.map((t, i) => (
               <li
                 // ★ key 必须带下标：历史歌单里可能有同一首出现两次，`id-url` 会撞车，
