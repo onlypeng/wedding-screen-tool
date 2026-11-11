@@ -319,6 +319,18 @@ export interface AdminOverviewDto {
   imageCount: number;
   userCount: number;
   bannedUserCount: number;
+  /** 出席回执条数（邀请函 H5 提交，一人一条） */
+  rsvpTotal: number;
+  /** 确认出席的人数合计（attend=yes 的 count 之和） */
+  rsvpPeople: number;
+  /** 照片墙在轮的数（screenEnabled=true） */
+  screenImageCount: number;
+  /** 曲库音乐数 */
+  musicCount: number;
+  /** 视频库条数 */
+  videoCount: number;
+  /** 奖品总数（所有活动的奖品条目之和） */
+  prizeCount: number;
 }
 
 /** 管理台活动视图：活动本体 + 统计值（GET /admin/api/activity/list） */

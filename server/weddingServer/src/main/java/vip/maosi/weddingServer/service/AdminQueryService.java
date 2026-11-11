@@ -13,6 +13,7 @@ import vip.maosi.weddingServer.domain.ActivityWin;
 import vip.maosi.weddingServer.domain.Bullet;
 import vip.maosi.weddingServer.domain.Image;
 import vip.maosi.weddingServer.domain.InviteRsvp;
+import vip.maosi.weddingServer.domain.Media;
 import vip.maosi.weddingServer.domain.User;
 import vip.maosi.weddingServer.dto.ActivityAdminDto;
 import vip.maosi.weddingServer.dto.AdminOverviewDto;
@@ -66,14 +67,23 @@ public class AdminQueryService {
     @Autowired
     ImageService imageService;
     @Autowired
+    MediaService mediaService;
+    @Autowired
     UserService userService;
 
     // ------------------------------------------------------------------
     //  概览
     // ------------------------------------------------------------------
 
-    /** 首页概览：一次请求把管理台要看的 8 个数字都取回来 */
+    /**
+     * 首页概览：一次请求把管理台要看的数字都取回来。
+     *
+     * <p>2026-11-11 扩充：加了回执（条数 / 出席人数合计）、照片墙上墙数、
+     * 音乐数、视频数、奖品数 —— 婚礼当天真正会被问到的就是这几个数字
+     * （「来多少人」「墙上多少张」），不用再翻到各子页去数。
+     */
     public AdminOverviewDto overview() {
+        val rsvp = inviteRsvpService.stat();
         return new AdminOverviewDto()
                 .setActivityCount(activityService.count())
                 .setJoinCount(activityJoinService.count())
@@ -81,10 +91,18 @@ public class AdminQueryService {
                 .setGotCount(activityWinService.count(
                         Wrappers.<ActivityWin>lambdaQuery().eq(ActivityWin::getIsGet, true)))
                 .setBulletCount(bulletService.count())
-                .setImageCount(imageService.count())
+                .setImageCount(imageService.countVisible())
                 .setUserCount(userService.count())
                 .setBannedUserCount(userService.count(
-                        Wrappers.<User>lambdaQuery().eq(User::getBan, true)));
+                        Wrappers.<User>lambdaQuery().eq(User::getBan, true)))
+                .setRsvpTotal(rsvp.total)
+                .setRsvpPeople(rsvp.people)
+                .setScreenImageCount(imageService.countVisibleOnScreen())
+                .setMusicCount(mediaService.count(
+                        Wrappers.<Media>lambdaQuery().eq(Media::getMediaKind, "audio")))
+                .setVideoCount(mediaService.count(
+                        Wrappers.<Media>lambdaQuery().eq(Media::getMediaKind, "video")))
+                .setPrizeCount(activityPrizeService.count());
     }
 
     // ------------------------------------------------------------------

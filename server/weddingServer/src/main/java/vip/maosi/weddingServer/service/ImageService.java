@@ -148,6 +148,25 @@ public class ImageService extends ServiceImpl<ImageMapper, Image> {
         q.and(w -> w.ne(Image::getGroupName, GROUP_SHARE_COVER).or().isNull(Image::getGroupName));
     }
 
+    /**
+     * 与 {@link #getImages()} 同口径的可见图片数（排除头像 / 分享封面这类内部组）。
+     *
+     * <p>为什么不用 {@code count()}：概览上的「图片总数」要和媒体库列表对得上，
+     * 而 {@code count()} 把内部组的行也算进去（实测差 1：列表 24、count 25）。
+     */
+    public long countVisible() {
+        val q = Wrappers.<Image>lambdaQuery();
+        excludeInternalGroups(q);
+        return count(q);
+    }
+
+    /** 可见图片里「进大屏照片墙」的张数（同口径，供概览用） */
+    public long countVisibleOnScreen() {
+        val q = Wrappers.<Image>lambdaQuery().eq(Image::getScreenEnabled, true);
+        excludeInternalGroups(q);
+        return count(q);
+    }
+
     /** 现存「分享封面产物」的 id（用于更换时清理上一张） */
     public List<Integer> coverIds() {
         val q = Wrappers.<Image>lambdaQuery()

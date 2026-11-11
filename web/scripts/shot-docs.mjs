@@ -125,6 +125,9 @@ try {
   await send('Page.navigate', { url: `${WEB}/admin` });
   await sleep(6000);
 
+  await tab('overview', 5000);
+  await shot('admin-overview');
+
   await tab('invite', 9000);
   await ev(`(() => { const b = document.querySelector('[data-invite-page="edit"]'); if (b) b.click(); return true; })()`);
   await sleep(6000);

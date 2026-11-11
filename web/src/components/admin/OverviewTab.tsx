@@ -1,15 +1,16 @@
 'use client';
 
-/** 概览 Tab（P2-01）：8 张统计卡片 + 当前活动摘要 + 数据备份；进 Tab 自动加载，支持手动刷新 */
+/**
+ * 概览 Tab（P2-01）。
+ *
+ * 两组指标 + 当前活动摘要：上排是**婚礼现场**真正会被问到的数字
+ * （来多少人、墙上多少张、曲库几首），下排是互动与用户。
+ * 2026-11-11 按用户要求扩充指标，并去掉「数据备份」卡（备份不是日常动作，
+ * 需要时用服务器上的 data/backup 即可）。
+ */
 import { useCallback, useEffect, useState } from 'react';
-import {
-  backupDatabase,
-  formatDateTime,
-  getActivityList,
-  getOverview,
-  listDbBackups,
-} from '@/lib/adminApi';
-import type { ActivityAdminDto, AdminOverviewDto, DbBackupVo } from '@/types/models';
+import { formatDateTime, getActivityList, getOverview } from '@/lib/adminApi';
+import type { ActivityAdminDto, AdminOverviewDto } from '@/types/models';
 import { ListError, ListLoading } from './ListStates';
 import type { ShowToast } from './useToast';
 
@@ -19,14 +20,33 @@ interface OverviewTabProps {
 
 type Tone = 'blue' | 'rose' | 'green' | 'gold' | 'warn';
 
-/** 8 项指标：key 与后端 AdminOverviewDto 字段一一对应 */
-const CARDS: Array<{ key: keyof AdminOverviewDto; label: string; icon: string; tone: Tone }> = [
+interface CardDef {
+  key: keyof AdminOverviewDto;
+  label: string;
+  icon: string;
+  tone: Tone;
+  /** 悬停说明（这几个指标的口径不是一眼能猜到的） */
+  hint?: string;
+}
+
+/** 婚礼现场：回执与素材 */
+const SITE_CARDS: CardDef[] = [
+  { key: 'rsvpTotal', label: '出席回执', icon: '💌', tone: 'blue', hint: '邀请函里提交的回执条数（一人一条）' },
+  { key: 'rsvpPeople', label: '出席人数', icon: '👨‍👩‍👧', tone: 'green', hint: '确认出席的人数合计（订酒席看这个）' },
+  { key: 'screenImageCount', label: '照片墙上墙', icon: '🖼️', tone: 'gold', hint: '标了「进大屏照片墙」的图片数' },
+  { key: 'imageCount', label: '图片总数', icon: '🏞️', tone: 'gold', hint: '媒体库图片总数' },
+  { key: 'musicCount', label: '曲库音乐', icon: '🎵', tone: 'blue', hint: '媒体库音乐条数' },
+  { key: 'videoCount', label: '视频库', icon: '🎬', tone: 'blue', hint: '媒体库视频条数' },
+];
+
+/** 互动与用户 */
+const INTERACT_CARDS: CardDef[] = [
   { key: 'activityCount', label: '活动数', icon: '🎯', tone: 'blue' },
   { key: 'joinCount', label: '参与人次', icon: '🙋', tone: 'blue' },
   { key: 'winCount', label: '中奖记录', icon: '🏆', tone: 'rose' },
   { key: 'gotCount', label: '已核销领奖', icon: '✅', tone: 'green' },
+  { key: 'prizeCount', label: '奖品总数', icon: '🎁', tone: 'rose', hint: '所有活动的奖品条目之和' },
   { key: 'bulletCount', label: '弹幕条数', icon: '💬', tone: 'gold' },
-  { key: 'imageCount', label: '图片张数', icon: '🖼️', tone: 'gold' },
   { key: 'userCount', label: '用户数', icon: '👥', tone: 'blue' },
   { key: 'bannedUserCount', label: '已封禁用户', icon: '🚫', tone: 'warn' },
 ];
@@ -39,14 +59,27 @@ const TONE_CLASS: Record<Tone, string> = {
   warn: 'border-orange-100 bg-orange-50',
 };
 
+function StatCard({ card, value }: { card: CardDef; value: number }) {
+  return (
+    <div
+      className={'rounded-lg border p-3 ' + TONE_CLASS[card.tone]}
+      data-overview-card={card.key}
+      title={card.hint}
+    >
+      <div className="flex items-center gap-1.5 text-xs text-gray-500">
+        <span aria-hidden="true">{card.icon}</span>
+        {card.label}
+      </div>
+      <div className="mt-1 text-2xl font-semibold text-gray-900">{value}</div>
+    </div>
+  );
+}
+
 export default function OverviewTab({ showToast }: OverviewTabProps) {
   const [data, setData] = useState<AdminOverviewDto | null>(null);
   const [activities, setActivities] = useState<ActivityAdminDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  /** 数据备份：最近备份列表 + 备份中状态 */
-  const [backups, setBackups] = useState<DbBackupVo[]>([]);
-  const [backupBusy, setBackupBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,50 +100,17 @@ export default function OverviewTab({ showToast }: OverviewTabProps) {
     }
   }, []);
 
-  const loadBackups = useCallback(async () => {
-    const res = await listDbBackups();
-    if (res.code === 200) setBackups(res.data ?? []);
-  }, []);
-
-  const doBackup = useCallback(async () => {
-    setBackupBusy(true);
-    try {
-      const res = await backupDatabase();
-      if (res.code !== 200 || !res.data) {
-        showToast(res.msg || '备份失败，请稍后重试', 'error');
-        return;
-      }
-      const vo = res.data;
-      if (vo.kind === 'unsupported') {
-        showToast('当前是 MySQL 数据源：请用数据库自有备份（mysqldump 等），平台不代劳', 'error');
-        return;
-      }
-      if (vo.kind === 'failed') {
-        showToast('备份失败：请查看服务端日志', 'error');
-        return;
-      }
-      showToast(`备份完成：${vo.filename}（${formatBytes(vo.size ?? 0)}）`);
-      await loadBackups();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '备份失败，请稍后重试', 'error');
-    } finally {
-      setBackupBusy(false);
-    }
-  }, [loadBackups, showToast]);
-
   useEffect(() => {
     void load();
-    void loadBackups();
-  }, [load, loadBackups]);
+  }, [load]);
 
   const current = activities[0];
 
-  /** 字节 → 人话（备份文件动辄几十 MB，列字节数没法看） */
-  function formatBytes(n: number): string {
-    if (n >= 1048576) return `${(n / 1048576).toFixed(1)}MB`;
-    if (n >= 1024) return `${(n / 1024).toFixed(0)}KB`;
-    return `${n}B`;
-  }
+  /** 后端多写字段、前端少读字段时不要在卡片上出现 `undefined` */
+  const num = (key: keyof AdminOverviewDto): number => {
+    const v = data?.[key];
+    return typeof v === 'number' ? v : 0;
+  };
 
   return (
     <section className="mx-auto max-w-5xl">
@@ -133,15 +133,17 @@ export default function OverviewTab({ showToast }: OverviewTabProps) {
 
       {!loading && !error && data && (
         <>
+          <p className="mb-2 text-xs font-medium text-gray-400">婚礼现场</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {SITE_CARDS.map((card) => (
+              <StatCard key={card.key} card={card} value={num(card.key)} />
+            ))}
+          </div>
+
+          <p className="mb-2 mt-5 text-xs font-medium text-gray-400">互动与用户</p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {CARDS.map((card) => (
-              <div key={card.key} className={'rounded-lg border p-3 ' + TONE_CLASS[card.tone]}>
-                <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <span aria-hidden="true">{card.icon}</span>
-                  {card.label}
-                </div>
-                <div className="mt-1 text-2xl font-semibold text-gray-900">{data[card.key]}</div>
-              </div>
+            {INTERACT_CARDS.map((card) => (
+              <StatCard key={card.key} card={card} value={num(card.key)} />
             ))}
           </div>
 
@@ -167,39 +169,6 @@ export default function OverviewTab({ showToast }: OverviewTabProps) {
               </div>
             ) : (
               <p className="mt-1 text-sm text-gray-500">还没有活动，去「活动与奖品」新建一个。</p>
-            )}
-          </div>
-          <div className="mt-5 rounded-md border border-gray-200 bg-white p-4" data-testid="db-backup-card">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium text-gray-900">数据备份</p>
-                <p className="mt-0.5 text-xs text-gray-400">
-                  sqlite 单文件库的在线一致性备份，存在服务器 <code className="rounded bg-gray-100 px-1">data/backup/</code>，自动保留最近 10 份。
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="db-backup-now"
-                onClick={() => void doBackup()}
-                disabled={backupBusy}
-                className="rounded-md bg-rose-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-              >
-                {backupBusy ? '备份中…' : '立即备份'}
-              </button>
-            </div>
-            {backups.length > 0 ? (
-              <ul className="mt-3 divide-y divide-gray-100">
-                {backups.map((b) => (
-                  <li key={b.filename} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                    <span className="font-mono text-gray-600">{b.filename}</span>
-                    <span className="shrink-0 text-gray-400">
-                      {formatBytes(b.size ?? 0)} · {formatDateTime(b.createdAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-xs text-gray-400">还没有备份。建议婚礼前手动备一份，现场改配置前也备一份。</p>
             )}
           </div>
         </>
