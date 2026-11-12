@@ -90,6 +90,13 @@ const nextConfig = {
       { source: '/catch/:path*', destination: `${API_BASE}/catch/:path*` },
       { source: '/vote/:path*', destination: `${API_BASE}/vote/:path*` },
       { source: '/shake/:path*', destination: `${API_BASE}/shake/:path*` },
+      /*
+        大屏弹幕回放（公开读）：屏幕刷新 / 断线重连后补回最近几条，
+        否则重连前那段时间的弹幕对这块屏永久丢失，屏上静止一片。
+        与 jwt.white-list 逐条对齐——只登记这一条，不用 `/bullet/:path*`
+        （其余 /bullet/* 都带 USER Token，通配会把鉴权面模糊掉）。
+      */
+      { source: '/bullet/recent', destination: `${API_BASE}/bullet/recent` },
       // 大屏 WebSocket 的 HTTP 入口（真正升级需由部署层反代，见 deploy-checklist.md）
       { source: '/ws/:path*', destination: `${API_BASE}/ws/:path*` },
     ];

@@ -24,6 +24,7 @@ import vip.maosi.weddingServer.response.ResEntity;
 import vip.maosi.weddingServer.security.AuthContext;
 import vip.maosi.weddingServer.service.BulletSendGuard;
 import vip.maosi.weddingServer.service.BulletService;
+import vip.maosi.weddingServer.service.ScreenService;
 import vip.maosi.weddingServer.service.UserService;
 import vip.maosi.weddingServer.service.wx.WXService;
 import vip.maosi.weddingServer.service.wx.WeMsgCheck;
@@ -57,12 +58,33 @@ public class BulletController {
     @Autowired
     SiteRuntimeState siteRuntimeState;
 
+    /** 回放要避开「已清屏」的那部分历史，清屏时刻记在这里 */
+    @Autowired
+    ScreenService screenService;
+
     /**
      * 发送预校验（docs/01 P2-1：长度 / 频率）。客户端可被绕过，服务端必须兜底强制。
      * 字段带默认实例：standalone 单测（不装配 Spring）直接用默认实例，生产由 Spring 注入单例。
      */
     @Autowired(required = false)
     BulletSendGuard sendGuard = new BulletSendGuard();
+
+    /**
+     * 最近弹幕回放（大屏专用，公开读）。
+     *
+     * <p>大屏刷新 / 断线重连后本地队列是空的，只靠 WS 只能收到「之后」的弹幕，
+     * 屏上会静止一片。这里给大屏一份「刚刚发生过什么」，由前端按轨道节奏逐条重放。
+     *
+     * <p>不按用户身份过滤（大屏没有 USER Token，且弹幕本来就是全屏公开内容）；
+     * 但会剔除**已被禁用用户**的弹幕，见 {@link BulletService#recentForPlayback(int)}。
+     *
+     * @param limit 期望条数，默认 20（服务端夹到 1~50）
+     */
+    @GetMapping("/recent")
+    public ResEntity<List<BulletDto>> recent(@RequestParam(required = false, defaultValue = "20") Integer limit) {
+        return RGenerator.resSuccess(bulletService.recentForPlayback(
+                limit == null ? 20 : limit, screenService.getLastClearBulletsAt()));
+    }
 
     /**
      * 分页获取自己发送的弹幕列表（身份取自 JWT）

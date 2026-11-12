@@ -391,11 +391,26 @@ public class ScreenService {
         publish();
     }
 
-    /** 清空大屏弹幕（对应 {@code POST /admin/api/screen/clear-bullet}）：递增清屏信号 */
+    /**
+     * 最近一次「清屏」的时刻（epoch 毫秒，0 = 从未清过）。
+     *
+     * <p>给弹幕回放用：清屏之后凡是早于此刻的弹幕都不该再被回放。
+     * 只放内存不落库 —— 婚礼当天后端不重启；重启后清屏记录丢失的代价是「可能回放一段旧弹幕」，
+     * 远小于为一个临时运行态加一张表。
+     */
+    private volatile long lastClearBulletsAt = 0L;
+
+    /** 最近一次清屏时刻（epoch 毫秒），供弹幕回放划定下界 */
+    public long getLastClearBulletsAt() {
+        return lastClearBulletsAt;
+    }
+
+    /** 清空大屏弹幕（对应 {@code POST /admin/api/screen/clear-bullet}）：递增清屏信号 + 记下时刻 */
     public void onClearBullets() {
         synchronized (lock) {
             val o = snap.getOverlay();
             o.setClearSeq(o.getClearSeq() + 1);
+            lastClearBulletsAt = System.currentTimeMillis();
         }
         publish();
     }

@@ -158,6 +158,8 @@ jwt:
     - /activity/getActivityPrizes
     - /activity/getActivityWinList
     - /bullet/getBulletList
+    # 大屏重连回放：屏幕刷新/断网后补回最近弹幕，只读且不含任何身份信息
+    - /bullet/recent
     # 摇一摇轮次状态：大屏与小程序都要在首屏/重连后对齐，无需身份
     - /shake/state
     # 三款互动小游戏的当前状态（公开读）：大屏刷新 / 重连后据此对齐，不依赖 WS 回放

@@ -29,6 +29,8 @@ jwt:
     - /activity/getActivityPrizes
     - /activity/getActivityWinList
     - /bullet/getBulletList
+    # 大屏重连回放：屏幕刷新/断网后补回最近弹幕，只读且不含任何身份信息
+    - /bullet/recent
     # 摇一摇轮次状态：大屏与小程序都要在首屏/重连后对齐，无需身份
     - /shake/state
     # 祝福可选特效清单（公开读，小程序据此渲染选项，不硬编码样式名）
