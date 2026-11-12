@@ -2728,20 +2728,44 @@ body:has(.screen-root) {
   }
 }
 
-/* ---- 主持人公告条（z-index 58：压过照片墙 2 与弹幕 10，低于名单 60 / 密码门 100） ---- */
+/* ---- 主持人公告条（z-index 58：压过照片墙 2 与弹幕 10，低于名单 60 / 密码门 100） ----
+   2026-11-12 重做，三条主线：
+   ① **图标与文字同基线**：旧版给文字 `min-height: 2.8em`（永远按两行占位），
+      单行公告时字只有一行、贴着盒子顶部，而图标是按盒子居中的 ⇒ 实测图标比文字
+      中线**低 16.5px**。现在不再预留行高，条子高度=内容高度，两者都按行盒居中。
+   ② **字号只定一次**：字号写在 `.announce-bar` 上，图标（1.05em）、间距（0.5em）、
+      内边距（0.62em）全部用 em ⇒ 任何屏幕上三者比例恒定，不会出现「字大了图标没大」。
+   ③ **长文有边界**：最多 3 行（手机 5 行）后省略号截断；后台输入上限 120 字，
+      正常 2~3 行装得下，横幅不会被一条公告顶成半屏。 */
 .announce-bar {
   position: fixed;
   left: 50%;
   z-index: 58;
   display: flex;
-  align-items: center;
-  gap: calc(0.7292 * var(--u, 19.2px));
-  max-width: 82vw;
-  padding: 1.4vh 3vw;
+  /* 顶部对齐：多行公告时图标贴**第一行**，而不是浮在整块的中间
+     （旧版 center 在 3 行时会落到第 2 行旁边，看着像配错了行） */
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.5em;
+  box-sizing: border-box;
+  /* width: max-content + max-width：先按内容撑开，到上限再换行。
+     只写 max-width 时，fixed 元素的 shrink-to-fit 会算出比上限窄很多的宽度
+     （实测手机端只用 195px 就把 120 字挤成 8 行）。 */
+  width: max-content;
+  /* 上限用 em 而不是 rem：字号本身就随屏幕放大，用 em 才能让「每行字数」在
+     1366 / 1920 / 4K 上基本一致（写死 64rem 时 1920 下会挤成 4 行被截断）。 */
+  max-width: min(82vw, 48em);
+  padding: 0.62em 1.2em;
   border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background: linear-gradient(120deg, rgba(184, 31, 59, 0.94), rgba(217, 43, 75, 0.9));
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   color: #fff;
+  /* 手机竖屏时 `--u` 会小到 4px ⇒ 必须给字号一个下限，否则整条公告看不清 */
+  font-size: max(13px, calc(clamp(0.8333, 1.45, 1.4063) * var(--u, 19.2px)));
+  line-height: 1.45;
+  letter-spacing: 0.05em;
+  text-align: left;
   animation: announceIn 0.35s ease both;
 }
 
@@ -2760,30 +2784,70 @@ body:has(.screen-root) {
   top: 5vh;
   transform: translateX(-50%);
 }
-/* 屏幕正中：给「请全体起立」这类必须全场看见的通知 */
+/* 屏幕正中：给「请全体起立」这类必须全场看见的通知（再大一档、最多 4 行）。
+   这块改成**图标在上、文字在下**的竖排：居中标语用「行首挂个喇叭」会显得偏左，
+   竖排后整块对称，也符合「大通知」的观感。 */
 .announce-bar.pos-center {
   top: 50%;
   transform: translate(-50%, -50%);
-  max-width: min(76vw, calc(57.2917 * var(--u, 19.2px)));
-  padding: 2.4vh 4vw;
-  border-radius: calc(1.4583 * var(--u, 19.2px));
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45em;
+  max-width: min(76vw, 44em);
+  padding: 0.9em 1.6em;
+  border-radius: 0.9em;
+  font-size: max(15px, calc(clamp(0.95, 1.7, 1.75) * var(--u, 19.2px)));
   text-align: center;
 }
+.announce-bar.pos-center .announce-icon {
+  margin-top: 0;
+  font-size: 1.6em;
+  line-height: 1.1;
+}
+.announce-bar.pos-center .announce-text {
+  -webkit-line-clamp: 4;
+}
 
+/* 喇叭图标：固定 1 行盒高（line-height:1）再整体参与 flex 居中，
+   避免它自己的行距把高度撑到 30px、与文字行盒对不上 */
 .announce-icon {
-  font-size: calc(clamp(0.8333, 1.35, 1.25) * var(--u, 19.2px));
+  flex: 0 0 auto;
+  display: block;
+  font-size: 1.05em;
+  line-height: 1;
+  /* 行盒比图标高：把图标往下推「半行距」，它的中心就落在第一行的中线上。
+     0.214em = (1.45 行高 - 1em 图标) / 2 / 1.05（图标自己的 em 比正文大 5%）。 */
+  margin-top: 0.214em;
 }
 
 .announce-text {
-  font-size: calc(clamp(0.8333, 1.45, 1.4063) * var(--u, 19.2px));
-  letter-spacing: calc(0.1042 * var(--u, 19.2px));
-  line-height: 1.4;
-  /* **预留两行**：公告从「短」换成「长」时，条子不再从 1 行跳成 2 行高
-     （实测 20 字 68px → 62 字 143.6px，横幅一半的高度是凭空长出来的）。
-     超出两行**继续换行、绝不截断** —— 现场公告必须让全场看全。
-     竖排文字/长英文用 anywhere 兜住，免得撑破 82vw 的横幅。 */
-  min-height: 2.8em;
+  min-width: 0;
+  font-size: 1em;
+  line-height: inherit;
+  letter-spacing: inherit;
+  /* 长英文 / 连续符号不许撑破横幅 */
   overflow-wrap: anywhere;
+  word-break: break-word;
+  /* 最多 3 行，超出省略号截断（-webkit-box 是 line-clamp 的前提） */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+/* 手机竖屏：横向更窄，放宽到 5 行，留白缩一点 */
+@media (max-width: 640px) {
+  .announce-bar {
+    max-width: 92vw;
+    gap: 0.45em;
+    padding: 0.55em 0.9em;
+  }
+  .announce-bar.pos-center {
+    max-width: 90vw;
+  }
+  .announce-text {
+    -webkit-line-clamp: 5;
+  }
 }
 
 /* 只做透明度入场，避免覆盖用于定位的 transform */

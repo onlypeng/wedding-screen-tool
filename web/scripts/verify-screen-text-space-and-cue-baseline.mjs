@@ -229,23 +229,31 @@ try {
       if (!bar || !txt) return null;
       const r = bar.getBoundingClientRect();
       const cs = getComputedStyle(txt);
+      const lh = parseFloat(cs.lineHeight);
+      const tr = txt.getBoundingClientRect();
       return { h: +r.height.toFixed(1), w: +r.width.toFixed(1),
                minH: cs.minHeight,
+               lines: Math.round(tr.height / lh),
                clipped: txt.scrollHeight > txt.clientHeight + 2,
-               textH: +txt.getBoundingClientRect().height.toFixed(1) };
+               textH: +tr.height.toFixed(1) };
     })()`);
   };
   const aShort = await announceH('请入座');
-  const aMid = await announceH('请各位亲友入座，婚礼即将开始');
+  // 60 字左右：在 1080px 上限下必然折成 2 行（19 字那种只占 1 行，量不出增高）
+  const aMid = await announceH('请各位亲友尽快入座，婚礼将在十分钟后正式开始，请将手机调至静音并照顾好身边的小朋友。');
   const aLong = await announceH('请各位亲友入座，婚礼即将开始。请将手机调至静音，谢谢配合。仪式将在十分钟后正式开始，请还未入座的宾客尽快就座。');
-  check('公告条预留两行：短公告与中等公告高度一致（不因文字变长而跳动）',
-    near(aShort?.h, aMid?.h, 2), JSON.stringify({ 短: aShort?.h, 中: aMid?.h, minH: aShort?.minH }));
-  check('公告条预留了两行（min-height = 2 行）',
-    Boolean(aShort?.minH) && aShort.minH !== '0px' && parseFloat(aShort.minH) > 40,
-    JSON.stringify({ minH: aShort?.minH }));
-  check('超长公告继续换行且不截断文字（高度更大、无裁剪）',
-    (aLong?.h ?? 0) > (aMid?.h ?? 0) + 10 && aLong?.clipped === false,
-    JSON.stringify({ 长: aLong?.h, 中: aMid?.h, clipped: aLong?.clipped }));
+  /*
+   * 2026-11-12 改口径：公告条不再「永远按两行占位」——
+   * 单行时高度=一行（图标才不会掉到文字下方 16.5px），长文最多 3 行后省略号截断。
+   */
+  check('单行公告只有一行高（不再预留两行）',
+    aShort?.lines === 1 && (aShort?.h ?? 999) <= 80, JSON.stringify({ 行数: aShort?.lines, 高: aShort?.h }));
+  check('公告随文字变长而增高（1 行 → 2 行）',
+    (aMid?.lines ?? 0) >= 2 && (aMid?.h ?? 0) > (aShort?.h ?? 0) + 10,
+    JSON.stringify({ 短: aShort?.h, 中: aMid?.h, 中行数: aMid?.lines }));
+  check('超长公告最多 3 行（超出省略号截断，不会无限长高）',
+    (aLong?.lines ?? 9) <= 3 && (aLong?.h ?? 0) <= 200,
+    JSON.stringify({ 长: aLong?.h, 行数: aLong?.lines, clipped: aLong?.clipped }));
   await post('/admin/api/screen/announce?text=');
   await sleep(600);
 
