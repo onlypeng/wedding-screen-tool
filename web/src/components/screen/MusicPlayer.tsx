@@ -62,6 +62,22 @@ const PLAY_RETRY_MS = 1500;
 /** 自动播解锁探测间隔（毫秒）：静音起播后按此频率试探能否解除静音 */
 const UNLOCK_PROBE_MS = 2000;
 
+/**
+ * 播完之后等这么久还没等到新状态，就重新上报一次「播完了」。
+ *
+ * <p>为什么不是重播：对已经 <b>ended</b> 的 `<audio>` 调 `play()` 会**从 0 重新开始**，
+ * 现场听起来就是「切歌前上一首又响了一下」。服务端才是切歌的决策方，客户端只负责催。
+ */
+const ENDED_REPORT_RETRY_MS = 5000;
+
+/**
+ * 等播放头拨到位的最长时间（毫秒）。
+ *
+ * <p>超过就不再等：加载失败、目标与当前等值（浏览器不发 `seeked`）都可能让它永远不完成，
+ * 那时按当前状态起播，总比一声不响强。
+ */
+const SEEK_WAIT_MS = 2500;
+
 export default function MusicPlayer({
   musicEnabled,
   musicVolume,
@@ -93,6 +109,16 @@ export default function MusicPlayer({
   snapRef.current = snapshot;
   /** 上次 seek 时刻（缓冲冷却） */
   const lastSeekAtRef = useRef(0);
+  /**
+   * 「正在等播放头拨到位」的令牌：非 0 表示有一次 seek 还没落地（新源刚 load、
+   * 目标位置等 `loadedmetadata` 才能设）。
+   *
+   * <p>为什么必须有：`play()` 不等 seek。新源还没定位时起播，会**从 0 开始播**、
+   * 等元数据到了再跳到目标位置 —— 现场听到的就是「先响一下、然后跳/切」。
+   */
+  const seekTokenRef = useRef(0);
+  /** 本段音频自然播完的时刻（0 = 没播完）；用于「播完后长时间没新状态就重发上报」 */
+  const endedAtRef = useRef(0);
   /** 静音三源的合并值：命令式起播时要按它决定「解除静音到什么状态」 */
   const wantMutedRef = useRef(false);
   wantMutedRef.current = isGated({ masterMute, musicMute, previewMuted, localMuted: muted, autoplayBlocked: blocked });
@@ -158,6 +184,23 @@ export default function MusicPlayer({
     });
   }, []);
 
+  /** 等播放头拨到位（最多 {@link SEEK_WAIT_MS}）；没有在途 seek 时立即返回 */
+  const waitSeekReady = useCallback((audio: HTMLAudioElement) => {
+    if (seekTokenRef.current === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        audio.removeEventListener('seeked', finish);
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, SEEK_WAIT_MS);
+      audio.addEventListener('seeked', finish);
+    });
+  }, []);
+
   /**
    * 起播（三级兜底，见类注释）。
    *
@@ -168,9 +211,20 @@ export default function MusicPlayer({
   const ensurePlaying = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio) return;
+    /*
+     * ★ 已播完的源一律不 play()：对 ended 的 <audio> 调 play() 会**从 0 重新开始**。
+     * 现场表现就是「切歌前上一首又响了一下」—— 看门狗每 1.5 秒探一次，
+     * 从播完到新状态到达之间只要探到一次就会重播。
+     *
+     * 例外：**已经在等播放头定位**（服务端把播放头拨回头部重播同一首）——
+     * 此时 ended 马上就要被 seek 清掉，等它落地照常起播即可。
+     */
+    if (audio.ended && seekTokenRef.current === 0) return;
+    // 播放头还没拨到位（新源刚 load）就先出声会从 0 播一下再跳，等它落地
+    await waitSeekReady(audio);
     if (blockedRef.current) {
       // 仍处于静音起播态：只保证没停，静音由静音 effect 管着
-      if (audio.paused || audio.ended) {
+      if (audio.paused) {
         try {
           await audio.play();
         } catch {
@@ -194,7 +248,7 @@ export default function MusicPlayer({
     } catch {
       // 无源 / 解码失败：留给看门狗下一轮
     }
-  }, []);
+  }, [waitSeekReady]);
 
   /**
    * 试探解除静音：只在**确有用户激活**时尝试（否则只会让 Safari 把正在播的音频暂停，
@@ -203,6 +257,8 @@ export default function MusicPlayer({
   const tryUnlock = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !blockedRef.current) return;
+    // 播完了就别再试：play() 会让它从头重播（同 ensurePlaying 的处理）
+    if (audio.ended) return;
     const activation = (
       typeof navigator !== 'undefined'
         ? (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation
@@ -220,8 +276,21 @@ export default function MusicPlayer({
     }
   }, [markBlocked]);
 
-  /** 对齐播放头：元数据没就绪就等 `loadedmetadata` 再拨 */
+  /**
+   * 对齐播放头：元数据没就绪就等 `loadedmetadata` 再拨。
+   *
+   * <p>同时登记一枚令牌（{@link seekTokenRef}），让 {@link ensurePlaying} 知道
+   * 「这次定位还没落地」——否则会在定位生效前就先出声，从 0 播一下再跳过去。
+   * 目标与当前位置等值时浏览器可能压根不发 `seeked`，所以另配超时兜底。
+   */
   const seekTo = useCallback((audio: HTMLAudioElement, target: number) => {
+    const token = seekTokenRef.current + 1;
+    seekTokenRef.current = token;
+    const settle = () => {
+      if (seekTokenRef.current === token) seekTokenRef.current = 0;
+    };
+    audio.addEventListener('seeked', settle, { once: true });
+    window.setTimeout(settle, SEEK_WAIT_MS);
     const apply = () => {
       try {
         audio.currentTime = Math.max(0, target);
@@ -265,6 +334,7 @@ export default function MusicPlayer({
       } catch {
         // 空源 load() 的浏览器差异，忽略
       }
+      endedAtRef.current = 0;
       markBlocked(false);
       report();
       return;
@@ -272,7 +342,10 @@ export default function MusicPlayer({
     const abs = mediaUrl(url);
     // 用 getAttribute 比较而不是 audio.src：后者会被浏览器补成绝对地址，比不准
     if (audio.getAttribute('src') !== abs) {
+      // 换源前先停：即使同一个 src 被重新赋值，也绝不让上一首的残余声音漏出来
+      audio.pause();
       audio.src = abs;
+      endedAtRef.current = 0;
       try {
         audio.load();
       } catch {
@@ -327,6 +400,15 @@ export default function MusicPlayer({
       const audio = audioRef.current;
       const state = snapRef.current;
       if (!audio || !state || !state.playing || audio.readyState < 1) return;
+      /*
+       * ★ 本地已经播完就别再纠偏。
+       *
+       * 播完到服务端切歌广播到达之间（慢网络下可能好几秒），服务端推算值还在往前走、
+       * 已经越过片尾；这里一 seek 过去（浏览器把 currentTime 钳到 duration）就会把
+       * `ended` 清成 false，看门狗下一轮就把它当成「卡住了暂停」重新起播 ——
+       * 现场听到的就是「切歌前又响一下（在片尾，几乎无声的一下）+ 立刻再 ended」。
+       */
+      if (audio.ended) return;
       if (audio.seeking || Date.now() - lastSeekAtRef.current < SEEK_COOLDOWN_MS) return;
       const expected = state.position + (Date.now() - state.positionedAt) / 1000;
       if (Math.abs(audio.currentTime - expected) > DRIFT_TOLERANCE) seekTo(audio, expected);
@@ -344,7 +426,23 @@ export default function MusicPlayer({
     const timer = window.setInterval(() => {
       const audio = audioRef.current;
       if (!audio) return;
-      if (audio.paused || audio.ended) void ensurePlaying();
+      /*
+       * ★ 「播完」不是故障，绝不在这里 play()。
+       *
+       * 对已经 ended 的 <audio> 调 play() 会**从 0 重新开始播**——看门狗 1.5 秒探一次，
+       * 从播完到新状态到达之间只要探到一次，现场就会听到「切歌前上一首又响了一下」。
+       * 正确做法：把「播完了」再报一次，让服务端切歌；长时间仍没动静说明广播丢了。
+       */
+      if (audio.ended) {
+        if (!endedAtRef.current) endedAtRef.current = Date.now();
+        if (Date.now() - endedAtRef.current > ENDED_REPORT_RETRY_MS) {
+          endedAtRef.current = Date.now();
+          onEndedRef.current?.();
+        }
+        return;
+      }
+      endedAtRef.current = 0;
+      if (audio.paused) void ensurePlaying();
     }, PLAY_RETRY_MS);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -387,6 +485,7 @@ export default function MusicPlayer({
       onEnded={() => {
         // 不在这里按 musicMode 切片：两块屏若各自切片就会各切到不同的下一首。
         // 只把「播完了」告诉服务端，等它按播放模式下发新状态。
+        endedAtRef.current = Date.now();
         onEndedRef.current?.();
         report();
       }}
