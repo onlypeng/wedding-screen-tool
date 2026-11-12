@@ -252,6 +252,8 @@ public class ScreenService {
                 // 换曲目必须换时长：否则控制台刻度、以及「播完由服务端判定」都还按上一首算
                 m.setDuration(durationSeconds(m.getUrl()));
                 m.setSeq(m.getSeq() + 1);
+                // 推送曲目播完是按模式重播或停住，不存在「下一首」，别让大屏白预加载
+                m.setNextUrl("");
             }
         }
         publish();
@@ -515,7 +517,9 @@ public class ScreenService {
             changed = true;
         }
         if (music.path("ended").asBoolean(false)) {
-            return handleMusicEnded();
+            // 带 url/seq 的是新大屏（认领了当前曲目），不带的是旧大屏 —— 两者的采纳口径不同
+            val claimed = StringUtils.isNotBlank(music.path("url").asText("")) || music.hasNonNull("seq");
+            return handleMusicEnded(claimed);
         }
         // 刚由服务端切片 / 重播的稳定期内不采纳纠偏：屏上还留着上一个播放头，
         // 信它会把服务端刚做的决定推翻（详见 DRIFT_SETTLE_MS 的说明）。
@@ -531,10 +535,21 @@ public class ScreenService {
      * 处理「音乐播完」（客户端上报路径，幂等）。
      *
      * <p>幂等的理由与视频相同：多块屏会几乎同时上报同一次结束。守卫见 {@link #endedAccepted}。
+     *
+     * @param claimed 上报是否**认领了当前曲目**（带了 url 或 seq，已由
+     *                {@link #reportMatchesTrack} 校验过一致性）。
+     *                认领过就不再拿服务端推算的进度去质疑它——<b>客户端才是解码方，
+     *                它的 {@code ended} 是事实</b>；而服务端推算值可能落后好几秒
+     *                （客户端 seek 后缓冲、标签被节流、网络抖动），
+     *                一旦被拒就只能等时间轴兜底，现场听到的就是切歌前那 3~5 秒空白。
+     *                旧大屏不带 url/seq，只能退回位置守卫这一道。
      */
-    private boolean handleMusicEnded() {
+    private boolean handleMusicEnded(boolean claimed) {
         val m = snap.getMusic();
-        if (!endedAccepted(progressOf(m.getPosition(), m.getPositionedAt()), m.getDuration(),
+        if (claimed) {
+            // 多块屏几乎同时上报同一次结束：只认第一次
+            if (now() - lastMusicEndedAt < END_DEDUP_MS) return false;
+        } else if (!endedAccepted(progressOf(m.getPosition(), m.getPositionedAt()), m.getDuration(),
                 lastMusicEndedAt, END_REPORT_ACCEPT_SECONDS)) {
             return false;
         }
@@ -1033,12 +1048,20 @@ public class ScreenService {
         val list = playlist();
         if (list.isEmpty()) {
             m.setUrl("").setName("").setPlaying(false).setStopped(false)
-                    .setPosition(0).setPositionedAt(now()).setDuration(0).setSeq(m.getSeq() + 1);
+                    .setPosition(0).setPositionedAt(now()).setDuration(0).setSeq(m.getSeq() + 1)
+                    .setNextUrl("");
             return;
         }
         val idx = ((index % list.size()) + list.size()) % list.size();
         val track = list.get(idx);
         val url = track.getUrl() == null ? "" : track.getUrl();
+        /*
+         * 下一首（只给大屏预加载用）：顺序播放才可预测；random 猜不着、single/once 不会切过去，
+         * 给空串让客户端别白下载一首 9 MB 的曲子。
+         */
+        val nextUrl = "sequence".equals(effectiveMusicMode()) && list.size() > 1
+                ? StringUtils.defaultString(list.get((idx + 1) % list.size()).getUrl())
+                : "";
         m.setPlaylistIndex(idx)
                 .setUrl(url)
                 .setName(track.getName() == null ? "" : track.getName())
@@ -1049,7 +1072,8 @@ public class ScreenService {
                 // 换曲目必须同时换时长：留着上一首的时长会让控制台刻度错位，
                 // 也会让 tick 的「播完」判定按错误长度计算（短歌接长歌时甚至永不切片）
                 .setDuration(durationSeconds(url))
-                .setSeq(m.getSeq() + 1);
+                .setSeq(m.getSeq() + 1)
+                .setNextUrl(nextUrl);
     }
 
     /** 歌单切上一首 / 下一首（会先退出「推送」态，回到歌单） */

@@ -902,6 +902,12 @@ export interface ScreenSnapshotMusic {
   duration: number;
   /** 每次走带动作 +1，客户端据此判断是否需要重新对齐 audio */
   seq: number;
+  /**
+   * 下一首的地址（仅 `sequence` 模式给；推送曲目 / 随机 / 单曲为空串）。
+   *
+   * <p>给大屏**提前预加载**用：切歌的空白几乎全花在「新曲目下载 + 缓冲」上。
+   */
+  nextUrl?: string;
 }
 
 /** 推送视频权威状态 */

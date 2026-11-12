@@ -178,9 +178,18 @@ public final class ScreenStatusAssembler {
     private static String mediaStateJson(String url, String name, boolean playing, boolean stopped,
                                          double position, long positionedAt, double duration) {
         val now = System.currentTimeMillis();
-        val current = playing && positionedAt > 0
+        val raw = playing && positionedAt > 0
                 ? position + (now - positionedAt) / 1000.0
                 : position;
+        /*
+         * 播放头不得超过总时长。
+         *
+         * <p>播完之后到「切歌广播」之间，服务端的时间轴还在按秒往前走（它不知道客户端已经停了），
+         * 于是控制台上会出现「04:12 / 03:45」这种当前值比总时长还大的读数——
+         * 滑块被 `<input type=range>` 自己钳在右端，但旁边的文字照实显示，看着像坏了。
+         * 这里在源头钳住：时长已知就取 min，未知（0）时保持原值，不瞎猜。
+         */
+        val current = duration > 0 ? Math.min(raw, duration) : raw;
         val node = JsonUtils.newObject();
         node.put("url", url == null ? "" : url);
         node.put("name", name == null ? "" : name);

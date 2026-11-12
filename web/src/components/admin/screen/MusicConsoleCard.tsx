@@ -153,6 +153,13 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
    * 进度条就一直停在上次的秒数，「已经停了」这件事在界面上看不出来。
    */
   const playhead = dragSec ?? (music?.stopped ? 0 : music?.current ?? 0);
+  /**
+   * 显示用的播放头：**不得超过总时长**。
+   *
+   * <p>服务端已在 `mediaStateJson` 里钳过一次，这里再兜一道——旧后端、或者拖动值与
+   * 权威值交错的那一帧，都可能让「04:12 / 03:45」这种读数漏到界面上。
+   */
+  const shownPlayhead = shownDuration > 0 ? Math.min(playhead, shownDuration) : playhead;
   /** 进入停止态 / 换曲（seq 变）后，本地拖动值必须作废，否则它会一直盖住权威值 */
   useEffect(() => {
     if (music?.stopped) setDragSec(null);
@@ -410,7 +417,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
               min={0}
               max={Math.floor(shownDuration)}
               step={1}
-              value={Math.min(Math.floor(playhead), Math.floor(shownDuration))}
+              value={Math.floor(shownPlayhead)}
               data-testid="music-progress"
               onChange={(e) => setDragSec(Number(e.target.value))}
               onPointerUp={() => void commitSeek()}
@@ -423,7 +430,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
               className="mt-1 w-full"
             />
             <div className="flex justify-between text-[10px] text-gray-400">
-              <span>{fmt(playhead)}</span>
+              <span>{fmt(shownPlayhead)}</span>
               <span>{fmt(shownDuration)}</span>
             </div>
           </>

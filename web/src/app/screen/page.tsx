@@ -113,6 +113,14 @@ export default function ScreenPage() {
   const [screen, setScreen] = useState<PublicScreen | null>(null);
   /** 权威快照（唯一状态源，来自 code 21 或首屏 screen-state） */
   const [snapshot, setSnapshot] = useState<ScreenSnapshot | null>(null);
+  /**
+   * 最新快照的 ref。
+   *
+   * <p>`handleEnded` 是依赖 `[]` 的稳定回调（要传给子树，不能每次渲染都换引用），
+   * 闭包里读不到 state；而「播完了」这条上报**必须带上它说的是哪一首**（url/seq），
+   * 否则服务端无法认领、只能退回按自己推算的进度判断 —— 那正是切歌前空窗的来源。
+   */
+  const snapshotRef = useRef<ScreenSnapshot | null>(null);
   /** 管理台预览静音（postMessage 通知；初值也可来自 URL —— 见 {@link initialPreviewMuted}） */
   const [previewMuted, setPreviewMuted] = useState(() => initialPreviewMuted());
 
@@ -146,6 +154,7 @@ export default function ScreenPage() {
     if (!next || typeof next.rev !== 'number') return;
     if (next.rev < revRef.current) return;
     revRef.current = next.rev;
+    snapshotRef.current = next;
     setSnapshot(next);
   }, []);
 
@@ -266,7 +275,22 @@ export default function ScreenPage() {
   /** 子树发现「这一首/这一段播完了」→ 立刻上报，由服务端决定下一步放什么 */
   const handleEnded = useCallback((kind: 'music' | 'video') => {
     if (phaseRef.current !== 'ready') return;
-    sendRaw({ code: WS_CODE.MEDIA_STATE, msg: '', data: { [kind]: { ended: true } } });
+    const snap = snapshotRef.current;
+    const media = kind === 'music' ? snap?.music : snap?.video;
+    /*
+     * 带上 url/seq —— 这是「我这条上报说的是当前这一份媒体」的认领。
+     *
+     * 服务端据此可以直接采信「播完了」，不必等它自己推算的进度追上片尾：
+     * 客户端才是解码方，它的 ended 是事实；而服务端推算值在 seek 后缓冲、
+     * 标签节流、网络抖动时会落后好几秒，一旦被拒，只能等 500ms 的 tick 兜底，
+     * 现场听到的就是切歌前那 3~5 秒空白。
+     */
+    const payload: Record<string, unknown> = { ended: true };
+    if (media && media.url) {
+      payload.url = media.url;
+      payload.seq = media.seq;
+    }
+    sendRaw({ code: WS_CODE.MEDIA_STATE, msg: '', data: { [kind]: payload } });
   }, []);
 
   // 上报：每 2s 把子树回报的媒体/缓存态经 WS 上行 code 17（仅放行后）。

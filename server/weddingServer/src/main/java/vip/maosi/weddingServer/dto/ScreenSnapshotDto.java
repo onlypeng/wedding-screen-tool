@@ -118,6 +118,14 @@ public class ScreenSnapshotDto {
         private double duration;
         /** 每次走带动作 +1，客户端据此判断是否需要重新对齐 audio */
         private long seq;
+        /**
+         * 下一首的地址（{@code sequence} 模式下有效，其余为空）。
+         *
+         * <p>给大屏**提前预加载**用：切歌时的空白几乎全花在「新曲目下载 + 缓冲」上，
+         * 提前一首的工夫把它拉进缓存，切过去就是即时的。顺序播放之外的模式
+         * （random / single / once）下一首不可预测或本就是同一首，留空让客户端别白下。
+         */
+        private String nextUrl = "";
 
         /**
          * 环节 / 仪式推送的**曲目组**（「选择资源」多选时）。

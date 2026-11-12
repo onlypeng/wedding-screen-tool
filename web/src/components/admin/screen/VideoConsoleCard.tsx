@@ -173,6 +173,8 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
    * 在界面上完全看不出来。这里两道都堵上：停止即归零 + 进入停止态清掉拖动值。
    */
   const playhead = dragSec ?? (videoState?.stopped ? 0 : videoState?.current ?? 0);
+  /** 显示用的播放头：不得超过总时长（同音乐控制台，服务端已钳过一次，这里兜住旧后端/拖动竞态） */
+  const shownPlayhead = shownDuration > 0 ? Math.min(playhead, shownDuration) : playhead;
   useEffect(() => {
     if (videoState?.stopped) setDragSec(null);
   }, [videoState?.stopped]);
@@ -490,7 +492,7 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
               min={0}
               max={Math.floor(shownDuration)}
               step={1}
-              value={Math.min(Math.floor(playhead), Math.floor(shownDuration))}
+              value={Math.floor(shownPlayhead)}
               data-testid="video-progress"
               aria-label="播放进度"
               onChange={(e) => setDragSec(Number(e.target.value))}
@@ -504,7 +506,7 @@ export default function VideoConsoleCard({ ctx }: VideoConsoleCardProps) {
               className="mt-1 w-full"
             />
             <div className="flex justify-between text-[10px] text-gray-400">
-              <span>{fmt(playhead)}</span>
+              <span>{fmt(shownPlayhead)}</span>
               <span>{fmt(shownDuration)}</span>
             </div>
           </>

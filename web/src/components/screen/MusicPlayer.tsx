@@ -78,6 +78,12 @@ const ENDED_REPORT_RETRY_MS = 5000;
  */
 const SEEK_WAIT_MS = 2500;
 
+/**
+ * 预取下一首的延迟（毫秒）：刚起播这一首时先别抢带宽，等首包/缓冲稳定了再拉下一首。
+ * 一首歌通常 3~5 分钟，这个延迟完全来得及。
+ */
+const PREFETCH_DELAY_MS = 5000;
+
 export default function MusicPlayer({
   musicEnabled,
   musicVolume,
@@ -153,6 +159,8 @@ export default function MusicPlayer({
 
   const url = snapshot?.url ?? '';
   const playing = Boolean(snapshot?.playing);
+  /** 下一首（顺序播放时由服务端给出；其它模式为空串） */
+  const nextUrl = snapshot?.nextUrl ?? '';
   /**
    * 服务端走带：每次「切片 / 播放头重定位」都会 +1。
    *
@@ -308,6 +316,38 @@ export default function MusicPlayer({
     const audio = audioRef.current;
     if (audio) audio.volume = clampVolume(musicVolume) / 100;
   }, [musicVolume]);
+
+  /**
+   * 预取下一首。
+   *
+   * <p>切歌的空白几乎全花在「新曲目下载 + 缓冲」上：本地已缓存实测 ~500ms，现场未缓存时
+   * 能到 3~5 秒。这里提前把下一首拉一遍，让浏览器把它写进 HTTP 缓存
+   * （媒体响应带 `cache-control: max-age=604800`），真正切过去时只剩解码。
+   *
+   * <p>★ 不能用「游离 `<audio preload='auto'>`」：实测 Chrome 对**没有播放意图**的
+   * audio 元素只取 300 字节头部（`transferSize=300`），正文一点不缓冲，等于没预热。
+   * 必须用 `fetch` 把它完整读一遍，响应才会进缓存。
+   *
+   * <p>地址由服务端在快照里给出（`nextUrl`，只有顺序播放模式有值）。客户端不自己猜歌单顺序——
+   * 猜错就是白下 9 MB，还可能把带宽从正在播的那首那儿抢走。
+   */
+  useEffect(() => {
+    if (!ready || !nextUrl) return undefined;
+    const abs = mediaUrl(nextUrl);
+    // 正在播的就是它（单曲歌单）：没必要再拉一份
+    if (abs === audioRef.current?.getAttribute('src')) return undefined;
+    const ctl = new AbortController();
+    // 等几秒再拉：别跟「刚起播这一首」的首包抢带宽
+    const timer = window.setTimeout(() => {
+      void fetch(abs, { signal: ctl.signal })
+        .then((res) => (res.ok ? res.blob() : null))
+        .catch(() => null); // 预取失败无所谓，切歌时照常加载
+    }, PREFETCH_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      ctl.abort();
+    };
+  }, [ready, nextUrl]);
 
   // 静音落到元素上：本地 M 键 ∪ 大屏声音总开关 ∪ **音乐静音** ∪ 预览静音 ∪ 自动播静音兜底（都保留 currentTime）。
   // 与上面那条 effect 同一口径，统一走闸口判定（下面那条负责「随时同步」，这条负责「重新起播后补写」）。
