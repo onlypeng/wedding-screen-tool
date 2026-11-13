@@ -1155,14 +1155,9 @@ body:has(.screen-root) {
 .bgfx-p:nth-child(3n) {
   filter: blur(3.6px) opacity(0.62);
 }
-/* 花瓣走「不模糊」的景深：把上面那条的 filter 收回去。
-   同特异性、后写者胜 —— 这里显式覆盖，而不是把上面的选择器写复杂
-   （`:not(.bgfx-petals .bgfx-p)` 这种带后代组合器的 :not 在老浏览器不合法，
-   写出来会**整条规则作废**，连远景层一起丢，且不报错）。 */
-.bgfx-petals .bgfx-p:nth-child(3n) {
-  filter: none;
-  opacity: 0.42;
-}
+/* 花瓣（petals / sakuraLight）的景深不在这里做：它们已改成 canvas 物理仿真，
+   模糊/透明度由 SakuraBackground 按 depth 逐片决定（见该文件）。
+   `.bgfx-petals` 只剩 --bgfx-tint 一个职责。 */
 
 /*
   「近景」层（从上往下第二轮：hearts/petals/bokeh/fireflies/confetti/bubbles，
@@ -1177,7 +1172,6 @@ body:has(.screen-root) {
   提亮用 filter 而不动 transform：transform 被主运动动画占着，改了会把粒子钉死在原地。
 */
 .bgfx-hearts .bgfx-p:nth-child(5n):not(:nth-child(3n)),
-.bgfx-petals .bgfx-p:nth-child(5n):not(:nth-child(3n)),
 .bgfx-bokeh .bgfx-p:nth-child(5n):not(:nth-child(3n)),
 .bgfx-fireflies .bgfx-p:nth-child(5n):not(:nth-child(3n)),
 .bgfx-confetti .bgfx-p:nth-child(5n):not(:nth-child(3n)),
@@ -1239,8 +1233,7 @@ body:has(.screen-root) {
 }
 
 /* 文字形状（爱心 / 花瓣）居中铺满 */
-.bgfx-hearts .bgfx-s,
-.bgfx-petals .bgfx-s {
+.bgfx-hearts .bgfx-s {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1250,61 +1243,24 @@ body:has(.screen-root) {
   text-shadow: 0 0 12px rgba(255, 120, 160, 0.5);
 }
 
-/* ---- 樱花花瓣：纯 CSS 画真实花瓣，**不再用 emoji 🌸** ----
-   ★ 为什么要改：原来 `glyph: '🌸'` 交给字体渲染色 emoji。体检（shot-fx.mjs）里
-   petals 的「彩色像素占比」只有 **0.6%**（其它样式 2%~78%）—— 也就是说屏幕上
-   几乎没有彩色，emoji 在这些环境里被渲染成了**近似灰白的贴图**，而且它自带
-   五瓣小花的外形，缩小到 8~20px 就是一颗颗「贴纸」，完全不是花瓣。
-   用户反馈「樱花变成真实花瓣样式」正是指这个。
-
-   现在改成 CSS 画的**单枚花瓣**：水滴形轮廓（一端收窄成花柄、一端圆润），
-   靠 `border-radius` 的不对称四角做出「一枚花瓣」而不是「一个圆点」：
-     · 上（圆润端）两角给大圆角；下（花柄端）两角给小圆角 —— 水滴感；
-     · 再叠一层径向渐变做「根部深、边缘透」的透光感；
-     · `::after` 画一道浅色中脉，让单枚花瓣也有细节（远看是花，近看有纹）。
-   尺寸仍由外层 `.bgfx-p` 的 width/height 决定（沿用原 size 区间 8~20px），
-   动画（旋转 + 摇曳 + 下落）一个参数都没动。 */
-.bgfx-petals .bgfx-s {
-  position: relative;
-  display: block;
-  overflow: visible;
-  /* 花瓣基础色：由外层 --bgfx-glow 给（沿用色板，不再走字体颜色）。
-     色彩配比：**本色占主导**（46% 位置），白色高光只在顶端一小片 ——
-     上一版白色高光从 0% 铺到 46%，整枚花瓣看起来是白的
-     （体检「彩色像素占比」只有 4%）。现在白高光收窄到 22% 以内。 */
-  background:
-    radial-gradient(ellipse 72% 66% at 50% 30%,
-      rgba(255, 255, 255, 0.3) 0%,
-      var(--bgfx-glow, #ffc2d4) 24%,
-      var(--bgfx-glow, #ffc2d4) 66%,
-      rgba(138, 42, 78, 0.92) 100%);
-  /*
-   * 形状：**横向的、略歪的花瓣**。
-   *
-   * 之前是竖长水滴（高 > 宽，aspect 1.35）。9~20px 下那个形状在屏幕上读起来
-   * 是「一粒竖着的米」，因为竖长 + 顶部白高光 = 高光集中在很小一块。
-   * 真实樱花瓣是**横宽**的，边缘还有一侧略收（被风掀起的样子），
-   * 所以把宽高比压到 0.85，四角改成不对称圆角（右下收、左上摊）。
-   */
-  border-radius: 54% 46% 62% 38% / 62% 66% 34% 38%;
-  /*
-   * ★ 去掉了外发光（原来是 4~7px 的 box-shadow）。
-   *
-   * 花瓣缩到 9~20px 之后，那圈光晕比花瓣本身还宽 —— 截图里整片花瓣看起来
-   * 就是一个个**白点**，形状全被糊掉。小尺寸下能表达「轮廓」的只有两样：
-   * 本色占比拉高（白高光从 26% 收窄到 22%，本色铺到 72%），以及最外圈压一道
-   * 更深的同色（上面渐变的 100% 那一档，等于一圈暗边）。
-   */
-  box-shadow: none;
-}
-/*
- * 中脉**已删**。
+/* ---- 樱花花瓣：canvas 物理仿真（见 components/screen/SakuraBackground.tsx）----
  *
- * 花瓣是 9~20px，中脉宽度只有 8%（≈1px）—— 在 1080p 上既看不出是纹理，
- * 又在每片花瓣正中点了一个白点，整体观感是「一片米粒」。小尺寸下形状靠
- * 轮廓与本色对比表达，不靠内部细节；真要加细节得先把尺寸拉回 30px 以上，
- * 那又与「花瓣别太大」的现场反馈冲突。
+ * 历史：这里曾经用 CSS 画「水滴形 + 中脉」的单枚花瓣。形状本身没问题，问题在**运动**：
+ * CSS 只能给所有粒子共用一条关键帧、各自换时长，于是满屏花瓣走的是同一条曲线，
+ * 只是快慢不同 —— 现场观感是「整齐地左一下右一下」，不像飘落（用户原话：「不要只左右晃」）。
+ *
+ * 现在花瓣交给 canvas 逐帧积分（重力 / 阻力 / 涡流侧滑 / 迎风托举 / 阵风），
+ * 形状也用贝塞尔路径 + 预渲染精灵画（尖端带缺口，`border-radius` 拼不出这个形状）。
+ * 这里只留画布本身的定位：铺满 `.bgfx`，让 `.bgfx::after` 的暗角仍然压在花瓣之上。
  */
+.sakura-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 
 /* 几何形状（光斑 / 飘雪） */
 .bgfx-bokeh .bgfx-s,
@@ -1387,52 +1343,9 @@ body:has(.screen-root) {
   }
 }
 
-/* ---- 樱花飘落（petals / sakuraLight）---- */
-/* 主运动：四段不等距 + X 方向折返，做出「落一段、缓一下、再飘」的节奏。
-   原来用的是通用 bgfxFall（匀速直线 + 单向 drift），64 颗一起走就是一场「雨」——
-   花瓣的辨识度有一半在轨迹上。timing-function 仍是 linear：变速靠**关键帧之间的距离**
-   给，这样每颗（时长各不相同）都保持自己的节奏，不会在终点前集体减速。 */
-@keyframes bgfxPetalFall {
-  0% {
-    transform: translate3d(0, -12vh, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: calc(var(--bgfx-o, 1) * 1);
-  }
-  26% {
-    transform: translate3d(calc(var(--bgfx-drift, 0px) * 1.1), 26vh, 0);
-  }
-  44% {
-    transform: translate3d(calc(var(--bgfx-drift, 0px) * -0.7), 45vh, 0);
-  }
-  62% {
-    transform: translate3d(calc(var(--bgfx-drift, 0px) * 1.3), 64vh, 0);
-  }
-  82% {
-    transform: translate3d(calc(var(--bgfx-drift, 0px) * -0.5), 86vh, 0);
-    opacity: calc(var(--bgfx-o, 1) * 1);
-  }
-  100% {
-    transform: translate3d(calc(var(--bgfx-drift, 0px) * 0.8), 112vh, 0);
-    opacity: 0;
-  }
-}
-
-/* 纹理：绕近似 Y 轴**翻面** + 左右摆。
-   原来是平面 rotate(360deg)，看久了像一排小风车；绕 Y 轴翻才会「露出背面」，
-   像真的花瓣在风里翻滚。180° 时几乎侧立（投影面积最小），是刻意留下的。 */
-@keyframes bgfxPetalTumble {
-  0% {
-    transform: translateX(calc(-1 * var(--bgfx-wobble, 0px))) rotate(-10deg) rotateX(16deg);
-  }
-  50% {
-    transform: translateX(var(--bgfx-wobble, 0px)) rotate(11deg) rotateX(-13deg);
-  }
-  100% {
-    transform: translateX(calc(-1 * var(--bgfx-wobble, 0px))) rotate(-10deg) rotateX(16deg);
-  }
-}
+/* 樱花的主运动与翻面不再有关键帧：petals / sakuraLight 走 canvas 逐帧积分
+   （SakuraBackground.tsx）。原先的 bgfxPetalFall / bgfxPetalTumble 已删 ——
+   留着只会让人以为改那两条还能影响花瓣。 */
 
 /* 纹理：闪烁 + 摇曳（snow） */
 @keyframes bgfxFlickerWobble {

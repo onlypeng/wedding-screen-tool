@@ -15,6 +15,7 @@
  */
 
 import type { CSSProperties } from 'react';
+import SakuraBackground from './SakuraBackground';
 import StarBackground from './StarBackground';
 
 /** 合法背景样式（其余值回落 stars） */
@@ -130,12 +131,10 @@ export const BG_PRESETS: Record<ParticleKind, BgPreset> = {
     colors: ['#ff9fb8', '#ffb6cb', '#f7a0bd', '#ffc9da'],
     direction: 'bottom',
     /*
-     * ★ 换掉通用的 `bgfxFall`：那条是「匀速直线下落 + 恒定漂移」，64 颗一起走就是
-     * 一排整齐的雨。樱花瓣的辨识度有一半在**轨迹**上——忽左忽右、一顿一顿、
-     * 翻转着落。新关键帧 `bgfxPetalFall` 用四个不等的阶段做「加速下落 → 缓一缓 →
-     * 再飘」的节奏，X 方向也是多段折返而不是单向漂移。
+     * ★ 这里没有 `travel`：花瓣**不走 CSS 关键帧**，改由 SakuraBackground 做
+     * 逐帧受力积分。原因见该文件类注释 —— CSS 只能让所有花瓣共享同一条曲线，
+     * 满屏看起来就是「整齐地左一下右一下」。
      */
-    travel: 'bgfxPetalFall',
     speed: [0.7, 1.9],
     /**
      * 尺寸从 [14, 34] **下调**到 [9, 20]。
@@ -267,9 +266,13 @@ export const BG_PRESETS: Record<ParticleKind, BgPreset> = {
     shape: 'petal',
     glyph: '🌸',
     font: 'Verdana',
-    colors: ['#ffc4d6', '#ffd9e4', '#ffb3c9', '#ffe8f0'],
+    /*
+     * 亮界面的花瓣**要比暗色版更深一档**，不能更浅。
+     * 上一版是 #ffc4d6 / #ffd9e4 / #ffe8f0 —— 底色本身就是浅暖调，浅粉压上去几乎看不见
+     * （截图里只剩「白点」）。深粉在浅底上才有「花瓣」的形体。
+     */
+    colors: ['#ff8fae', '#f77a9c', '#ffa8c0', '#e86b8f'],
     direction: 'bottom',
-    travel: 'bgfxPetalFall',
     speed: [0.6, 1.7],
     size: [8, 17],
     opacity: [0.6, 0.95],
@@ -466,8 +469,6 @@ const TRAVEL_KEYFRAME: Record<BgPreset['direction'], string> = {
 
 /** 纹理动画关键帧名（按预设能力） */
 function textureKeyframe(kind: ParticleKind): string {
-  // 花瓣换成「翻转（绕 Y 轴）+ 轻摆」：原来是平面 360° 自转，看久了像小风车
-  if (kind === 'petals' || kind === 'sakuraLight') return 'bgfxPetalTumble';
   if (kind === 'dawn') return 'bgfxBreathe';
   if (kind === 'snow') return 'bgfxFlickerWobble';
   if (kind === 'bokeh') return 'bgfxBreathe';
@@ -543,6 +544,37 @@ export default function BackgroundFx({ background, backgroundColor, paused = fal
   }
 
   const preset = BG_PRESETS[kind];
+
+  /*
+   * 樱花（petals / sakuraLight）走 **canvas 物理仿真**，不再是 CSS 粒子。
+   *
+   * 原因：CSS 只能用「一条固定关键帧 × 每颗不同时长」，所有花瓣因此共享同一条曲线，
+   * 屏幕上就是「整齐地左一下右一下」（用户原话：「不要只左右晃」）。真实花瓣的
+   * 重力加速 / 空气阻力 / 涡流侧滑 / 迎风托举 / 阵风是**互相耦合**的，只能逐帧积分。
+   *
+   * 外壳仍是 `.bgfx`：氛围光晕、颗粒、暗角、`data-bg-kind` 全部照旧，只把粒子层换成
+   * 一张 canvas（见 SakuraBackground 的类注释）。
+   */
+  if (kind === 'petals' || kind === 'sakuraLight') {
+    return (
+      <div
+        className={`bgfx bgfx-${kind}${paused ? ' bgfx-paused' : ''}`}
+        data-bg-kind={kind}
+        data-bg-color={preset.background}
+        data-count={preset.count}
+        aria-hidden="true"
+        style={{ backgroundColor: preset.background }}
+      >
+        <SakuraBackground
+          colors={preset.colors}
+          count={preset.count}
+          light={kind === 'sakuraLight'}
+          paused={paused}
+        />
+      </div>
+    );
+  }
+
   const particles = BG_PARTICLES[kind];
   const travel = preset.travel || TRAVEL_KEYFRAME[preset.direction];
   const texture = textureKeyframe(kind);
@@ -550,12 +582,8 @@ export default function BackgroundFx({ background, backgroundColor, paused = fal
 
   return (
     <div
-      /*
-       * `sakuraLight` 额外挂一个 `bgfx-petals`：花瓣的**形状 / 中脉 / 景深分层**那一大套
-       * CSS 都在 `.bgfx-petals` 下，与其复制一份（将来改形状要改两处、必漏），
-       * 不如复用它，只在 `.bgfx-sakuraLight` 里覆盖底色与光晕强度。
-       */
-      className={`bgfx bgfx-${kind}${kind === 'sakuraLight' ? ' bgfx-petals' : ''}${paused ? ' bgfx-paused' : ''}`}
+      /* 走到这里的一定**不是** petals / sakuraLight（它们在上面已提前 return 走 canvas） */
+      className={`bgfx bgfx-${kind}${paused ? ' bgfx-paused' : ''}`}
       data-bg-kind={kind}
       data-bg-color={preset.background}
       data-count={preset.count}
@@ -599,13 +627,9 @@ export default function BackgroundFx({ background, backgroundColor, paused = fal
               {
                 fontSize: preset.shape === 'character' ? `${p.size}px` : undefined,
                 fontFamily: preset.shape === 'character' ? preset.font : undefined,
-                // 花瓣已改成**纯 CSS 绘制的形状**（见 globals.css `.bgfx-petals .bgfx-s`）——
-                // 不再给它 `color`（那是字体颜色，对 CSS 画的形状无效），
-                // 形状的取色走 `--bgfx-glow`（上面外层已按色板注入）。
-                color: preset.shape === 'character' && kind !== 'petals' ? p.color : undefined,
-                // ribbon / glass / petal 的样式全在 CSS（渐变、描边、高光），这里只铺纯色圆点
-                background:
-                  preset.shape === 'circle' ? p.color : undefined,
+                // 字符型（爱心）用字体颜色；形状型（圆圈 / 光斑）走 background，取色见 CSS
+                color: preset.shape === 'character' ? p.color : undefined,
+                background: preset.shape === 'circle' ? p.color : undefined,
                 animationName: texture,
                 animationDuration: `${p.texture}s`,
                 animationDelay: `-${p.delay}s`,
@@ -614,8 +638,8 @@ export default function BackgroundFx({ background, backgroundColor, paused = fal
               } as CSSProperties
             }
           >
-            {/* 花瓣不再渲 emoji（改用 CSS 形状）；爱心仍旧用字符 */}
-            {preset.shape === 'character' && kind !== 'petals' ? preset.glyph : null}
+            {/* 只剩爱心走字符（花瓣已交给 canvas 仿真） */}
+            {preset.shape === 'character' ? preset.glyph : null}
           </b>
         </span>
       ))}

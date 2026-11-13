@@ -239,6 +239,17 @@ try {
       if (canvas) return { kind: 'stars', mount: 'canvas', count: 300, travel: 'rAF（含流星）', texture: '闪烁' };
       const bg = document.querySelector('.bgfx');
       if (!bg) return { kind: 'none', mount: '无 .bgfx', count: 0 };
+      // 樱花（petals / sakuraLight）是 canvas 物理仿真，没有 .bgfx-p 节点
+      const sakura = bg.querySelector('.sakura-canvas');
+      if (sakura) {
+        return {
+          kind: bg.dataset.bgKind,
+          mount: 'canvas',
+          count: Number(bg.dataset.count) || 0,
+          travel: 'rAF（受力积分）',
+          texture: '翻面/托举',
+        };
+      }
       const ps = bg.querySelectorAll('.bgfx-p');
       const first = ps[0];
       const pcs = first ? getComputedStyle(first) : null;
