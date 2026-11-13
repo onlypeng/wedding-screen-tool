@@ -88,7 +88,7 @@ export default function MediaBatchModal({ count, pool, onClose, onApply }: Media
               value={groupName}
               onChange={setGroupName}
               options={pool.groups}
-              placeholder="选择或输入分组名"
+              placeholder="清空分组（变成未分组）"
             />
           ) : null}
         </div>

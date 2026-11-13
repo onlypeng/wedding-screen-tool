@@ -42,12 +42,14 @@ import {
   derivePools,
   filterRows,
   isAllSelected,
+  mergePools,
   pruneSelection,
   selectAll,
   toImageRow,
   toMediaRow,
   toggleSelection,
 } from './mediaLibraryFilter';
+import { useMediaVocab } from './mediaTaxonomy';
 
 /** 图片库一次性取全量（婚礼量级足够；docs/11 §1.1 D4 / Q6，量大时改回分页） */
 export const IMAGE_PAGE_SIZE = 500;
@@ -101,6 +103,13 @@ export interface UseMediaLibrary {
    * 应该把库里用到它的地方一次改完；只改可见行最容易筛一遍改一遍还漏。
    */
   applyTagEdit: (from: string, to: string | null) => Promise<BatchResult>;
+  /**
+   * 批量改分组（`to` 为 null / 空串 = 清空分组 → 回到「未分组」）。
+   *
+   * <p>与 `applyTagEdit` 同口径：作用范围是本库全部行、逐条走 meta 接口。
+   * 分组是**单选**，所以「改」就是把命中行的 `groupName` 整体替换。
+   */
+  applyGroupEdit: (from: string, to: string | null) => Promise<BatchResult>;
 
   removeOne: (row: MediaRow) => Promise<boolean>;
   removeBatch: (ids: number[]) => Promise<BatchResult>;
@@ -214,7 +223,14 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     setFiltersByKind((prev) => ({ ...prev, [kind]: { ...EMPTY_FILTERS } }));
   }, [kind]);
 
-  const pool = useMemo(() => derivePools(rows), [rows]);
+  /*
+   * 池 = 数据派生 ∪ 本机词表。
+   *
+   * 只派生会漏掉「已新建但还没挂到任何文件上的名字」—— 那正是用户在管理弹窗里
+   * 刚点完「新建」就想在下拉里选到的东西（见 mediaTaxonomy.ts 的说明）。
+   */
+  const vocab = useMediaVocab();
+  const pool = useMemo(() => mergePools(derivePools(rows), vocab), [rows, vocab]);
   const visibleRows = useMemo(() => filterRows(rows, filters), [rows, filters]);
   const selectedRows = useMemo(
     () => rows.filter((row) => selection.has(row.id)),
@@ -530,6 +546,40 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     [rows, reload],
   );
 
+  /**
+   * 批量改分组：与 `applyTagEdit` 同一套循环，只是 patch 的字段换成 `groupName`。
+   *
+   * <p>命中条件是 `row.groupName === from`；`from` 为空表示「未分组」，不允许整体改名
+   * （未分组不是一个可命名的分组），由调用方拦下。
+   */
+  const applyGroupEdit = useCallback(
+    async (from: string, to: string | null): Promise<BatchResult> => {
+      const group = from.trim();
+      if (!group) return { ok: 0, failed: [] };
+      const next = (to ?? '').trim();
+      const targets = rows.filter((row) => row.groupName === group);
+      let ok = 0;
+      const failed: number[] = [];
+      for (const row of targets) {
+        const patch: MediaMetaPatch = { groupName: next };
+        try {
+          // eslint-disable-next-line no-await-in-loop -- 逐条定位失败，与 saveBatch 同口径
+          const res =
+            row.kind === 'image'
+              ? await updateImageMeta(row.id, patch)
+              : await updateMediaMeta(row.id, patch);
+          if (res.code === 200) ok += 1;
+          else failed.push(row.id);
+        } catch {
+          failed.push(row.id);
+        }
+      }
+      await reload();
+      return { ok, failed };
+    },
+    [rows, reload],
+  );
+
   return {
     kind,
     setKind,
@@ -555,6 +605,7 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     saveOne,
     saveBatch,
     applyTagEdit,
+    applyGroupEdit,
     removeOne,
     removeBatch,
     downloadRows,

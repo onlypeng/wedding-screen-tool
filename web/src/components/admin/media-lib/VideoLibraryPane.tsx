@@ -186,6 +186,7 @@ export default function VideoLibraryPane({
                   <button
                     type="button"
                     onClick={() => onEdit(row)}
+                    data-testid="media-edit-btn"
                     className="rounded-md border border-gray-200 px-1.5 py-0.5 text-[11px] text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50"
                   >
                     编辑

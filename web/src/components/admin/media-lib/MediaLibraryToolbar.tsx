@@ -147,12 +147,13 @@ export default function MediaLibraryToolbar({
             setCreateMode((m) => (m === 'group' ? null : 'group'));
             setGroupDraft('');
           }}
+          title="把已勾选的资源设为某个分组（含新建）"
           className={
             BTN_GHOST +
             (createMode === 'group' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
           }
         >
-          新建分组
+          设为分组
         </button>
         <button
           type="button"
@@ -160,20 +161,21 @@ export default function MediaLibraryToolbar({
             setCreateMode((m) => (m === 'tag' ? null : 'tag'));
             setTagDraft([]);
           }}
+          title="给已勾选的资源加标签（含新建）"
           className={
             BTN_GHOST + (createMode === 'tag' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
           }
         >
-          新建标签
+          加标签
         </button>
         <button
           type="button"
           onClick={onOpenTagManager}
-          title="汇总本库所有标签，可批量重命名 / 删除"
+          title="汇总本库的标签与分组：新建 / 重命名 / 删除 / 搜索"
           data-testid="tag-manager-open"
           className={BTN_GHOST}
         >
-          标签管理
+          标签 · 分组
         </button>
         <button
           type="button"
@@ -209,11 +211,16 @@ export default function MediaLibraryToolbar({
       {createMode === 'group' ? (
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
           <p className="mb-2 text-xs text-gray-500">
-            新建分组并应用到已选 {selectionCount} 项（未勾选将无法创建）
+            选择分组并应用到已选 {selectionCount} 项（下拉里可直接新建；未勾选将无法应用）
           </p>
           <div className="flex items-start gap-2">
             <div className="flex-1">
-              <MediaGroupInput value={groupDraft} onChange={setGroupDraft} options={pool.groups} />
+              <MediaGroupInput
+                value={groupDraft}
+                onChange={setGroupDraft}
+                options={pool.groups}
+                placeholder="清空分组（变成未分组）"
+              />
             </div>
             <button
               type="button"
@@ -230,7 +237,7 @@ export default function MediaLibraryToolbar({
       {createMode === 'tag' ? (
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
           <p className="mb-2 text-xs text-gray-500">
-            新建标签（追加）到已选 {selectionCount} 项（未勾选将无法创建）
+            选择标签（追加）到已选 {selectionCount} 项（下拉里可直接新建；未勾选将无法应用）
           </p>
           <div className="flex items-start gap-2">
             <div className="flex-1">

@@ -87,12 +87,12 @@ export default function MediaEditModal({ row, pool, onClose, onSave }: MediaEdit
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <span className="text-xs text-gray-500">分组（单选，可输入新建）</span>
+          <span className="text-xs text-gray-500">分组（下拉选择，可新建）</span>
           <MediaGroupInput value={groupName} onChange={setGroupName} options={pool.groups} />
         </label>
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs text-gray-500">标签（多选，可输入新建）</span>
+          <span className="text-xs text-gray-500">标签（从下拉选择，可新建）</span>
           <MediaTagInput value={tags} onChange={setTags} options={pool.tags} />
         </div>
       </div>

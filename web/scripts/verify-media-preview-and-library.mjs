@@ -241,7 +241,12 @@ try {
   const forbidden = ['加入大屏', '移出大屏', '设为邀请函音乐', '设为大屏音乐', '一键推送刷新大屏', '大屏可用', '大屏库'];
   const hits = forbidden.filter((t) => (libTexts ?? []).some((x) => x.includes(t)));
   check('媒体库里没有大屏相关按钮', hits.length === 0, hits.length ? `仍存在：${hits.join(' / ')}` : '');
-  const hasCore = ['＋ 上传', '批量管理', '新建分组', '新建标签'].filter((t) =>
+  /*
+   * 2026-11-14：工具条按钮改名了 —— 「新建分组 / 新建标签」→「设为分组 / 加标签」
+   * （它们本来就是「应用到已勾选项」，不是「创建」；创建入口移到了下拉与管理弹窗里），
+   * 另外多了一个「标签 · 分组」管理入口。判据同步更新，别让它因为改名假红。
+   */
+  const hasCore = ['＋ 上传', '批量管理', '设为分组', '加标签', '标签 · 分组'].filter((t) =>
     (libTexts ?? []).some((x) => x.includes(t)));
   check('媒体库保留了文件管理主操作', hasCore.length >= 3, hasCore.join(' / '));
   /*

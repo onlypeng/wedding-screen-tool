@@ -186,8 +186,8 @@ ALTER TABLE `image` ADD COLUMN IF NOT EXISTS `tags` VARCHAR(500) DEFAULT '';
 | `web/src/components/admin/media-lib/MediaBatchBar.tsx` | `[新]` | 批量操作条（下载/删除/设分组/设标签/设大屏可用） |
 | `web/src/components/admin/media-lib/MediaEditModal.tsx` | `[新]` | 单条编辑（名/分组/标签） |
 | `web/src/components/admin/media-lib/MediaBatchModal.tsx` | `[新]` | 批量设置（分组/标签[追加\|覆盖]/大屏可用三态） |
-| `web/src/components/admin/media-lib/MediaGroupInput.tsx` | `[新]` | 可创建单选分组输入（下拉已有 + 输入新建） |
-| `web/src/components/admin/media-lib/MediaTagInput.tsx` | `[新]` | 可创建多标签输入（chips + 逗号分隔新建） |
+| `web/src/components/admin/media-lib/MediaGroupInput.tsx` | `[新]` | 分组**下拉选择**（`<select>`：未分组 / 已有分组 / ＋新建分组…） |
+| `web/src/components/admin/media-lib/MediaTagInput.tsx` | `[新]` | 标签**下拉添加**（已选 chips + `<select>` 选一项即加 + ＋新建标签…） |
 | `web/src/components/admin/media-lib/MusicLibraryPane.tsx` | `[新]` | 音乐子 Tab（行列表 + 试听） |
 | `web/src/components/admin/media-lib/ImageLibraryPane.tsx` | `[新]` | 图片子 Tab（网格 + 预览） |
 | `web/src/components/admin/media-lib/VideoLibraryPane.tsx` | `[新]` | 视频子 Tab（网格 + 首帧预览，缩略走公共 `admin/VideoThumb`） |
@@ -697,3 +697,62 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" -X POST "$API/admin/api/media/me
 
 ★ 不要用「render 里算 `isTouchDevice()` 再传给 `autoPlay`」：`autoPlay` 在服务端渲染时就落地，水合前浏览器已经起播。
 验收 `verify-video-no-autoplay.mjs`（10 项，鸿蒙 UA + 手机视口跑一遍，再切桌面确认预览仍会自动播）。
+
+## 2026-11-14 · 标签 / 分组：下拉选择 + 词表 + 管理弹窗
+
+**用户诉求**：「标签和分组管理包括增删改查，文件选择标签和分组通过下拉列表选择，
+并提供添加新标签和分组入口」。
+
+### 一、选择器改成真下拉（`<select>`）
+
+原来是 `<input list>` + `<datalist>`：候选面板各家浏览器长得不一样，有的只在输入后才出现、
+有的连箭头都没有 —— 现场没人知道「点哪儿能看到已有分组」。现在：
+
+| 组件 | 形态 | 说明 |
+| --- | --- | --- |
+| `MediaGroupInput` | `<select>`：未分组 / 已有分组… / **＋ 新建分组…** | 选「＋新建」就地展开输入框，确认即写词表并选中 |
+| `MediaTagInput` | 已选 chips + `<select>`：**＋ 从列表选择标签…** / 未选标签… / **＋ 新建标签…** | 选一项即加一枚 chip；下拉自动回到占位项 |
+
+★ 多标签没有用 `<select multiple>`（要按 Ctrl 点，现场不会用），而是「一次选一个」。
+★ 「新建」哨兵值用 `__media_new__` 而不是 `\u0000xxx`：控制字符在 `<option value>` 里会被部分浏览器吞掉，
+退化成 `value=""`（＝未分组/占位项）。
+
+### 二、词表（D5 的补充，不是推翻）
+
+D5 仍然是「不建表、自由文本、池由数据聚合派生」。但那条规则有个洞：**新建一个还没挂到任何
+文件上的名字无处存放** —— 下拉里看不到它，「先建好再挑」这条路走不通。
+
+补一层**本机词表** `media-lib/mediaTaxonomy.ts`（`localStorage: wedding.media.taxonomy.v1`）：
+- 池 = 数据派生 ∪ 词表（`mediaLibraryFilter.mergePools`，纯函数、引用稳定）；
+- 改名 / 删除**同时**改文件与词表；文件改失败时不动词表（不让两边各说各话）；
+- 换台电脑只是少掉「还没被用过的名字」，已被使用的照旧从数据派生；
+- 词表条目在管理弹窗里显示「0 项 · 未使用」，可随时删掉。
+
+### 三、管理弹窗 `MediaTaxonomyModal`（原 `MediaTagManagerModal` 扩展）
+
+两个页签（标签 / 分组），共用一套列表 UI：
+
+| 操作 | 标签 | 分组 |
+| --- | --- | --- |
+| 查 | 搜索框（名称包含，不区分大小写） | 同 |
+| 增 | 顶部输入 + 「新建标签」→ 写词表（0 项 · 未使用），**立刻出现在下拉里** | 同 |
+| 改 | 行内重命名 → 逐条 patch `tags` | 行内重命名 → 逐条 patch `groupName` |
+| 删 | 逐条 patch `tags`（移除该项） | 逐条 patch `groupName=''`（资源变未分组，资源本身不动） |
+
+作用范围刻意是**当前子 Tab 的全部行**（不是筛选后的可见行）：改名应该一次改完。
+钩子新增 `applyGroupEdit(from, to)`，与 `applyTagEdit` 同一套循环。
+
+### 四、工具条按钮改名
+
+「新建分组 / 新建标签」→ **「设为分组 / 加标签」**：它们本来就是「应用到已勾选的资源」，
+不是创建；创建入口现在在下拉里和管理弹窗里各有一个。另加「标签 · 分组」管理入口。
+
+### 验收
+
+`web/scripts/verify-media-taxonomy.mjs`（22 项，会真写库并自动还原）：
+停在图片页 → 管理弹窗新建标签/分组 → 筛选下拉能看到新分组 → 编辑弹窗两个字段都是 `<select>`
+→ 就地新建并立即选中 → 保存后按标签反查图片表确认落库 → 重开弹窗值回填 → 管理弹窗条数变 1。
+
+★ 踩过的坑：子 Tab 按钮文案带 emoji，`textContent === '图片'` 匹配不到，脚本会**停在音乐页**继续跑 ——
+保存写进 `media` 表、断言查 `image` 表，两条都红且看着像「保存没生效」。现在用 `includes` 匹配，
+并额外断言「只有图片页才有的『治理存量超大图』按钮存在」。

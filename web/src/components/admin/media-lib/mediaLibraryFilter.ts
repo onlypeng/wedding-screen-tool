@@ -92,6 +92,31 @@ export function derivePools(rows: readonly MediaRow[]): MediaPools {
   };
 }
 
+/**
+ * 把**本机词表**并进派生池（见 `mediaTaxonomy.ts` 的说明）。
+ *
+ * <p>纯函数、保持稳定引用：词表没变时直接返回 `derived`，避免 useMemo 白跑、
+ * 下游选择器与筛选行跟着重渲染。
+ */
+export function mergePools(derived: MediaPools, vocab: { groups: readonly string[]; tags: readonly string[] }): MediaPools {
+  const merge = (base: readonly string[], extra: readonly string[]): string[] => {
+    if (extra.length === 0) return base as string[];
+    const seen = new Set(base);
+    const out = [...base];
+    for (const item of extra) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
+    return out.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  };
+  const groups = merge(derived.groups, vocab.groups);
+  const tags = merge(derived.tags, vocab.tags);
+  if (groups === derived.groups && tags === derived.tags) return derived;
+  return { groups, tags };
+}
+
 /** 切换某 id 的选中态（返回新 Set，不改原值） */
 export function toggleSelection(selection: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(selection);

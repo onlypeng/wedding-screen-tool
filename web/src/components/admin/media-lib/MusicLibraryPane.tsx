@@ -172,6 +172,7 @@ export default function MusicLibraryPane({
                 <button
                   type="button"
                   onClick={() => onEdit(row)}
+                  data-testid="media-edit-btn"
                   className="rounded-md border border-gray-200 px-2 py-1 text-xs text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50"
                 >
                   编辑

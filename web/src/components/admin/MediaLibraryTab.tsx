@@ -24,7 +24,7 @@ import { clampExistingImages } from '@/lib/adminApi';
 import MediaBatchBar from './media-lib/MediaBatchBar';
 import MediaBatchModal from './media-lib/MediaBatchModal';
 import MediaEditModal from './media-lib/MediaEditModal';
-import MediaTagManagerModal from './media-lib/MediaTagManagerModal';
+import MediaTaxonomyModal from './media-lib/MediaTaxonomyModal';
 import ImageLibraryPane from './media-lib/ImageLibraryPane';
 import MediaLibraryToolbar from './media-lib/MediaLibraryToolbar';
 import MusicLibraryPane from './media-lib/MusicLibraryPane';
@@ -152,6 +152,28 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
       showToast(`删除「${name}」：${res.ok} 项成功，${res.failed.length} 项失败`, 'error');
     } else {
       showToast(res.ok > 0 ? `已从 ${res.ok} 项资源上移除「${name}」` : `没有资源在用「${name}」`);
+    }
+    return res;
+  };
+
+  /** 分组改名：命中行整体换名（分组是单选，没有「追加」这种语义） */
+  const renameGroup = async (from: string, to: string) => {
+    const res = await lib.applyGroupEdit(from, to);
+    if (res.failed.length > 0) {
+      showToast(`分组「${from}」→「${to}」：${res.ok} 项成功，${res.failed.length} 项失败`, 'error');
+    } else {
+      showToast(res.ok > 0 ? `已把分组「${from}」改为「${to}」（${res.ok} 项）` : `没有资源在「${from}」分组里`);
+    }
+    return res;
+  };
+
+  /** 删除分组 = 把该分组下的资源置回「未分组」，资源本身不动 */
+  const deleteGroup = async (name: string) => {
+    const res = await lib.applyGroupEdit(name, null);
+    if (res.failed.length > 0) {
+      showToast(`删除分组「${name}」：${res.ok} 项成功，${res.failed.length} 项失败`, 'error');
+    } else {
+      showToast(res.ok > 0 ? `已把 ${res.ok} 项资源改为未分组` : `没有资源在「${name}」分组里`);
     }
     return res;
   };
@@ -333,12 +355,14 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
       ) : null}
 
       {tagMgrOpen ? (
-        <MediaTagManagerModal
+        <MediaTaxonomyModal
           rows={lib.rows}
           kindLabel={KIND_LABEL[lib.kind]}
           onClose={() => setTagMgrOpen(false)}
-          onRename={renameTag}
-          onDelete={deleteTag}
+          onRenameTag={renameTag}
+          onDeleteTag={deleteTag}
+          onRenameGroup={renameGroup}
+          onDeleteGroup={deleteGroup}
         />
       ) : null}
 
