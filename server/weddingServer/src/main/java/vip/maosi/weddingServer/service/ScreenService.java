@@ -771,12 +771,17 @@ public class ScreenService {
         val mode = effectiveMusicMode();
         if (advanceCueMusic(1)) return;
         if (m.isPushed()) {
-            // 推送曲目：单次播完即停住；其余模式从头重播（推送是「放这一首」，不自行换歌）
-            if ("once".equals(mode)) {
-                m.setPlaying(false).setStopped(true).setPosition(0).setPositionedAt(now());
-            } else {
-                m.setPosition(0).setPositionedAt(now()).setPlaying(true).setStopped(false);
-            }
+            /*
+             * 推送曲目 = 「单独播放这一首」，播完即停。
+             *
+             * <p>原来这里按播放模式分叉：once 停住、其余模式从头重播同一首。实战反馈是
+             * 「点了某一首，播完它又自己来了 / 又接着放歌单了」——用户点列表里那一行的 ▶，
+             * 期望的就是「只放这一首」，播完不该有任何后续动作。
+             *
+             * <p>要连续放一整晚，用歌单播放（停止推送后歌单接管）；两种语义分开，
+             * 不再让「推送」在暗地里继承歌单的循环行为。
+             */
+            m.setPlaying(false).setStopped(true).setPosition(0).setPositionedAt(now());
             m.setSeq(m.getSeq() + 1);
             return;
         }

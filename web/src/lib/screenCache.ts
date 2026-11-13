@@ -88,8 +88,17 @@ export async function syncCache(
   for (const url of pending) {
     if (controller.signal.aborted) break;
     try {
-      // no-cors：跨域也能填充浏览器 HTTP 缓存；opaque 响应无法读 body，但已足够预热
-      await fetch(url, { mode: 'no-cors', cache: 'default', signal: controller.signal });
+      /*
+       * ★ 必须**消费响应体**（`blob()`）。只 `await fetch(...)` 而不读 body 时，
+       * 浏览器认为调用方对内容不感兴趣，会在 GC 时取消未读完的下载 ——
+       * 于是「缓存同步」跑完进度条是满的，实际一个字节都没落进 HTTP 缓存，
+       * 现场表现就是「明明同步过，切歌/点歌还是要等好几秒下载」。
+       *
+       * 同源（本站媒体走 next rewrites，恒同源）用默认 mode 就能读 body；
+       * 只有真跨域时才退回 `no-cors`（opaque 响应读不了 body，但浏览器会照常缓存）。
+       */
+      const res = await fetch(url, { cache: 'default', signal: controller.signal });
+      if (res.type !== 'opaque' && res.ok) await res.blob();
     } catch {
       // 单条失败（网络/中断）不阻塞整体：尽力而为
     }

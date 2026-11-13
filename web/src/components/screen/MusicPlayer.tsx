@@ -42,6 +42,8 @@ interface MusicPlayerProps {
   onMediaState: (state: ScreenLiveMedia | null) => void;
   /** 播完通知：下一首放什么由服务端决定，本组件不自行切片 */
   onEnded: () => void;
+  /** 歌单地址（顺序与后台一致）：用于后台预热，让「点列表里任意一首」也不用等下载 */
+  playlist?: string[];
 }
 
 /** 音量兜底：后端值可能越界，统一夹到 0–100 */
@@ -84,6 +86,12 @@ const SEEK_WAIT_MS = 2500;
  */
 const PREFETCH_DELAY_MS = 5000;
 
+/**
+ * 歌单后台预热时，两首之间的间隔（毫秒）：别一次把带宽打满，正在播的那首要优先。
+ * 命中缓存的地址几乎瞬时返回，所以这个间隔只在「真的在下」时才起作用。
+ */
+const PREFETCH_GAP_MS = 1200;
+
 export default function MusicPlayer({
   musicEnabled,
   musicVolume,
@@ -94,6 +102,7 @@ export default function MusicPlayer({
   snapshot,
   onMediaState,
   onEnded,
+  playlist,
 }: MusicPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   /** M 键本地静音（现场应急用，无 UI） */
@@ -348,6 +357,49 @@ export default function MusicPlayer({
       ctl.abort();
     };
   }, [ready, nextUrl]);
+
+  /** 歌单拼接键：数组引用每次渲染都变，用字符串当依赖，避免 effect 反复重跑 */
+  const playlistKey = (playlist ?? []).filter(Boolean).join('|');
+
+  /**
+   * 后台把**整个歌单**预热一遍。
+   *
+   * <p>「预取下一首」只解决自动切歌；现场更常见的是司仪在列表里随手点某一首——
+   * 那一首可能排在歌单第 4 位、从没被预取过，点下去要等整首 9 MB 下载完才出声。
+   * 这里按歌单顺序逐首拉进 HTTP 缓存，点哪首都是现成的。
+   *
+   * <p>顺序拉、每首之间留 {@link PREFETCH_GAP_MS}，不和正在播的那首抢带宽；
+   * 已在缓存里的地址几乎瞬时返回（`transferSize=0`），重复执行也便宜。
+   *
+   * <p>★ 必须消费响应体（`blob()`）才会真正写入 HTTP 缓存 —— 只 `await fetch()` 的话
+   * 浏览器会认为没人要这份内容，在 GC 时取消下载，进度看着跑完、缓存里一个字节都没有。
+   */
+  useEffect(() => {
+    if (!ready || !playlistKey) return undefined;
+    const urls = playlistKey.split('|');
+    const ctl = new AbortController();
+    let stopped = false;
+    (async () => {
+      for (const raw of urls) {
+        if (stopped) return;
+        const abs = mediaUrl(raw);
+        // 正在播的那首不用再拉
+        if (abs === audioRef.current?.getAttribute('src')) continue;
+        try {
+          const res = await fetch(abs, { signal: ctl.signal });
+          if (res.type !== 'opaque' && res.ok) await res.blob();
+        } catch {
+          // 被取消 / 网络抖动：不影响播放，切歌时照常加载
+        }
+        if (stopped) return;
+        await new Promise((r) => window.setTimeout(r, PREFETCH_GAP_MS));
+      }
+    })();
+    return () => {
+      stopped = true;
+      ctl.abort();
+    };
+  }, [ready, playlistKey]);
 
   // 静音落到元素上：本地 M 键 ∪ 大屏声音总开关 ∪ **音乐静音** ∪ 预览静音 ∪ 自动播静音兜底（都保留 currentTime）。
   // 与上面那条 effect 同一口径，统一走闸口判定（下面那条负责「随时同步」，这条负责「重新起播后补写」）。

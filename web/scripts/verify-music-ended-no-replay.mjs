@@ -255,9 +255,9 @@ try {
   }
 
 
-  console.log('\n============ ③ 单曲播完仍能从头重播（防「播完就再也不响」）============');
-  // 修「别重播」时最容易顺手弄坏的就是这条：`ended` 的 <audio> 不能再 play()，
-  // 但服务端把播放头拨回头部（同一个 url、seq+1）时，必须靠 seek 把 ended 清掉再起播。
+  console.log('\n============ ③ 单独播放：播完即停（不再自动接下曲/重播）============');
+  // 「点列表里那一行的 ▶」语义就是只放这一首，播完不该有任何后续动作。
+  // 原来按播放模式分叉（once 停、其余循环同一首），实战反馈是「点了某一首，播完它又自己来了」。
   const first = audios[0];
   await post(`/admin/api/screen/music?url=${encodeURIComponent(first.url)}&name=${encodeURIComponent(first.name || '')}`);
   await sleep(3000);
@@ -271,10 +271,15 @@ try {
   const replay2 = ended2 >= 0 ? log2.slice(ended2).find((e) => e.e === 'play') : null;
   check('确实播到了自然结束（第二轮）', ended2 >= 0, `事件 ${log2.length} 条`);
   check(
-    '播完后从头重播同一首',
-    !!replay2 && replay2.ct < 2 && replay2.src === (String(first.url).split('/').pop() || ''),
-    replay2 ? `src=${replay2.src} ct=${replay2.ct}` : '没有任何起播事件（会永远不响）',
+    '播完即停：ended 之后没有任何起播',
+    !replay2,
+    replay2 ? `又起播了：src=${replay2.src} ct=${replay2.ct}` : '静默停住（符合「单独播放」）',
   );
+  // 停住之后不能连播放器都被拆掉：▶ 仍要能重播（由 verify-media-stop-resume 覆盖按钮侧）
+  const st2 = await ev(`(() => { const a = document.querySelector('audio'); return a ? { paused: a.paused, ended: a.ended, src: (a.getAttribute('src')||'') } : null; })()`);
+  check('停住后 <audio> 仍在原位（可以再按 ▶ 重播）',
+    !!st2 && st2.paused === true && !!st2.src,
+    JSON.stringify(st2));
 
   console.log('\n--- 事件时间线 ---');
   log.forEach((e) => console.log('  ' + JSON.stringify(e)));

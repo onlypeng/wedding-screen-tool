@@ -375,6 +375,8 @@ export default function ScreenPage() {
           mediaRef.current = state;
         }}
         onEnded={() => handleEnded('music')}
+        // 歌单地址给播放器做后台预热：司仪在列表里点任意一首都不用等下载
+        playlist={(screen?.musicPlaylist ?? []).map((t) => t.url).filter(Boolean)}
       />
       <VideoOverlay
         volume={screen?.videoVolume ?? 80}
