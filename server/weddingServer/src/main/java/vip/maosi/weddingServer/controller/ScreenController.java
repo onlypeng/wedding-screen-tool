@@ -203,7 +203,7 @@ public class ScreenController {
         // 响应的 msg 与 data 同为提示文案（docs/08 §2.1 示例：两者同值），管理台直接取 msg 展示
         val hint = stop
                 ? "已通知大屏停止推送，歌单继续" + offlineHint(delivered)
-                : "已单独播放「" + StringUtils.defaultIfBlank(dto.getName(), "指定音乐") + "」（播完停止）"
+                : "已从「" + StringUtils.defaultIfBlank(dto.getName(), "指定音乐") + "」开始播（播完接着下一首）"
                         + (delivered > 0 ? "（" + delivered + " 台大屏）"
                         : "：当前没有大屏在线，打开大屏后再点一次即可");
         return RGenerator.resSuccess(hint, hint);

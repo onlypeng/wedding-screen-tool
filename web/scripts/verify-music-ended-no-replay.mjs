@@ -255,31 +255,49 @@ try {
   }
 
 
-  console.log('\n============ ③ 单独播放：播完即停（不再自动接下曲/重播）============');
-  // 「点列表里那一行的 ▶」语义就是只放这一首，播完不该有任何后续动作。
-  // 原来按播放模式分叉（once 停、其余循环同一首），实战反馈是「点了某一首，播完它又自己来了」。
-  const first = audios[0];
-  await post(`/admin/api/screen/music?url=${encodeURIComponent(first.url)}&name=${encodeURIComponent(first.name || '')}`);
-  await sleep(3000);
-  const d2 = await ev(`(() => { const a = document.querySelector('audio'); return a && isFinite(a.duration) ? a.duration : 0; })()`);
-  check('推送单曲已加载', d2 > 5, `${Number(d2).toFixed(1)}s`);
-  await ev('window.__log = []; 1');
-  await post(`/admin/api/screen/media-seek?type=music&current=${Math.max(0, d2 - TAIL_LEAD_SECONDS).toFixed(2)}`);
-  await sleep((TAIL_LEAD_SECONDS + 9) * 1000);
-  const log2 = (await ev('window.__log')) || [];
-  const ended2 = log2.findIndex((e) => e.e === 'ended');
-  const replay2 = ended2 >= 0 ? log2.slice(ended2).find((e) => e.e === 'play') : null;
-  check('确实播到了自然结束（第二轮）', ended2 >= 0, `事件 ${log2.length} 条`);
-  check(
-    '播完即停：ended 之后没有任何起播',
-    !replay2,
-    replay2 ? `又起播了：src=${replay2.src} ct=${replay2.ct}` : '静默停住（符合「单独播放」）',
-  );
-  // 停住之后不能连播放器都被拆掉：▶ 仍要能重播（由 verify-media-stop-resume 覆盖按钮侧）
-  const st2 = await ev(`(() => { const a = document.querySelector('audio'); return a ? { paused: a.paused, ended: a.ended, src: (a.getAttribute('src')||'') } : null; })()`);
-  check('停住后 <audio> 仍在原位（可以再按 ▶ 重播）',
-    !!st2 && st2.paused === true && !!st2.src,
-    JSON.stringify(st2));
+  console.log('\n============ ③ 点列表播放 = 从这首开始播，播完接着下一首 ============');
+  /*
+   * 用户语义：点歌单里某一首 = **把当前播放换成它**，播完**按歌单顺序继续往下走**。
+   * 不是「单曲循环」也不是「播完就停」——所以两个断言缺一不可：
+   *   ① 点完立刻换成目标曲目（替换当前播放）；
+   *   ② 播完切到的必须是歌单里的**下一首**（不是同一首、也不是停住）。
+   */
+  const cfg = await (await fetch(`${API}/config/public`)).json();
+  const screenCfg = cfg?.data?.screen ?? {};
+  const tracks = (screenCfg.musicPlaylist ?? []).filter((t) => t && t.url);
+  const mode = screenCfg.musicMode ?? 'sequence';
+  const pick = (u) => String(u || '').split('/').pop();
+
+  if (tracks.length < 2 || mode !== 'sequence') {
+    check('歌单 ≥ 2 首且为顺序播放（否则「接着下一首」无从验证）', false, `歌单 ${tracks.length} 首 / 模式 ${mode}`);
+  } else {
+    const target = tracks[0];
+    const expect = tracks[1];
+    const pushed = await post(
+      `/admin/api/screen/music?url=${encodeURIComponent(target.url)}&name=${encodeURIComponent(target.name || '')}`,
+    );
+    check('点列表播放返回 200', pushed?.code === 200, pushed?.msg || '');
+    await sleep(2500);
+
+    const cur = await ev(`(() => { const a = document.querySelector('audio'); return a ? (a.getAttribute('src') || '') : ''; })()`);
+    check('当前播放已换成点的那一首', String(cur).endsWith(pick(target.url)), `src=${cur} 期望 ${pick(target.url)}`);
+
+    const d3 = await ev(`(() => { const a = document.querySelector('audio'); return a && isFinite(a.duration) ? a.duration : 0; })()`);
+    await ev('window.__log = []; 1');
+    await post(`/admin/api/screen/media-seek?type=music&current=${Math.max(0, d3 - TAIL_LEAD_SECONDS).toFixed(2)}`);
+    await sleep((TAIL_LEAD_SECONDS + 10) * 1000);
+
+    const log3 = (await ev('window.__log')) || [];
+    const endedIdx3 = log3.findIndex((e) => e.e === 'ended');
+    check('目标曲目播到了自然结束', endedIdx3 >= 0, `事件 ${log3.length} 条`);
+    const nextPlay = endedIdx3 >= 0 ? log3.slice(endedIdx3).find((e) => e.e === 'play') : null;
+    const finalSrc = nextPlay?.src || (await ev(`(() => { const a = document.querySelector('audio'); return a ? (a.getAttribute('src') || '') : ''; })()`));
+    check(
+      '播完继续往下走（切到歌单的下一首）',
+      String(finalSrc).endsWith(pick(expect.url)),
+      `期望 ${pick(expect.url)}，实际 ${finalSrc}`,
+    );
+  }
 
   console.log('\n--- 事件时间线 ---');
   log.forEach((e) => console.log('  ' + JSON.stringify(e)));

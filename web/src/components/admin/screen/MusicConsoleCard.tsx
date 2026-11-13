@@ -572,7 +572,7 @@ export default function MusicConsoleCard({ ctx }: MusicConsoleCardProps) {
                     type="button"
                     onClick={() => void pushTrack(t)}
                     disabled={busy === `push:${t.id}`}
-                    title="在大屏播放这一首"
+                    title="从这首开始播（播完接着下一首）"
                     aria-label="在大屏播放"
                     className="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] leading-none text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-60"
                   >

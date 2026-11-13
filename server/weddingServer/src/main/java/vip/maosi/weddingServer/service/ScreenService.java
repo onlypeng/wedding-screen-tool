@@ -245,15 +245,30 @@ public class ScreenService {
                 m.setPushed(false);
                 applyPlaylistTrack(m, m.getPlaylistIndex(), true);
             } else {
-                m.setPushed(true).setUrl(url.trim()).setName(StringUtils.trimToEmpty(name));
-                m.setPosition(0).setPositionedAt(now());
-                m.setPlaying(true);
-                m.setStopped(false);
-                // 换曲目必须换时长：否则控制台刻度、以及「播完由服务端判定」都还按上一首算
-                m.setDuration(durationSeconds(m.getUrl()));
-                m.setSeq(m.getSeq() + 1);
-                // 推送曲目播完是按模式重播或停住，不存在「下一首」，别让大屏白预加载
-                m.setNextUrl("");
+                val trimmed = url.trim();
+                val idx = indexOfPlaylistUrl(trimmed);
+                if (idx >= 0) {
+                    /*
+                     * ★ 歌单里的曲目 = 「从这一首开始播」，不是「单曲循环」也不是「播完就停」。
+                     *
+                     * <p>做法就是**把歌单游标挪到它**、`pushed=false`：与用户点「下一首」
+                     * 走的是同一条路径，于是播完自然按歌单往下走。原来这里设 `pushed=true`，
+                     * 播完会按模式重播同一首，现场看起来就像「点了某首，它自己又来了」。
+                     */
+                    m.setPushed(false);
+                    applyPlaylistTrack(m, idx, true);
+                } else {
+                    // 不在歌单里（外链 / 曲库里没加入歌单的）：临时插播，播完回歌单继续
+                    m.setPushed(true).setUrl(trimmed).setName(StringUtils.trimToEmpty(name));
+                    m.setPosition(0).setPositionedAt(now());
+                    m.setPlaying(true);
+                    m.setStopped(false);
+                    // 换曲目必须换时长：否则控制台刻度、以及「播完由服务端判定」都还按上一首算
+                    m.setDuration(durationSeconds(m.getUrl()));
+                    m.setSeq(m.getSeq() + 1);
+                    // 插播曲目没有「下一首」可预热（播完回的是歌单），别让大屏白下
+                    m.setNextUrl("");
+                }
             }
         }
         publish();
@@ -772,17 +787,14 @@ public class ScreenService {
         if (advanceCueMusic(1)) return;
         if (m.isPushed()) {
             /*
-             * 推送曲目 = 「单独播放这一首」，播完即停。
+             * 插播曲目（不在歌单里的外链 / 临时曲）播完：**回到歌单接着往下走**。
              *
-             * <p>原来这里按播放模式分叉：once 停住、其余模式从头重播同一首。实战反馈是
-             * 「点了某一首，播完它又自己来了 / 又接着放歌单了」——用户点列表里那一行的 ▶，
-             * 期望的就是「只放这一首」，播完不该有任何后续动作。
-             *
-             * <p>要连续放一整晚，用歌单播放（停止推送后歌单接管）；两种语义分开，
-             * 不再让「推送」在暗地里继承歌单的循环行为。
+             * <p>`playlistIndex` 在插播期间一直留在原位，所以直接按它续上即可，
+             * 语义就是「插一首进去，播完接着原来的往下」。歌单为空时
+             * {@link #applyPlaylistTrack} 会把它落成停止态。
              */
-            m.setPlaying(false).setStopped(true).setPosition(0).setPositionedAt(now());
-            m.setSeq(m.getSeq() + 1);
+            m.setPushed(false);
+            applyPlaylistTrack(m, m.getPlaylistIndex(), true);
             return;
         }
         val list = playlist();
@@ -1115,6 +1127,16 @@ public class ScreenService {
         val screen = effectiveScreen();
         val mode = screen == null ? null : screen.getMusicMode();
         return StringUtils.isBlank(mode) ? "sequence" : mode;
+    }
+
+    /** 曲目在歌单里的下标；不在歌单返回 -1（外链 / 未加入歌单的临时曲） */
+    private int indexOfPlaylistUrl(String url) {
+        if (StringUtils.isBlank(url)) return -1;
+        val list = playlist();
+        for (int i = 0; i < list.size(); i++) {
+            if (StringUtils.equals(list.get(i).getUrl(), url)) return i;
+        }
+        return -1;
     }
 
     private PublicConfigDto.Screen effectiveScreen() {
