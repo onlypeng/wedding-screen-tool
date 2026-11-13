@@ -245,8 +245,14 @@ function spawn(w: number, h: number, colors: readonly string[], light: boolean, 
   const depth = Math.random();
   // 14~27px：单枚花瓣的轮廓（含缺口）在这个量级才读得出来，再小就退化成圆点
   const size = rnd(14, 27) * scale * sizeScale * (0.82 + 0.42 * depth);
-  // 终端速度 80~170px/s（1080p）：横穿一屏约 7~13 秒（托举会吃掉约两成，见 stepPetal）
-  const terminal = rnd(80, 170) * scale * (0.78 + 0.5 * depth);
+  /*
+   * 终端速度 42~95px/s（1080p）：横穿一屏约 14~26 秒（托举会再吃掉约两成，见 stepPetal）。
+   *
+   * <p>上一版是 80~170，实测「落得太赶」——樱花在婚礼大屏上是**氛围底片**，不是雨：
+   * 一屏花十几秒才落完，视线才不会被拽着往下走。数值区间保持 1:2.3 的宽比例，
+   * 让「慢瓣 / 快瓣」的差异仍然看得出来。
+   */
+  const terminal = rnd(42, 95) * scale * (0.78 + 0.5 * depth);
   return {
     x: rnd(0, w),
     // 首帧就铺满整屏：否则开场是一片空屏、要等十几秒才「落满」
