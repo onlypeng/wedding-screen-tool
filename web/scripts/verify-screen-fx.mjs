@@ -23,7 +23,7 @@ const PORT = 9243;
 const PWD = process.env.ADMIN_PWD || 'test-admin-pwd';
 const TRANSITION_MS = 700;
 
-const BG_KINDS = ['stars', 'hearts', 'petals', 'bokeh', 'snow', 'aurora', 'fireflies', 'confetti', 'bubbles'];
+const BG_KINDS = ['stars', 'hearts', 'petals', 'bokeh', 'snow', 'aurora', 'fireflies', 'confetti', 'bubbles', 'dawn', 'sakuraLight'];
 const EFFECTS = ['fade', 'slide', 'cube', 'flip', 'coverflow', 'reveal', 'iris', 'blinds', 'curtain', 'bounce', 'stack', 'random'];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

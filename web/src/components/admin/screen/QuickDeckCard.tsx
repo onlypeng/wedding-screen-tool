@@ -51,6 +51,9 @@ const BACKGROUND_OPTIONS = [
   { value: 'fireflies', label: '林间萤火' },
   { value: 'confetti', label: '彩带纷飞' },
   { value: 'bubbles', label: '气泡上浮' },
+  // 亮界面（白天 / 户外）：整体明显更亮，且不刷白底（大屏正文是白字）
+  { value: 'dawn', label: '晨曦暖光' },
+  { value: 'sakuraLight', label: '浅樱日光' },
   { value: 'none', label: '纯色背景' },
 ];
 

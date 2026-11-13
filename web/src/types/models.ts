@@ -628,7 +628,7 @@ export interface PublicScreen {
   maskOpacity: number;
   /** 纯色遮罩的颜色（`mask=solid` 时有效），如 #101018 */
   maskColor: string;
-  /** 背景样式：none/stars/hearts/petals/bokeh/snow（未知值回落 stars） */
+  /** 背景样式：见 BackgroundFx 的 BACKGROUND_KINDS（12 种；未知值回落 stars） */
   background: string;
   /** 纯色底 / background=none 时的底色 */
   backgroundColor: string;

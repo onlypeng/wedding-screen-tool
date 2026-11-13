@@ -239,7 +239,7 @@ public class SiteConfigProp {
         private int maskOpacity = 60;
         /** 纯色遮罩颜色（mask=solid 时有效） */
         private String maskColor = "#101018";
-        /** 背景样式：none / stars / hearts / petals / bokeh / snow */
+        /** 背景样式：none / stars / hearts / petals / bokeh / snow / aurora / fireflies / confetti / bubbles / dawn / sakuraLight */
         private String background = "stars";
         /** 纯色底 / background=none 时的底色 */
         private String backgroundColor = "#000000";

@@ -46,7 +46,7 @@ public class ScreenStateDto {
     /** 公告位置（来自生效配置） */
     private String announcePosition;
     /**
-     * 大屏背景样式：none/stars/hearts/petals/bokeh/snow（来自生效配置，docs/08 §2.5）。
+     * 大屏背景样式：见 BackgroundFx 的 BACKGROUND_KINDS（来自生效配置，docs/08 §2.5）。
      * 大屏重连后据此对齐背景，无需再依赖一次 code 2 广播。
      */
     private String background;

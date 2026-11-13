@@ -60,6 +60,9 @@ export const CUE_BACKGROUND_OPTIONS = [
   { value: 'fireflies', label: '林间萤火' },
   { value: 'confetti', label: '彩带纷飞' },
   { value: 'bubbles', label: '气泡上浮' },
+  // 亮界面（白天 / 户外）
+  { value: 'dawn', label: '晨曦暖光' },
+  { value: 'sakuraLight', label: '浅樱日光' },
   { value: 'none', label: '纯色背景' },
 ];
 

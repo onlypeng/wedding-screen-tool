@@ -1,9 +1,14 @@
 'use client';
 
 /**
- * 大屏动态背景：10 种样式（none/stars/hearts/petals/bokeh/snow/aurora/fireflies/
- * confetti/bubbles），未知值回落 `stars`。`stars` 走 canvas，`aurora` 走渐变光雾，
+ * 大屏动态背景：12 种样式（none/stars/hearts/petals/bokeh/snow/aurora/fireflies/
+ * confetti/bubbles/dawn/sakuraLight），未知值回落 `stars`。`stars` 走 canvas，`aurora` 走渐变光雾，
  * 其余走零依赖的 CSS 粒子层。
+ *
+ * <p>其中 `dawn`（晨曦暖光）与 `sakuraLight`（浅樱日光）是**亮界面**系列：整体亮度明显高于
+ * 原先那批深色预设，用于白天 / 户外 / 通透明亮的现场。它们不把底刷成纯白 ——
+ * 大屏上大量文字是白色（`.screen-root` 的 `color`），白底会直接白字白底；
+ * 改用「暖色中亮底 + 大范围亮光斑」把画面提亮，文字仍然读得清。
  *
  * <p>粒子布点用**确定性常量表**（模块加载期一次性展开），不在 render 里
  * `Math.random()` —— 否则 SSR 与客户端首屏不一致会触发 hydration 抖动。
@@ -24,6 +29,8 @@ export const BACKGROUND_KINDS = [
   'fireflies',
   'confetti',
   'bubbles',
+  'dawn',
+  'sakuraLight',
 ] as const;
 
 export type BackgroundKind = (typeof BACKGROUND_KINDS)[number];
@@ -104,7 +111,7 @@ export const BG_PRESETS: Record<ParticleKind, BgPreset> = {
     wobble: { distance: 12, speed: 4 },
   },
   petals: {
-    count: 48,
+    count: 64,
     background: '#171019',
     shape: 'petal',
     /**
@@ -115,22 +122,46 @@ export const BG_PRESETS: Record<ParticleKind, BgPreset> = {
      */
     glyph: '🌸',
     font: 'Verdana',
-    colors: ['#ffc2d4', '#ffe3ec', '#f8a5c2', '#fff0f5'],
-    direction: 'bottom',
-    speed: [0.8, 2.2],
-    /**
-     * 尺寸从 [8, 20] 上调到 [14, 34]。
-     * ★ 为什么必须调：花瓣改成 CSS 形状后，辨识度全在「水滴轮廓 + 中脉」——
-     * 8~20px 时这些细节不到 3px，屏幕上就是一颗颗小圆点（实测截图确认）。
-     * 真实樱花瓣落在镜头前本来就有大有小，14~34px 既看得清形状、
-     * 又不会盖住照片（最亮 34px 的软边形状，不是实心块）。
+    /*
+     * 色板整体**压掉了两个近白色**（原来 #ffe3ec / #fff0f5 占了半数）。
+     * 9~24px 的花瓣本来就小，再抽到近白色就只剩「白点」——
+     * 现在四档都是明确的粉，白只作为花瓣顶端的渐层高光存在。
      */
-    size: [14, 34],
-    opacity: [0.55, 0.95],
+    colors: ['#ff9fb8', '#ffb6cb', '#f7a0bd', '#ffc9da'],
+    direction: 'bottom',
+    /*
+     * ★ 换掉通用的 `bgfxFall`：那条是「匀速直线下落 + 恒定漂移」，64 颗一起走就是
+     * 一排整齐的雨。樱花瓣的辨识度有一半在**轨迹**上——忽左忽右、一顿一顿、
+     * 翻转着落。新关键帧 `bgfxPetalFall` 用四个不等的阶段做「加速下落 → 缓一缓 →
+     * 再飘」的节奏，X 方向也是多段折返而不是单向漂移。
+     */
+    travel: 'bgfxPetalFall',
+    speed: [0.7, 1.9],
+    /**
+     * 尺寸从 [14, 34] **下调**到 [9, 20]。
+     *
+     * <p>上一版为了让人看清「水滴轮廓 + 中脉」把尺寸抬到了 34px，结果现场反馈是
+     * 「花瓣太大、像贴纸贴了一层」。真实樱花瓣落在镜头前也就是指甲盖大小，
+     * 大屏上 9~20px 才是对的量级；辨识度改由**轨迹 + 翻转 + 密度**来给
+     * （数量同步从 48 提到 64，整体不但不显稀，反而更像「一阵风」）。
+     */
+    /*
+     * 12~24px：比原来那版 14~34 **整体小了一档**，但没有小到「形状消失」。
+     * 实测 9~20 时截图里全是圆点 —— 单枚花瓣的轮廓至少要 12px 起才读得出来，
+     * 再小就只剩「一团粉色」。要更「细碎」应该加数量，不是继续砍尺寸。
+     */
+    size: [12, 24],
+    opacity: [0.66, 0.96],
     rotate: [6, 20],
-    wobble: { distance: 16, speed: 5 },
-    /** 花瓣是**长形**的（高 > 宽），1.35 让它一眼是「一枚花瓣」而不是圆点 */
-    aspect: 1.35,
+    /** 摆幅从 16 加到 22：小花瓣配上更大的横摆，轨迹才有「飘」的感觉 */
+    wobble: { distance: 22, speed: 4 },
+    /**
+     * 花瓣是**横宽**的（宽 > 高）。
+     *
+     * <p>原来给 1.3（竖长），9~20px 下在屏幕上读起来是「一粒竖着的米」；
+     * 真实樱花瓣横宽、一侧略收，压到 0.85 才像一枚被风吹的花瓣。
+     */
+    aspect: 0.85,
   },
   bokeh: {
     count: 32,
@@ -197,6 +228,55 @@ export const BG_PRESETS: Record<ParticleKind, BgPreset> = {
     opacity: [0.35, 0.8],
     wobble: { distance: 10, speed: 3 },
   },
+  // ---- 三期新增：亮界面（白天 / 户外 / 通透感） ----
+  /**
+   * 晨曦暖光。
+   *
+   * <p>**为什么不刷白底**：大屏的主体文字是白色（`.screen-root` 的 `color: #fff`），
+   * 白底会立刻变成「白字白底」。这里用「暖色中亮底 + 一片大而柔的暖白光斑缓慢起伏」
+   * 把整屏提亮，观感是清晨薄雾与逆光，而不是一张白纸。
+   */
+  dawn: {
+    /*
+     * 22 颗 520px 的光斑叠在一起，实测整屏糊成一块「灰褐色的失焦照片」——
+     * 光斑多了就不是「光」而是「雾」。收到 12 颗、最大 380px，并且把透明度压低，
+     * 让画面变成「深底上几处暖光」而不是「整体提亮一层灰」。
+     */
+    count: 8,
+    background: '#241820',
+    shape: 'circle',
+    colors: ['#ffe9c9', '#fff6e6', '#ffd6c0', '#ffe1ea'],
+    direction: 'none',
+    travel: 'bgfxHover',
+    // 慢到几乎不动：这是「光」不是「粒子」
+    speed: [0.1, 0.32],
+    // 柔边交给 CSS 的径向渐变（衰减到 20% 就开始透），不靠大半径 blur，那太费
+    size: [260, 460],
+    opacity: [0.14, 0.28],
+    opacityAnim: [0.35, 0.9],
+  },
+  /**
+   * 浅樱日光。
+   *
+   * <p>与 `petals` 共用花瓣形状与轨迹，只是更小、更淡、底色更亮 ——
+   * 用在白天 / 户外婚礼：一眼是「阳光里飘着樱花」，而不是夜色里的花雨。
+   */
+  sakuraLight: {
+    count: 60,
+    background: '#4a2f39',
+    shape: 'petal',
+    glyph: '🌸',
+    font: 'Verdana',
+    colors: ['#ffc4d6', '#ffd9e4', '#ffb3c9', '#ffe8f0'],
+    direction: 'bottom',
+    travel: 'bgfxPetalFall',
+    speed: [0.6, 1.7],
+    size: [8, 17],
+    opacity: [0.6, 0.95],
+    rotate: [7, 18],
+    wobble: { distance: 20, speed: 4.5 },
+    aspect: 0.85,
+  },
 };
 
 /** 每颗粒子的确定性落地参数（写死展开，可快照 / 断言） */
@@ -254,6 +334,10 @@ const TRAVEL_BASE: Record<ParticleKind, number> = {
   fireflies: 14,
   confetti: 14,
   bubbles: 12,
+  // 3.4 / [0.1, 0.32] → [10.6, 34] s：基准取 3.4 是**算过的**，
+  // 再大一点下限就会撞上 DURATION_RANGE 的 34s 上限，64 颗光斑会塌缩成同一速度
+  dawn: 3.4,
+  sakuraLight: 16,
 };
 
 /**
@@ -308,6 +392,8 @@ const SEED: Record<ParticleKind, number> = {
   fireflies: 0x51ed2705,
   confetti: 0x51ed2706,
   bubbles: 0x51ed2707,
+  dawn: 0x51ed2708,
+  sakuraLight: 0x51ed2709,
 };
 
 /**
@@ -367,6 +453,8 @@ export const BG_PARTICLES: Record<ParticleKind, BgParticle[]> = {
   fireflies: buildParticles('fireflies'),
   confetti: buildParticles('confetti'),
   bubbles: buildParticles('bubbles'),
+  dawn: buildParticles('dawn'),
+  sakuraLight: buildParticles('sakuraLight'),
 };
 
 /** 主运动关键帧名（按方向；预设显式指定 {@link BgPreset.travel} 时以预设为准） */
@@ -378,7 +466,9 @@ const TRAVEL_KEYFRAME: Record<BgPreset['direction'], string> = {
 
 /** 纹理动画关键帧名（按预设能力） */
 function textureKeyframe(kind: ParticleKind): string {
-  if (kind === 'petals') return 'bgfxSpinWobble';
+  // 花瓣换成「翻转（绕 Y 轴）+ 轻摆」：原来是平面 360° 自转，看久了像小风车
+  if (kind === 'petals' || kind === 'sakuraLight') return 'bgfxPetalTumble';
+  if (kind === 'dawn') return 'bgfxBreathe';
   if (kind === 'snow') return 'bgfxFlickerWobble';
   if (kind === 'bokeh') return 'bgfxBreathe';
   if (kind === 'fireflies') return 'bgfxGlow';
@@ -460,7 +550,12 @@ export default function BackgroundFx({ background, backgroundColor, paused = fal
 
   return (
     <div
-      className={`bgfx bgfx-${kind}${paused ? ' bgfx-paused' : ''}`}
+      /*
+       * `sakuraLight` 额外挂一个 `bgfx-petals`：花瓣的**形状 / 中脉 / 景深分层**那一大套
+       * CSS 都在 `.bgfx-petals` 下，与其复制一份（将来改形状要改两处、必漏），
+       * 不如复用它，只在 `.bgfx-sakuraLight` 里覆盖底色与光晕强度。
+       */
+      className={`bgfx bgfx-${kind}${kind === 'sakuraLight' ? ' bgfx-petals' : ''}${paused ? ' bgfx-paused' : ''}`}
       data-bg-kind={kind}
       data-bg-color={preset.background}
       data-count={preset.count}

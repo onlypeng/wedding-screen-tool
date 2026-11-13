@@ -41,6 +41,8 @@ interface MediaLibraryToolbarProps {
    */
   onClampExisting?: () => void;
   clampBusy?: boolean;
+  /** 打开「标签管理」弹窗（汇总本库标签，支持重命名 / 删除） */
+  onOpenTagManager: () => void;
 }
 
 const ACCEPT: Record<MediaKind, string> = {
@@ -72,6 +74,7 @@ export default function MediaLibraryToolbar({
   onCreateTagApply,
   onClampExisting,
   clampBusy,
+  onOpenTagManager,
 }: MediaLibraryToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [createMode, setCreateMode] = useState<'group' | 'tag' | null>(null);
@@ -162,6 +165,15 @@ export default function MediaLibraryToolbar({
           }
         >
           新建标签
+        </button>
+        <button
+          type="button"
+          onClick={onOpenTagManager}
+          title="汇总本库所有标签，可批量重命名 / 删除"
+          data-testid="tag-manager-open"
+          className={BTN_GHOST}
+        >
+          标签管理
         </button>
         <button
           type="button"

@@ -24,6 +24,7 @@ import { clampExistingImages } from '@/lib/adminApi';
 import MediaBatchBar from './media-lib/MediaBatchBar';
 import MediaBatchModal from './media-lib/MediaBatchModal';
 import MediaEditModal from './media-lib/MediaEditModal';
+import MediaTagManagerModal from './media-lib/MediaTagManagerModal';
 import ImageLibraryPane from './media-lib/ImageLibraryPane';
 import MediaLibraryToolbar from './media-lib/MediaLibraryToolbar';
 import MusicLibraryPane from './media-lib/MusicLibraryPane';
@@ -37,6 +38,13 @@ const KIND_TABS: Array<{ key: MediaKind; label: string; icon: string }> = [
   { key: 'image', label: '图片', icon: '🖼️' },
   { key: 'video', label: '视频', icon: '🎬' },
 ];
+
+/** 子 Tab 的中文名（弹窗文案用） */
+const KIND_LABEL: Record<MediaKind, string> = {
+  audio: '音乐',
+  image: '图片',
+  video: '视频',
+};
 
 const KIND_EMPTY_HINT: Record<MediaKind, string> = {
   audio: '音乐库为空，点击「上传」添加音频（可一次多选）',
@@ -56,6 +64,8 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
   const [confirmDelete, setConfirmDelete] = useState<MediaRow | null>(null);
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [confirmClamp, setConfirmClamp] = useState(false);
+  /** 标签管理弹窗：汇总本库标签，可批量重命名 / 删除 */
+  const [tagMgrOpen, setTagMgrOpen] = useState(false);
   const [clampBusy, setClampBusy] = useState(false);
 
   /**
@@ -121,6 +131,32 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
   };
 
   /**
+   * 标签改名 / 删除。
+   *
+   * <p>只作用到**当前子 Tab 的全部资源**（不是筛选后的可见行）：改名应该一次改完。
+   * 逐条走 meta 接口由 `lib.applyTagEdit` 完成，这里只负责提示。
+   */
+  const renameTag = async (from: string, to: string) => {
+    const res = await lib.applyTagEdit(from, to);
+    if (res.failed.length > 0) {
+      showToast(`「${from}」→「${to}」：${res.ok} 项成功，${res.failed.length} 项失败`, 'error');
+    } else {
+      showToast(res.ok > 0 ? `已把「${from}」改为「${to}」（${res.ok} 项）` : `没有资源在用「${from}」`);
+    }
+    return res;
+  };
+
+  const deleteTag = async (name: string) => {
+    const res = await lib.applyTagEdit(name, null);
+    if (res.failed.length > 0) {
+      showToast(`删除「${name}」：${res.ok} 项成功，${res.failed.length} 项失败`, 'error');
+    } else {
+      showToast(res.ok > 0 ? `已从 ${res.ok} 项资源上移除「${name}」` : `没有资源在用「${name}」`);
+    }
+    return res;
+  };
+
+  /**
    * 存量一键治理（P0-2 收尾）：把库里超限的图按上传同一套规则原地重编码。
    *
    * <p>为什么要二次确认：这一步会<b>替换库里的字节</b>（原图不可恢复）。
@@ -167,8 +203,8 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
 
   return (
     <section className="flex flex-col gap-4">
-      {/* 类型切换：分段控件（比一排独立按钮更像「一个选择器」） */}
-      <div className="flex flex-wrap items-center gap-3">
+      {/* 类型切换 + 职责说明：与工具栏同宽的白卡，和下面的工具体一起构成「库的头部」 */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2">
         <div className="inline-flex rounded-xl border border-gray-200 bg-gray-50 p-1">
           {KIND_TABS.map((tab) => {
             const on = lib.kind === tab.key;
@@ -192,10 +228,11 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
             );
           })}
         </div>
-        <p className="text-xs text-gray-400">
-          媒体库只负责文件本身：上传、分组、标签、改名、下载、删除。
-          <br className="hidden sm:block" />
-          「哪些进大屏 / 哪首当背景音乐」请到「大屏控制」里设置。
+        <p
+          className="ml-auto text-[11px] leading-snug text-gray-400"
+          title="媒体库只负责文件本身：上传、分组、标签、改名、下载、删除。「哪些进大屏 / 哪首当背景音乐」请到「大屏控制」里设置。"
+        >
+          只管文件本身 · 大屏用哪些请到「大屏控制」设置
         </p>
       </div>
 
@@ -217,6 +254,7 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
         onCreateTagApply={applyCreateTag}
         onClampExisting={lib.kind === 'image' ? () => setConfirmClamp(true) : undefined}
         clampBusy={clampBusy}
+        onOpenTagManager={() => setTagMgrOpen(true)}
       />
 
       {batchMode ? (
@@ -291,6 +329,16 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
           pool={lib.pool}
           onClose={() => setEditing(null)}
           onSave={(payload) => lib.saveOne(editing, payload)}
+        />
+      ) : null}
+
+      {tagMgrOpen ? (
+        <MediaTagManagerModal
+          rows={lib.rows}
+          kindLabel={KIND_LABEL[lib.kind]}
+          onClose={() => setTagMgrOpen(false)}
+          onRename={renameTag}
+          onDelete={deleteTag}
         />
       ) : null}
 

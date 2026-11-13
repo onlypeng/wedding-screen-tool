@@ -94,6 +94,13 @@ export interface UseMediaLibrary {
 
   saveOne: (row: MediaRow, payload: MediaEditPayload) => Promise<boolean>;
   saveBatch: (ids: number[], payload: MediaBatchPayload) => Promise<BatchResult>;
+  /**
+   * 批量改标签（`to` 为 null = 删除该标签）。
+   *
+   * <p>作用范围是**当前子 Tab 的全部行**，不是筛选后的可见行 —— 「改个标签名」
+   * 应该把库里用到它的地方一次改完；只改可见行最容易筛一遍改一遍还漏。
+   */
+  applyTagEdit: (from: string, to: string | null) => Promise<BatchResult>;
 
   removeOne: (row: MediaRow) => Promise<boolean>;
   removeBatch: (ids: number[]) => Promise<BatchResult>;
@@ -487,6 +494,42 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     [showToast],
   );
 
+  /**
+   * 批量改标签：逐条 patchorz `tags`（不动名字 / 分组）。
+   *
+   * <p>标签没有「全局表」——它就是个存在每行里的逗号串，所以「重命名」本质是
+   * 一次批量替换；这也决定了它必须逐条走接口，而不是一条 SQL。
+   */
+  const applyTagEdit = useCallback(
+    async (from: string, to: string | null): Promise<BatchResult> => {
+      const tag = from.trim();
+      if (!tag) return { ok: 0, failed: [] };
+      const targets = rows.filter((row) => row.tags.includes(tag));
+      let ok = 0;
+      const failed: number[] = [];
+      for (const row of targets) {
+        const next = to
+          ? Array.from(new Set(row.tags.map((t) => (t === tag ? to : t))))
+          : row.tags.filter((t) => t !== tag);
+        const patch: MediaMetaPatch = { tags: joinTags(next) };
+        try {
+          // eslint-disable-next-line no-await-in-loop -- 逐条定位失败，与 saveBatch 同口径
+          const res =
+            row.kind === 'image'
+              ? await updateImageMeta(row.id, patch)
+              : await updateMediaMeta(row.id, patch);
+          if (res.code === 200) ok += 1;
+          else failed.push(row.id);
+        } catch {
+          failed.push(row.id);
+        }
+      }
+      await reload();
+      return { ok, failed };
+    },
+    [rows, reload],
+  );
+
   return {
     kind,
     setKind,
@@ -511,6 +554,7 @@ export function useMediaLibrary(showToast: ShowToast): UseMediaLibrary {
     retryUpload,
     saveOne,
     saveBatch,
+    applyTagEdit,
     removeOne,
     removeBatch,
     downloadRows,

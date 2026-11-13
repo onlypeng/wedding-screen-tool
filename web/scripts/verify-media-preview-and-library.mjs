@@ -244,7 +244,11 @@ try {
   const hasCore = ['＋ 上传', '批量管理', '新建分组', '新建标签'].filter((t) =>
     (libTexts ?? []).some((x) => x.includes(t)));
   check('媒体库保留了文件管理主操作', hasCore.length >= 3, hasCore.join(' / '));
-  const paneText = await ev(`document.body.innerText.includes('媒体库只负责文件本身')`);
+  /*
+   * 2026-11-13：这句话从「两行正文」收成了一行小字（布局优化），
+   * 判据改成「两项关键词都在」——不绑死具体措辞，改文案不必每次改断言。
+   */
+  const paneText = await ev(`(() => { const t = document.body.innerText; return t.includes('文件本身') && t.includes('大屏控制'); })()`);
   check('媒体库有职责说明（引导去大屏控制设置）', paneText === true);
 } catch (err) {
   check(`执行异常：${err instanceof Error ? err.message : err}`, false);
