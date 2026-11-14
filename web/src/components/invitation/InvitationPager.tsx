@@ -105,12 +105,14 @@ export default function InvitationPager() {
         <Section6 {...sectionProps(6)} />
       </div>
 
-      {index === 0 && (
-        <div className="inv-start-hint">
-          <div className="toast">上滑继续浏览</div>
-          <span className="arrow">︿</span>
-        </div>
-      )}
+      {/*
+        参考 H5 的 `.start`（「上滑继续浏览」）是 `.wp` 里的固定元素，**每一屏都在**，不是只在首屏。
+        这里照做：翻到第 2 屏以后仍能看到上滑提示（截图对照时上游 p1/p3 底部都有这句）。
+      */}
+      <div className="inv-start-hint">
+        <div className="toast">上滑继续浏览</div>
+        <span className="arrow">︿</span>
+      </div>
     </div>
   );
 }

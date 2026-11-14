@@ -12,6 +12,23 @@
    ============================================================ */
 
 /* ============================================================
+   经典邀请函的字体：三极萌娃（手写体）
+   ------------------------------------------------------------
+   参考项目 H5 的 `html, body, h4 { font-family: wawa !important }` 是**全站**生效的；
+   本站不能那么干（会波及管理台/大屏，且与其它模板自带字体打架），所以：
+     · @font-face 另起一个族名 `inv-wawa`；
+     · 只挂在邀请函容器 `.inv-wp` 上，靠继承覆盖其内部全部文字（含 h2/h3/h4）。
+   字体文件来自参考项目（public/invite/public/font/SanJiMengWaJianTi-2.woff）。
+   ============================================================ */
+@font-face {
+  font-family: 'inv-wawa';
+  src: url('/invite/public/font/SanJiMengWaJianTi-2.woff') format('woff');
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================
    基础
    ============================================================ */
 html,
@@ -47,6 +64,42 @@ body {
   transition: transform 0.6s ease;
 }
 
+/*
+ * 字体 + 标题默认样式（只作用于邀请函，不影响管理台/大屏）。
+ *
+ * ★ 为什么必须显式写 h1~h4 的字号与 margin：
+ *   Tailwind 的 preflight 把标题 reset 成 `font-size: inherit; font-weight: inherit; margin: 0`，
+ *   而参考 H5 依赖**浏览器默认值**（h2=1.5em / h3=1.17em / h4=1em，margin 分别为
+ *   .83em / 1em / 1.33em）。少了这一层，「参加我们的婚礼」会比参考小一圈、也不加粗，
+ *   绝对定位的元素还会整体上移（margin 被清掉）—— 观感就是「排版散了」。
+ */
+.inv-wp {
+  font-family: 'inv-wawa', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.inv-wp h1 {
+  font-size: 2em;
+  font-weight: bold;
+  margin: 0.67em 0;
+}
+.inv-wp h2 {
+  font-size: 1.5em;
+  font-weight: bold;
+  margin: 0.83em 0;
+}
+.inv-wp h3 {
+  font-size: 1.17em;
+  font-weight: bold;
+  margin: 1em 0;
+}
+.inv-wp h4 {
+  font-size: 1em;
+  font-weight: bold;
+  margin: 1.33em 0;
+}
+.inv-wp p {
+  margin: 1em 0;
+}
+
 .inv-section {
   position: relative;
   width: 100vw;
@@ -79,6 +132,35 @@ body {
   height: 100%;
   z-index: 3;
   font-size: 23px;
+}
+
+/*
+ * 第 5 屏（照片堆叠）的文字框：参考里 `.page5 .text-frame` 被改成「背景继承、z-index 20」——
+ * 这一屏底下是十张照片轮着盖上来，白 40% 的框会像蒙了一层纱；背景继承后只剩一圈白边。
+ */
+.inv-section--stack .text-frame {
+  background-color: inherit;
+  z-index: 20;
+}
+
+/* 第 6 屏：整块地图 + 底部 188px 文案板（对齐参考 H5 的 #map / #map-msg） */
+.inv-map {
+  position: relative;
+  width: 100%;
+  height: calc(100% - 188px);
+}
+
+.inv-map-msg {
+  height: 188px;
+  padding: 5px 5px 5px 3%;
+  text-align: left;
+  line-height: 22px;
+  font-size: 14px;
+  background-color: #f6f6f6;
+}
+
+.inv-map-msg p {
+  margin: 8px 0;
 }
 
 /* 一客一链接「谨呈」行（GuestSalute.tsx；静态模板侧的同名规则在
@@ -317,6 +399,11 @@ body {
 /* 入场动画门控：inactive 隐藏，active 时才播放，切换时自动重播 */
 .inv-section .anim {
   opacity: 0;
+}
+
+/* 无入场动画（等价上游「只有 data-sec、没有 data-animate」）：进屏即显示 */
+.inv-section.is-active .anim.anim--plain {
+  opacity: 1;
 }
 
 .inv-section.is-active .anim {

@@ -1,6 +1,6 @@
 'use client';
 
-import { Anim } from '../Anim';
+import { Anim, AnimScope } from '../Anim';
 import InviteMap from '../InviteMap';
 import { useInviteConfig } from '../InviteConfigContext';
 
@@ -25,9 +25,15 @@ function phoneOf(text: string): string | null {
 }
 
 /**
- * 第 6 屏：祝福语 + 婚礼地点地图（复刻 H5 page6）。
- * 地址/联系方式与地图改为配置驱动（P4-03 / P4-06）：AK 缺失或坐标未设置时，
- * InviteMap 会降级成说明文案，不会白屏。
+ * 第 6 屏：地点地图 + 底部文案板（复刻 H5 page6）。
+ *
+ * <p>版式与参考一致：**上半屏是整块地图**（`height: calc(100% - 188px)`），
+ * 下半屏是 188px 高的浅灰文案板，四句话分别 bounceInDown/Left/Right/Up 错峰入场
+ * （0/1/2/3s，各 1s），最后一句带电话拨号。原来的实现是把四句话和一张 150px 的
+ * 小地图塞进一个居中的 flex 列 —— 与参考「大地图铺满 + 底部文案板」差得很远。
+ *
+ * <p>地址/联系方式与地图坐标改为配置驱动（P4-03 / P4-06）：AK 缺失或坐标未设置时，
+ * InviteMap 会在地图区域里给一条说明，不会白屏。
  */
 export default function Section6({ active }: SectionProps) {
   const config = useInviteConfig();
@@ -36,51 +42,44 @@ export default function Section6({ active }: SectionProps) {
   const phone = phoneOf(contact);
 
   return (
-    <section className={`inv-section${active ? ' is-active' : ''}`} style={{ backgroundColor: '#f6f6f6' }}>
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '0 8%',
-          color: '#3a3f58',
-          textAlign: 'center',
-          lineHeight: '28px',
-        }}
-      >
-        <Anim name="bounceInDown" dur="0.8s" delay="0s" style={{ marginBottom: '12px' }}>
-          <p>🥂{address}</p>
-        </Anim>
-        <Anim name="bounceInLeft" dur="0.8s" delay="1s" style={{ marginBottom: '12px' }}>
-          <p>💎欢迎各位亲朋好友早请~</p>
-        </Anim>
-        <Anim name="bounceInRight" dur="0.8s" delay="2s" style={{ marginBottom: '12px' }}>
-          <p style={{ fontWeight: 'bolder', color: 'red' }}>🎊文明婚礼，禁止婚闹。</p>
-        </Anim>
-        <Anim name="bounceInUp" dur="0.8s" delay="3s">
-          {/*
-            一键拨号：联系方式是电话号码才渲染 tel: 链接（存「新郎&新娘」
-            这类名称时就是普通文本，点不下去也不该点）。
-          */}
-          {phone ? (
-            <p>
-              📞有任何疑问请致电{' '}
-              <a href={`tel:${phone}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
-                {contact}
-              </a>
-            </p>
-          ) : (
-            <p>📞有任何疑问请致电 {contact}</p>
-          )}
-        </Anim>
+    <section
+      className={`inv-section${active ? ' is-active' : ''}`}
+      style={{ backgroundColor: '#f6f6f6' }}
+    >
+      <AnimScope active={active}>
+        {/* 参考：#map 撑满「屏高 - 188px」，文案板固定 188px 贴在底部 */}
+        <div className="inv-map">
+          <InviteMap fill />
+        </div>
 
-        <InviteMap />
-
-        <p style={{ marginTop: '28px', fontSize: '14px', color: '#9aa0ae' }}>—— 上滑返回 ——</p>
-      </div>
+        <div className="inv-map-msg">
+          <Anim name="bounceInDown" dur="1s" delay="0s">
+            <p>🥂{address}</p>
+          </Anim>
+          <Anim name="bounceInLeft" dur="1s" delay="1s">
+            <p>💎欢迎各位亲朋好友早请~</p>
+          </Anim>
+          <Anim name="bounceInRight" dur="1s" delay="2s">
+            <p style={{ fontWeight: 'bolder', color: 'red' }}>🎊文明婚礼，禁止婚闹。</p>
+          </Anim>
+          <Anim name="bounceInUp" dur="1s" delay="3s">
+            {/*
+              一键拨号：联系方式是电话号码才渲染 tel: 链接（存「新郎&新娘」
+              这类名称时就是普通文本，点不下去也不该点）。
+            */}
+            {phone ? (
+              <p>
+                📞有任何疑问请致电{' '}
+                <a href={`tel:${phone}`} style={{ color: 'inherit', textDecoration: 'underline' }}>
+                  {contact}
+                </a>
+              </p>
+            ) : (
+              <p>📞有任何疑问请致电 {contact}</p>
+            )}
+          </Anim>
+        </div>
+      </AnimScope>
     </section>
   );
 }

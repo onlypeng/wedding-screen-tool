@@ -17,7 +17,18 @@ import { buildAmapStaticUrl, buildNavUrl, hasPoint, normalizeProvider } from '@/
  * <p>下面那颗「打开导航」走各家官方 URI：手机上会唤起已装的地图 App，
  * 没装则自动降级到网页版 —— 自拼 scheme 在没装时会直接失败，所以不拼。
  */
-export default function InviteMap() {
+interface InviteMapProps {
+  /**
+   * 铺满父容器（经典邀请函第 6 屏用）。
+   *
+   * <p>参考 H5 的 page6 是「整屏地图 + 底部 188px 文案板」，地图本身就是背景；
+   * 默认（不传）保持「一张 150px 的圆角小图 + 下面一行导航链接」的卡片形态，
+   * 供其它模板复用。
+   */
+  fill?: boolean;
+}
+
+export default function InviteMap({ fill = false }: InviteMapProps) {
   const config = useInviteConfig();
   const hostRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState('');
@@ -75,20 +86,39 @@ export default function InviteMap() {
   }, [map, provider, longitude, latitude, zoom, ready]);
 
   return (
-    <div style={{ marginTop: '16px' }}>
+    <div style={fill ? { position: 'relative', width: '100%', height: '100%' } : { marginTop: '16px' }}>
       <div
         id="inviteMap"
         ref={hostRef}
         style={{
           width: '100%',
-          height: '150px',
-          borderRadius: '10px',
+          height: fill ? '100%' : '150px',
+          borderRadius: fill ? 0 : '10px',
           overflow: 'hidden',
           background: '#eef1f5',
         }}
       />
       {notice ? (
-        <p style={{ marginTop: '8px', fontSize: '12px', color: '#8b857e', textAlign: 'center' }}>
+        <p
+          style={
+            fill
+              ? {
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  margin: 0,
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(255,255,255,.9)',
+                  fontSize: '12px',
+                  color: '#8b857e',
+                  textAlign: 'center',
+                  maxWidth: '80%',
+                }
+              : { marginTop: '8px', fontSize: '12px', color: '#8b857e', textAlign: 'center' }
+          }
+        >
           {notice}
         </p>
       ) : null}
@@ -98,16 +128,36 @@ export default function InviteMap() {
           target="_blank"
           rel="noreferrer"
           data-testid="invite-nav-link"
-          style={{
-            display: 'block',
-            marginTop: '10px',
-            textAlign: 'center',
-            fontSize: '13px',
-            color: '#b08d4f',
-            textDecoration: 'underline',
-          }}
+          style={
+            fill
+              ? {
+                  // 参考 H5 这里是一个「回到地点」的小按钮；本站保留更实用的「打开导航」，
+                  // 位置与体量对齐原按钮（贴地图右下角、白底小胶囊）
+                  position: 'absolute',
+                  right: '10px',
+                  bottom: '10px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  background: 'rgba(255, 255, 255, 0.92)',
+                  boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
+                  fontSize: '13px',
+                  color: '#3a3f58',
+                  textDecoration: 'none',
+                }
+              : {
+                  display: 'block',
+                  marginTop: '10px',
+                  textAlign: 'center',
+                  fontSize: '13px',
+                  color: '#b08d4f',
+                  textDecoration: 'underline',
+                }
+          }
         >
-          打开导航
+          🧭 打开导航
         </a>
       )}
     </div>

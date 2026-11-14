@@ -43,7 +43,7 @@ export default function Section5({ active }: SectionProps) {
   const place = config.brand.place || '邛崃市孔明街道（卧龙镇）胖哥成园';
 
   return (
-    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
+    <section className={`inv-section inv-section--red inv-section--stack${active ? ' is-active' : ''}`}>
       <div className="photo-wrap">
         {PHOTOS.map((photo) => (
           <Anim
@@ -88,7 +88,9 @@ export default function Section5({ active }: SectionProps) {
           </h4>
         </Anim>
 
-        <div className="text-frame" />
+        {/* 上游：左右两个框 zoomInLeft / zoomInRight，随后 pulse 呼吸 */}
+        <Anim className="text-frame" name="zoomInLeft" dur="1s" delay="1s" sec="pulseing" sectime={1000} />
+        <Anim className="text-frame" name="zoomInRight" dur="1s" delay="1s" sec="pulseing" sectime={1500} />
       </div>
 
       <div className="ele-wrap" />

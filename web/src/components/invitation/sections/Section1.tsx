@@ -53,11 +53,20 @@ export default function Section1({ active }: SectionProps) {
     <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
       <AnimScope active={active}>
         <div className="photo-wrap">
+          {/*
+            上游写的是 `class="full-bg animated animation-8000" data-sec="zoomCycle" data-time="0"`
+            —— **没有 data-animate**：进屏立刻可见，然后才开始 8 秒的缓慢推近（zoomCycle 当退场用）。
+            之前把 zoomCycle 当入场，而它前 5% 是 opacity:0，于是进屏三秒内背景是透明的
+            （截图里整块空白）。noEnter 就是用来表达这种「无入场」的。
+          */}
           <Anim
             className="full-bg"
             slot={1}
+            noEnter
             name="zoomCycle"
             dur="8s"
+            sec="zoomCycle"
+            sectime={0}
             style={{ backgroundImage: `url(${slotPhoto(1, '/photo/1.jpg')})`, width: '100%', height: '100%' }}
           />
           <Anim
@@ -75,7 +84,9 @@ export default function Section1({ active }: SectionProps) {
               left: 0,
             }}
           />
-          <div className="text-frame" />
+          {/* 上游是两个叠在一起的框：先 rotateIn 转进来一个，再转进来一个并 pulse 呼吸 */}
+          <Anim className="text-frame" name="rotateIn" dur="1s" delay="0.5s" />
+          <Anim className="text-frame" name="rotateIn" dur="1s" delay="1.2s" sec="pulseing" sectime={1200} />
         </div>
 
         <div className="ele-wrap">
@@ -259,16 +270,14 @@ export default function Section1({ active }: SectionProps) {
             name="bounceInDown"
             dur="1s"
             delay="12.5s"
-            style={{
-              position: 'absolute',
-              top: '28%',
-              width: '100%',
-              textAlign: 'center',
-              fontSize: '32px',
-              fontWeight: 500,
-            }}
+            style={{ position: 'absolute', top: '28%', width: '100%', textAlign: 'center' }}
           >
-            <h2>
+            {/*
+              ★ 字号/字重写在 h2 自己身上，不能写在外层 Anim 上：
+              参考是 `<h2 style="...; font-size:32px; font-weight:500">`，而 h2 默认字号是 1.5em。
+              写在外层（父级 32px）会让 h2 的 1.5em 再乘一次 → 实际 48px（实测），日期那块大了一圈。
+            */}
+            <h2 style={{ fontSize: '32px', fontWeight: 500 }}>
               ❤️{dateShort}❤️
               <br />
               {lunarText}

@@ -41,11 +41,15 @@ export default function Section4({ active }: SectionProps) {
     <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
       <AnimScope active={active}>
         <div className="photo-wrap">
+          {/* 同 Section1：上游这里也是「无入场 + data-sec=zoomCycle」，进屏即可见 */}
           <Anim
             className="full-bg"
             slot={7}
+            noEnter
             name="zoomCycle"
             dur="5s"
+            sec="zoomCycle"
+            sectime={0}
             style={{ backgroundImage: `url(${slotPhoto(7, '/photo/7.jpg')})`, width: '100%', height: '100%' }}
           />
           <Anim
@@ -63,7 +67,9 @@ export default function Section4({ active }: SectionProps) {
               left: 0,
             }}
           />
-          <div className="text-frame" />
+          {/* 上游：两个框都 lightSpeedIn，分别在 7.5s / 8s 后 lightSpeedOut */}
+          <Anim className="text-frame" name="lightSpeedIn" dur="1s" delay="1s" sec="lightSpeedOut" sectime={7500} />
+          <Anim className="text-frame" name="lightSpeedIn" dur="1s" delay="2s" sec="lightSpeedOut" sectime={8000} />
         </div>
 
         <div className="ele-wrap">

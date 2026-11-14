@@ -24,6 +24,15 @@ export function AnimScope({
 export interface AnimProps {
   /** CSS 关键帧名（globals.css 中定义），如 bounceInDown / fadeInUp / zoomCycle */
   name: string;
+  /**
+   * 无入场动画（等价上游「只写了 data-sec、没写 data-animate」的元素）。
+   *
+   * <p>参考项目里 `page1` 的第一张背景是 `data-sec="zoomCycle" data-time="0"`、**没有**
+   * `data-animate` —— 它一进屏就是可见的，然后才开始 8s 的缓慢推近。之前把它当成
+   * 「入场用 zoomCycle」，而 zoomCycle 的前 5% 是 `opacity: 0`，于是进屏 3 秒内背景还是
+   * 透明的（截图里就是一整块空白），与上游完全不同。
+   */
+  noEnter?: boolean;
   /** 动画时长，如 "0.8s" */
   dur?: string;
   /** 延迟（data-time），如 "0.5s" */
@@ -83,6 +92,19 @@ function resolveSec(sec: string, dur: string): ResolvedSec {
     // 用独立关键帧 pulseing（≠ Tailwind 的 pulse），数值对齐 animate.css 的 pulse
     return { name: 'pulseing', dur: '0.7s', iter: 'infinite', dir: 'alternate', ease: 'ease' };
   }
+  /*
+   * zoomCycle 是 animate.css 里**自定义**的一条：`.zoomCycle { animation: zoomCycle 10s ease 0s infinite alternate }`
+   * —— 10 秒、无限、往复。它写在元素上的 `animation-8000` 会被这条简写覆盖，
+   * 所以不能沿用元素时长（否则 8s/1 次，放完就停，和参考的缓慢呼吸完全不同）。
+   */
+  if (sec === 'zoomCycle') {
+    /*
+     * 时长取 **8s**：`.zoomCycle` 的简写里写的是 10s，但 index.css 的 `.animation-8000`
+     * 在 animate.css **之后**加载、只覆盖 `animation-duration`，层叠后实际是 8s。
+     * 复刻参考就得按层叠后的结果来，不能照抄简写里的数字。
+     */
+    return { name: 'zoomCycle', dur: '8s', iter: 'infinite', dir: 'alternate', ease: 'ease' };
+  }
   if (sec === 'shake') {
     return { name: 'swing', dur: '1s', iter: 'infinite', dir: 'normal', ease: 'ease' };
   }
@@ -103,6 +125,7 @@ function resolveSec(sec: string, dur: string): ResolvedSec {
  */
 export function Anim({
   name,
+  noEnter = false,
   dur = '0.8s',
   delay = '0s',
   iter = '1',
@@ -145,7 +168,7 @@ export function Anim({
 
   return (
     <div
-      className={`anim ${exiting ? 'anim--sec' : ''} ${className}`.trim()}
+      className={`anim ${noEnter ? 'anim--plain' : ''} ${exiting ? 'anim--sec' : ''} ${className}`.trim()}
       data-slot={slot}
       data-animate={name}
       data-sec={sec}
@@ -153,7 +176,7 @@ export function Anim({
       data-time={parseTime(delay)}
       style={
         {
-          '--anim': name,
+          '--anim': noEnter ? 'none' : name,
           '--dur': dur,
           '--delay': delay,
           '--iter': iter,

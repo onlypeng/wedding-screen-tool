@@ -1100,3 +1100,34 @@ graph TD
 | 10 | 风险与验证手段 + 4 处代理坑 | §13 + §14 |
 
 *（本文档接口形状以主仓库代码为准、鉴权与 HTTP 语义以 worktree 口径为准；与 `docs/02`、`docs/04` 不冲突的约定继续有效。）*
+
+---
+
+## 2026-11-14 · 经典邀请函「一比复刻」参考 H5
+
+**诉求**：「根据 MSamor/WeddingShow 项目 H5 前端一比实现经典邀请函，不管动画效果还是别的」。
+
+做法：把上游 `H5/`（纯 HTML + jQuery + zepto.fullpage + animate.css，共 936 行 HTML）
+抽到 `.workbuddy/upstream-h5/` 逐条对照，按**源码里的数字**改本站 classic。找到并修掉的差异：
+
+| 差异 | 参考的写法 | 本站原来的样子 / 现在的改法 |
+| --- | --- | --- |
+| **手写体**（影响最大） | `html, body, h4 { font-family: wawa !important }` + `@font-face` 三极萌娃 | 早先因为「波及管理台/大屏」被整条移除，全站变系统无衬线 ⇒ 邀请函气质完全不同。现在 `@font-face` 另起族名 `inv-wawa`，**只挂 `.inv-wp`**，靠继承覆盖内部一切文字 |
+| **标题字号/间距** | 依赖浏览器默认值：h2=1.5em、h3=1.17em、h4=1em，margin .83/1/1.33em | Tailwind preflight 把标题 reset 成 `font-size:inherit;margin:0` ⇒ 标题不再放大、绝对定位元素整体上移。现在 `.inv-wp h1~h4` 显式补回 UA 默认值 |
+| **page1 背景入场** | 第一张背景只有 `data-sec="zoomCycle"`、**没有** `data-animate` ⇒ 进屏即可见，随后 8s 缓慢推近 | 原来把 `zoomCycle` 当入场动画（它前 5% 是 `opacity:0`）⇒ 进屏三秒内整块空白。`Anim` 新增 `noEnter` 表达「无入场」，退场用 `sec="zoomCycle"` |
+| **zoomCycle 时长** | `.zoomCycle{animation:zoomCycle 10s …}` 被后加载的 `.animation-8000` 覆盖 ⇒ 实际 **8s、infinite、alternate** | 原来按「元素时长、播一次」⇒ 慢推一下就停。`resolveSec` 按层叠后的结果给 8s/无限/往复 |
+| **文字框** | page1/3/4/5 各有**两个** `.text-frame`：rotateIn / bounceInUp+Down / lightSpeedIn / zoomInLeft+Right，且 page5 那层 `background:inherit` | 原来是一个静止的白色空框。现在逐屏补齐动画与数量；page5 用 `.inv-section--stack .text-frame{background:inherit;z-index:20}` 去掉「白纱」 |
+| **page6 版式** | `#map{height:calc(100% - 188px)}` + `#map-msg{height:188px;padding-left:3%;font-size:14px}`，四句 bounceIn* 错峰 0/1/2/3s | 原先把四句话 + 一张 150px 小地图塞进居中 flex 列。现在整块地图铺满上半屏、文案板固定 188px，导航改成浮在地图右下角的小胶囊 |
+| **上滑提示** | `.start` 是 `.wp` 里的常驻元素，每一屏都有 | 原来只在首屏显示 |
+| **h2 字号被二次放大** | page1 日期那块 `<h2 style="font-size:32px;font-weight:500">`（写死在 h2 上） | 本站把 32px 写在外层 `<Anim>` 上，而 h2 有 `1.5em` ⇒ 实际渲染 48px。已把内联样式移回 h2 |
+
+**验收** `web/scripts/verify-invite-classic-fidelity.mjs`（25 项）：字体族与字体文件加载、h3/h4 字号
+（26.91 / 23px）、h4 仍有 30.59px 上间距、page1 背景挂 zoomCycle(8s/infinite) 且 3 秒内由 0.03 → 0.86、
+四屏各有两个文字框且关键帧正确、page6 地图 656 = 844−188 且四行文案齐、入场**间隔**（各位→姨娘 500ms /
+姨娘→好友 2800ms）、上滑提示在第 2/4/7 屏都在、全程无 4xx。
+
+★ 时间线只比「相邻间隔」，不比「距进屏多少毫秒」：采样要等 `is-active` 才开始，起点相对进屏
+总有几百毫秒偏差（实测 950ms），会让所有绝对时间同向平移，但间隔不受影响。
+
+回归：`verify-invite-classic-sequence` 8/0（含反证）、`verify-invite-classic-fixes` 14/0、
+`verify-invite-guest-link` 22/0。
