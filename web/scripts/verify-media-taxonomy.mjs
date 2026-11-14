@@ -13,7 +13,8 @@
  *   ⑤ 编辑弹窗里分组/标签都是 `<select>`，候选含刚才建的分组 + 「＋ 新建分组…」
  *   ⑥ 用「＋ 新建分组…」就地新建 → 立即选中；标签选一项 → 变 chip
  *   ⑦ 保存 → **落库**（按标签反查图片表，轮询等写入完成），管理弹窗条数变 1
- *   ⑧ 清理：内部还原被改的行 + 提示词表清理方式
+ *   ⑧ 重命名 / 删除各自走**独立表单弹窗**（带影响面说明），改完资源同步
+ *   ⑨ 清理：删掉测试标签/分组 + 还原图片行
  *
  * ★ 踩过的坑：子 Tab 的按钮文案带 emoji 图标，用 `textContent === '图片'` 匹配不到，
  *   脚本会**停在音乐页**继续跑 —— 保存写进了 `media` 表，断言却查 `image` 表，
@@ -209,14 +210,22 @@ try {
   const rowCount = await ev(`document.querySelectorAll('[data-testid="media-edit-btn"]').length`);
   check('确实停在「图片」页（而非音乐）', onImageTab === true);
   check('图片库已加载出列表', rowCount > 0, `${rowCount} 条`);
+  await shot('00-library.png');
 
   console.log('\n============ ② 管理弹窗：新建标签 ============');
   await ev(`document.querySelector('[data-testid="tag-manager-open"]').click()`);
   await sleep(700);
-  check('「标签 · 分组」弹窗已打开', (await ev(`Boolean(document.querySelector('[data-testid="tax-create-input"]'))`)) === true);
+  // 管理窗口里没有输入框（新建走独立表单），所以用「新建按钮 + 两个页签」判它开了
+  const mgrOpen = await ev(`Boolean(document.querySelector('[data-testid="tax-create-open"]')) && document.querySelectorAll('[data-tax-tab]').length === 2`);
+  check('「标签 · 分组」管理窗口已打开（页签 + 新建入口）', mgrOpen === true);
+  // 新建走**独立表单窗口**：点「＋ 新建标签」→ 填名称 → 提交
+  await ev(`document.querySelector('[data-testid="tax-create-open"]').click()`);
+  await sleep(500);
+  check('新建走独立表单窗口（不是行内输入）', (await ev(`Boolean(document.querySelector('[data-testid="tax-create-input"]'))`)) === true);
+  await shot('04-create-dialog.png');
   await setInput('[data-testid="tax-create-input"]', TAG_NEW);
   await ev(`document.querySelector('[data-testid="tax-create-submit"]').click()`);
-  await sleep(700);
+  await sleep(900);
   const tagRow = await ev(`document.querySelector('[data-tax-row=${JSON.stringify(TAG_NEW)}]')?.textContent.replace(/\\s+/g, ' ') ?? null`);
   check('新建的标签出现在列表里', Boolean(tagRow), tagRow || '未出现');
   check('新建的标签标记为「0 项 · 未使用」', Boolean(tagRow && tagRow.includes('0 项') && tagRow.includes('未使用')), tagRow || '');
@@ -226,9 +235,11 @@ try {
   await ev(`document.querySelector('[data-tax-tab="group"]').click()`);
   await sleep(500);
   check('切到分组页', (await ev(`document.querySelector('[role="dialog"]')?.textContent.includes('个分组') ?? false`)) === true);
+  await ev(`document.querySelector('[data-testid="tax-create-open"]').click()`);
+  await sleep(500);
   await setInput('[data-testid="tax-create-input"]', GROUP_NEW);
   await ev(`document.querySelector('[data-testid="tax-create-submit"]').click()`);
-  await sleep(700);
+  await sleep(900);
   const groupRow = await ev(`document.querySelector('[data-tax-row=${JSON.stringify(GROUP_NEW)}]')?.textContent.replace(/\\s+/g, ' ') ?? null`);
   check('新建的分组出现在列表里', Boolean(groupRow), groupRow || '未出现');
   await shot('02-group-created.png');
@@ -336,6 +347,87 @@ try {
     Boolean(usedRow && usedRow.includes('1 项') && !usedRow.includes('未使用')),
     usedRow || '未出现',
   );
+  console.log('\n============ ⑨ 重命名走独立表单（含影响面说明） ============');
+  const TAG_RENAMED = `${TAG_NEW}改`;
+  await ev(`(() => {
+    const tr = document.querySelector('[data-tax-row=${JSON.stringify(TAG_NEW)}]');
+    [...tr.querySelectorAll('button')].find((b) => b.textContent.trim() === '重命名').click();
+    return 1;
+  })()`);
+  await sleep(700);
+  const renameForm = await ev(`(() => {
+    const input = document.querySelector('[data-testid="tax-rename-input"]');
+    const dlg = input?.closest('[role="dialog"]');
+    return { hasInput: Boolean(input), prefilled: input?.value ?? null, text: dlg ? dlg.textContent.replace(/\\s+/g, ' ') : '' };
+  })()`);
+  check('重命名弹窗带出原名（预填）', renameForm?.hasInput === true && renameForm?.prefilled === TAG_NEW, JSON.stringify(renameForm?.prefilled));
+  check('重命名弹窗说明了影响面', String(renameForm?.text ?? '').includes('1 项资源'), renameForm?.text ?? '');
+  await shot('05-rename-dialog.png');
+  await setInput('[data-testid="tax-rename-input"]', TAG_RENAMED);
+  await ev(`document.querySelector('[data-testid="tax-rename-submit"]').click()`);
+  await sleep(1300);
+  const renamed = await ev(`(() => ({
+    oldGone: !document.querySelector('[data-tax-row=${JSON.stringify(TAG_NEW)}]'),
+    next: document.querySelector('[data-tax-row=${JSON.stringify(TAG_RENAMED)}]')?.textContent.replace(/\\s+/g, ' ') ?? null,
+  }))()`);
+  check('列表里旧名消失、新名出现', renamed?.oldGone === true && Boolean(renamed?.next), renamed?.next ?? '');
+  const dbRenamed = await waitFor(async () => {
+    const list = await readImages();
+    const hit = list.find((row) => String(row.tags ?? '').includes(TAG_RENAMED));
+    return { ok: Boolean(hit), hit };
+  });
+  check('资源上的标签跟着改名', Boolean(dbRenamed.hit), dbRenamed.hit ? `tags=${dbRenamed.hit.tags}` : '未找到');
+
+  console.log('\n============ ⑩ 删除走独立确认窗口 ============');
+  await ev(`(() => {
+    const tr = document.querySelector('[data-tax-row=${JSON.stringify(TAG_RENAMED)}]');
+    [...tr.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除').click();
+    return 1;
+  })()`);
+  await sleep(700);
+  const delForm = await ev(`(() => {
+    const btn = document.querySelector('[data-testid="tax-delete-submit"]');
+    const dlg = btn?.closest('[role="dialog"]');
+    return { hasBtn: Boolean(btn), text: dlg ? dlg.textContent.replace(/\\s+/g, ' ') : '' };
+  })()`);
+  check('删除是独立表单（不是行内确认）', delForm?.hasBtn === true);
+  check('删除弹窗写明「文件本身不会被删除」', String(delForm?.text ?? '').includes('文件本身不会被删除'), delForm?.text ?? '');
+  await shot('06-delete-dialog.png');
+  await ev(`document.querySelector('[data-testid="tax-delete-submit"]').click()`);
+  await sleep(1500);
+  check('删除后列表里不再有该标签', (await ev(`!document.querySelector('[data-tax-row=${JSON.stringify(TAG_RENAMED)}]')`)) === true);
+  const dbCleared = await waitFor(async () => {
+    const list = await readImages();
+    return { ok: !list.some((row) => String(row.tags ?? '').includes(TAG_RENAMED)) };
+  });
+  check('资源上的该标签已被移除', dbCleared.ok === true);
+
+  console.log('\n============ ⑪ 分组页同样能删（资源变未分组） ============');
+  await ev(`document.querySelector('[data-tax-tab="group"]').click()`);
+  await sleep(600);
+  for (const name of [GROUP_INLINE, GROUP_NEW]) {
+    const exists = await ev(`Boolean(document.querySelector('[data-tax-row=${JSON.stringify(name)}]'))`);
+    if (!exists) continue;
+    await ev(`(() => {
+      const tr = document.querySelector('[data-tax-row=${JSON.stringify(name)}]');
+      [...tr.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除').click();
+      return 1;
+    })()`);
+    await sleep(600);
+    await ev(`document.querySelector('[data-testid="tax-delete-submit"]').click()`);
+    await sleep(1000);
+  }
+  const groupGone = await ev(`(() => ({
+    a: !document.querySelector('[data-tax-row=${JSON.stringify(GROUP_INLINE)}]'),
+    b: !document.querySelector('[data-tax-row=${JSON.stringify(GROUP_NEW)}]'),
+  }))()`);
+  check('两个测试分组都已从列表删除', groupGone?.a === true && groupGone?.b === true, JSON.stringify(groupGone));
+  const dbGroup = await waitFor(async () => {
+    const list = await readImages();
+    return { ok: !list.some((row) => String(row.groupName ?? '').includes(STAMP)) };
+  });
+  check('资源的分组已清空（不是删文件）', dbGroup.ok === true);
+
 } finally {
   clearTimeout(watchdog);
   killTree(edge.pid);

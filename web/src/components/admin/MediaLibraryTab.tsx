@@ -108,28 +108,6 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
       setBatchMode(false);
     });
 
-  const applyCreateGroup = async (name: string) => {
-    if (lib.selection.size === 0) {
-      showToast('请先勾选要归入该分组的资源', 'error');
-      return;
-    }
-    await runBusy(async () => {
-      await lib.saveBatch(Array.from(lib.selection), { tagsMode: 'append', groupName: name });
-      lib.clearSelection();
-    });
-  };
-
-  const applyCreateTag = async (tagsStr: string) => {
-    if (lib.selection.size === 0) {
-      showToast('请先勾选要打标签的资源', 'error');
-      return;
-    }
-    await runBusy(async () => {
-      await lib.saveBatch(Array.from(lib.selection), { tagsMode: 'append', tags: tagsStr });
-      lib.clearSelection();
-    });
-  };
-
   /**
    * 标签改名 / 删除。
    *
@@ -272,8 +250,6 @@ export default function MediaLibraryTab({ showToast }: MediaLibraryTabProps) {
         uploading={lib.uploading}
         onUpload={(files) => void lib.uploadFiles(files)}
         onToggleBatchMode={() => setBatchMode((v) => !v)}
-        onCreateGroupApply={applyCreateGroup}
-        onCreateTagApply={applyCreateTag}
         onClampExisting={lib.kind === 'image' ? () => setConfirmClamp(true) : undefined}
         clampBusy={clampBusy}
         onOpenTagManager={() => setTagMgrOpen(true)}

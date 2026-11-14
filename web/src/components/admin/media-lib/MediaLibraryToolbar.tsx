@@ -3,19 +3,16 @@
 /**
  * 媒体库工具栏（docs/11 §3.3）。
  *
- * 上传（可多选，串行）/ 新建分组 / 新建标签 / 批量管理入口 +
- * 搜索框（关键词）/ 分组下拉（单选）/ 标签 chips（多选，需同时命中）。
+ * 上传（可多选，串行）/ 标签 · 分组管理 / 批量管理 + 搜索框 + 分组下拉 + 标签 chips。
  *
- * 「新建分组 / 新建标签」就地展开输入并**创建并应用**于当前选中项（Q3）；
- * 未勾选任何项时给出提示（创建必须有落点，池由数据派生）。
+ * <p>★ 这里**没有任何会展开/收起的面板**：早先「新建分组 / 新建标签」是在工具栏里就地展开
+ * 输入框再「创建并应用」，既把工具栏撑成两块，又与「批量设置」窗口做同一件事（两个入口）。
+ * 现在创建/改名/删除全在「标签 · 分组」窗口里（新增走独立表单），给资源批量设分组/加标签
+ * 走「批量管理 → 批量设置」（也是窗口）。
  */
 
-import { useRef, useState } from 'react';
-import { useAsyncGuard } from '@/lib/useAsyncGuard';
-import MediaGroupInput from './MediaGroupInput';
-import MediaTagInput from './MediaTagInput';
+import { useRef } from 'react';
 import { hasActiveFilters } from './mediaLibraryFilter';
-import { joinTags } from './mediaLibraryTypes';
 import type { MediaFilters, MediaKind, MediaPools } from './mediaLibraryTypes';
 
 interface MediaLibraryToolbarProps {
@@ -33,8 +30,6 @@ interface MediaLibraryToolbarProps {
   uploading: boolean;
   onUpload: (files: File[]) => void;
   onToggleBatchMode: () => void;
-  onCreateGroupApply: (name: string) => Promise<void>;
-  onCreateTagApply: (tagsStr: string) => Promise<void>;
   /**
    * 存量一键治理（P0-2 收尾）：仅图片类传入。把库里超限的图按上传同一套规则
    * 原地重编码（id 不变、引用不断、幂等）。治理期间按钮禁用。
@@ -70,20 +65,11 @@ export default function MediaLibraryToolbar({
   uploading,
   onUpload,
   onToggleBatchMode,
-  onCreateGroupApply,
-  onCreateTagApply,
   onClampExisting,
   clampBusy,
   onOpenTagManager,
 }: MediaLibraryToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [createMode, setCreateMode] = useState<'group' | 'tag' | null>(null);
-  const [groupDraft, setGroupDraft] = useState('');
-  const [tagDraft, setTagDraft] = useState<string[]>([]);
-  // 「创建并应用」互斥：连点只下发一次（裸 state 拦不住同一事件循环内的重复调用）
-  const applyGuard = useAsyncGuard();
-  const applying = applyGuard.pending;
-
   function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
     // 先取文件再清空 value：让同一个文件能被再次选择（否则 input 认为值没变，onChange 不再触发）
@@ -98,26 +84,6 @@ export default function MediaLibraryToolbar({
     if (set.has(tag)) set.delete(tag);
     else set.add(tag);
     onFiltersChange({ tags: Array.from(set) });
-  }
-
-  async function applyGroup() {
-    const name = groupDraft.trim();
-    if (!name) return;
-    await applyGuard.run(async () => {
-      await onCreateGroupApply(name);
-      setCreateMode(null);
-      setGroupDraft('');
-    });
-  }
-
-  async function applyTag() {
-    const tagsStr = joinTags(tagDraft);
-    if (!tagsStr) return;
-    await applyGuard.run(async () => {
-      await onCreateTagApply(tagsStr);
-      setCreateMode(null);
-      setTagDraft([]);
-    });
   }
 
   return (
@@ -140,33 +106,6 @@ export default function MediaLibraryToolbar({
           className="min-w-[5.5rem] rounded-lg bg-rose-600 px-4 py-1.5 text-center text-sm font-medium text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {uploading ? '上传中…' : '＋ 上传'}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCreateMode((m) => (m === 'group' ? null : 'group'));
-            setGroupDraft('');
-          }}
-          title="把已勾选的资源设为某个分组（含新建）"
-          className={
-            BTN_GHOST +
-            (createMode === 'group' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
-          }
-        >
-          设为分组
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCreateMode((m) => (m === 'tag' ? null : 'tag'));
-            setTagDraft([]);
-          }}
-          title="给已勾选的资源加标签（含新建）"
-          className={
-            BTN_GHOST + (createMode === 'tag' ? ' border-rose-300 bg-rose-50 text-rose-700' : '')
-          }
-        >
-          加标签
         </button>
         <button
           type="button"
@@ -207,53 +146,6 @@ export default function MediaLibraryToolbar({
           {batchMode ? ` · 已选 ${selectionCount} 项` : ''}
         </span>
       </div>
-
-      {createMode === 'group' ? (
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-          <p className="mb-2 text-xs text-gray-500">
-            选择分组并应用到已选 {selectionCount} 项（下拉里可直接新建；未勾选将无法应用）
-          </p>
-          <div className="flex items-start gap-2">
-            <div className="flex-1">
-              <MediaGroupInput
-                value={groupDraft}
-                onChange={setGroupDraft}
-                options={pool.groups}
-                placeholder="清空分组（变成未分组）"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => void applyGroup()}
-              disabled={applying || !groupDraft.trim() || selectionCount === 0}
-              className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-            >
-              创建并应用
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {createMode === 'tag' ? (
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
-          <p className="mb-2 text-xs text-gray-500">
-            选择标签（追加）到已选 {selectionCount} 项（下拉里可直接新建；未勾选将无法应用）
-          </p>
-          <div className="flex items-start gap-2">
-            <div className="flex-1">
-              <MediaTagInput value={tagDraft} onChange={setTagDraft} options={pool.tags} />
-            </div>
-            <button
-              type="button"
-              onClick={() => void applyTag()}
-              disabled={applying || tagDraft.length === 0 || selectionCount === 0}
-              className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-            >
-              创建并应用
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {/* 筛选行 */}
       <div className="flex flex-wrap items-center gap-2">
