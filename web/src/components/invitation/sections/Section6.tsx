@@ -6,6 +6,8 @@ import { useInviteConfig } from '../InviteConfigContext';
 
 interface SectionProps {
   active: boolean;
+  /** 正在划出视野：保持元素可见随整屏滑走（避免切页过渡白屏） */
+  leaving?: boolean;
 }
 
 /**
@@ -35,7 +37,7 @@ function phoneOf(text: string): string | null {
  * <p>地址/联系方式与地图坐标改为配置驱动（P4-03 / P4-06）：AK 缺失或坐标未设置时，
  * InviteMap 会在地图区域里给一条说明，不会白屏。
  */
-export default function Section6({ active }: SectionProps) {
+export default function Section6({ active, leaving = false }: SectionProps) {
   const config = useInviteConfig();
   const address = config.brand.address || '邛崃市孔明街道（卧龙镇）胖哥成园（318国道旁）';
   const contact = config.brand.contact || '新郎&新娘';
@@ -43,7 +45,7 @@ export default function Section6({ active }: SectionProps) {
 
   return (
     <section
-      className={`inv-section${active ? ' is-active' : ''}`}
+      className={`inv-section${active ? ' is-active' : ''}${leaving ? ' is-leaving' : ''}`}
       style={{ backgroundColor: '#f6f6f6' }}
     >
       <AnimScope active={active}>

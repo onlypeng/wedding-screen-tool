@@ -298,7 +298,7 @@ try {
   })()`);
   await sleep(400);
   await ev(`(() => {
-    const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('保存并刷新预览'));
+    const b = document.querySelector('button[data-testid="save-invite"]');
     if (b && !b.disabled) { b.click(); return true; }
     return false;
   })()`);

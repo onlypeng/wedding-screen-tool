@@ -148,10 +148,23 @@ export function Anim({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (!active || !sec) {
+    if (!active) {
+      /*
+       * ★ 离开本屏时**不要**复位退场态：
+       *   整屏是 translate3d 平移 0.6s 划出去的，若在这里 setExiting(false)，
+       *   已经 zoomOut/fadeOut 掉的文字会在划出过程中突然闪回（失去退场动画、
+       *   回到默认可见态）。保留 .anim--sec，配合 globals.css 的非 active 规则
+       *   让它维持末帧的不可见状态，随整屏一起划走。
+       *   重进本屏时下面会先复位，入场动画照旧从 0 重播。
+       */
+      return;
+    }
+    if (!sec) {
       setExiting(false);
       return;
     }
+    // 重进本屏：先复位退场态，让入场动画从 0 开始（fill-mode:both 的 0% 帧负责隐藏）
+    setExiting(false);
     const startAt = parseTime(delay) + (sectime ?? 0);
     timerRef.current = window.setTimeout(() => {
       setExiting(true);

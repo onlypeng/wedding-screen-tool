@@ -390,14 +390,26 @@ export default function InviteTab({ showToast }: InviteTabProps) {
       }
       setSaved(res.data.config);
       setDraft(draftFromConfig(res.data.config));
-      setReloadToken((n) => n + 1);
-      showToast('设置已保存，预览已刷新');
+      // 保存与应用至预览彻底分开：这里只落库，预览是否重载由「应用至预览」按钮决定。
+      showToast('设置已保存，点「应用至预览」可查看最新效果');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败，请重试', 'error');
     } finally {
       setSaving(false);
     }
   }
+
+  /** 复制宾客可直接打开的邀请函首页地址（与「一客一链接」同 origin，去掉 ?to=） */
+  const copyInviteUrl = useCallback(async () => {
+    const url = `${window.location.origin}/invitation`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('邀请函地址已复制到剪贴板');
+    } catch {
+      // 非安全上下文 / 无权限：退化为把地址摆到界面上让人手抄
+      showToast(`邀请函地址：${url}`, 'error');
+    }
+  }, [showToast]);
 
   async function handleReset() {
     setConfirmReset(false);
@@ -489,16 +501,13 @@ export default function InviteTab({ showToast }: InviteTabProps) {
               >
                 公共设置
               </button>
-              {/*
-                「刷新预览」只在 sm 以上出现：手机端预览排在表单下方（看不见），
-                留着它只会把页头挤成三行；保存后预览本来就会自动刷新。
-              */}
               <button
                 type="button"
-                onClick={() => setReloadToken((n) => n + 1)}
-                className="hidden rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 sm:inline-flex sm:px-3 sm:text-sm"
+                data-testid="copy-invite-url"
+                onClick={() => void copyInviteUrl()}
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-600 transition-colors hover:bg-gray-100 sm:px-3 sm:text-sm"
               >
-                刷新预览
+                复制邀请函地址
               </button>
               <button
                 type="button"
@@ -508,13 +517,21 @@ export default function InviteTab({ showToast }: InviteTabProps) {
               >
                 恢复默认
               </button>
+              {/*
+                保存只落库，不再顺带刷新预览。「应用至预览」移到「选择模板」卡片里，
+                紧挨模板选择器 —— 换模板后想看效果就地刷新，不必回滚到页头。
+
+                ★ 不要按 `!dirty` 禁用：没有改动时按钮灰着，用户会以为它坏了；
+                  点一下由 handleSave 给出「没有改动需要保存」的明确反馈。
+              */}
               <button
                 type="button"
+                data-testid="save-invite"
                 onClick={() => void handleSave()}
-                disabled={saving || !dirty}
+                disabled={saving}
                 className="rounded-md bg-rose-600 px-3 py-1.5 text-xs text-white transition-colors hover:bg-rose-700 disabled:opacity-60 sm:px-4 sm:text-sm"
               >
-                {saving ? '保存中…' : '保存并刷新预览'}
+                {saving ? '保存中…' : '保存'}
               </button>
             </div>
           ) : (
@@ -551,6 +568,23 @@ export default function InviteTab({ showToast }: InviteTabProps) {
                 onChange={(layout) => patchDraft({ layout })}
                 disabled={saving}
               />
+              {/*
+                「应用至预览」紧挨模板选择器：换模板 / 或任何草稿改动后想看效果，
+                就地重载 iframe 拉取最新草稿；它与「保存」互不联动。
+              */}
+              <div className="mt-3 flex items-center gap-3 border-t border-gray-100 pt-3">
+                <button
+                  type="button"
+                  data-testid="refresh-preview"
+                  onClick={() => setReloadToken((n) => n + 1)}
+                  className="inline-flex items-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-100"
+                >
+                  应用至预览
+                </button>
+                <span className="text-xs text-gray-400">
+                  只更新右侧预览，不会保存；保存请点页头的「保存」
+                </span>
+              </div>
             </div>
           }
           onDraftChange={patchDraft}

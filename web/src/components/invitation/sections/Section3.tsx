@@ -6,6 +6,8 @@ import { useInviteConfig, useSlotPhoto } from '../InviteConfigContext';
 
 interface SectionProps {
   active: boolean;
+  /** 正在划出视野：保持元素可见随整屏滑走（避免切页过渡白屏） */
+  leaving?: boolean;
 }
 
 /**
@@ -33,12 +35,12 @@ const ADJ_START_SECTIME = 2600;
  * 新娘姓名与背景照片改为配置驱动（P4-03 / P4-04）。
  * 形容词序列补到 10 项并修正错位；逐元素 data-sec（docs/10 §4.2-A / §4.2-C）。
  */
-export default function Section3({ active }: SectionProps) {
+export default function Section3({ active, leaving = false }: SectionProps) {
   const config = useInviteConfig();
   const slotPhoto = useSlotPhoto();
   const bride = spacedName(config.brand.bride || '陈林');
   return (
-    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
+    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}${leaving ? ' is-leaving' : ''}`}>
       <AnimScope active={active}>
         <div className="photo-wrap">
           {/* 同 Section1：上游这里也是「无入场 + data-sec=zoomCycle」，进屏即可见 */}

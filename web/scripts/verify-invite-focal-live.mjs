@@ -406,7 +406,8 @@ try {
 
   const beforeRefresh = want?.src ?? '';
   await ev(`(() => {
-    const b = [...document.querySelectorAll('button')].filter((x) => x.textContent.trim() === '刷新预览');
+    // 按钮已改名「应用至预览」，按 testid 定位，避免文案调整再次打断验收
+    const b = [...document.querySelectorAll('button')].filter((x) => x.getAttribute('data-testid') === 'refresh-preview');
     if (b.length) b[0].click();
     return 1;
   })()`);
@@ -436,7 +437,7 @@ try {
     s: want.s,
   };
   await ev(`(() => {
-    const b = [...document.querySelectorAll('button')].filter((x) => /保存并刷新预览/.test(x.textContent));
+    const b = [...document.querySelectorAll('button')].filter((x) => x.getAttribute('data-testid') === 'save-invite');
     if (b.length) b[0].click();
     return 1;
   })()`);

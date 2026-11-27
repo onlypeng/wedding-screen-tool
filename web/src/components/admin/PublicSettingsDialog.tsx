@@ -10,7 +10,7 @@
  * 编辑区剩下的就全是本场婚礼的内容。
  *
  * <p><b>改动仍然是同一份草稿</b>：这里改的是 {@code draft.share} / {@code draft.map}，
- * 和编辑区共用一次「保存并刷新预览」—— 不新增第二套保存逻辑，也就不会出现
+ * 和编辑区共用一次「保存」—— 不新增第二套保存逻辑，也就不会出现
  * 「这边存了那边没存」。
  *
  * <p>底部给「保存并关闭」而不只是关闭：弹层里改完还要记得回页头点保存太容易忘，
@@ -140,7 +140,7 @@ export default function PublicSettingsDialog({
 
         <div className="mt-5 flex items-center justify-end gap-2">
           <span className="mr-auto text-[11px] text-gray-400">
-            改动会进同一份草稿，随页头的「保存并刷新预览」一起生效
+            改动会进同一份草稿，随页头的「保存」一起生效
           </span>
           <button
             type="button"

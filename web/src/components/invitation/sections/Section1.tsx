@@ -5,6 +5,8 @@ import { useInviteConfig, useLunarText, useSlotPhoto } from '../InviteConfigCont
 
 interface SectionProps {
   active: boolean;
+  /** 正在划出视野：保持元素可见随整屏滑走（避免切页过渡白屏） */
+  leaving?: boolean;
 }
 
 /**
@@ -44,13 +46,13 @@ const KIN_START_SECTIME = 3600;
  * 日期与农历改为配置驱动（P4-03）：dateShort 直接展示，农历由阳历婚期自动换算。
  * 逐元素 data-sec（docs/10 §4.2-C）：入场后停留 sectime 再退场。
  */
-export default function Section1({ active }: SectionProps) {
+export default function Section1({ active, leaving = false }: SectionProps) {
   const config = useInviteConfig();
   const slotPhoto = useSlotPhoto();
   const dateShort = config.brand.dateShort || '10月3日';
   const lunarText = useLunarText(config.brand.weddingDate) || '癸卯兔年辛酉月甲午日';
   return (
-    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
+    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}${leaving ? ' is-leaving' : ''}`}>
       <AnimScope active={active}>
         <div className="photo-wrap">
           {/*

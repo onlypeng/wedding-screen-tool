@@ -390,7 +390,7 @@ export default function InviteEditor({
     `draft.photoFocal[layout]`；点确定时两边一起写。于是预览永远是最新的那一版，
     而保存只提交确定的那部分。
 
-    覆盖层还要扛住 iframe 重载：换图、点「刷新预览」都会重加载，
+    覆盖层还要扛住 iframe 重载：换图、点「应用至预览」都会重加载，
     重载后的预览是按**已保存**配置渲染的 —— 正在调的调整会一夜回到保存前。
     所以每次 load 都要把覆盖层补推回去（见 `replayFocal`）。
 
@@ -666,7 +666,7 @@ export default function InviteEditor({
         // 预览和草稿是同一份，覆盖层同步记账即可
         previewFocalRef.current[nextSlot] = nextFocal;
         onDraftChangeRef.current({ photoFocal: all });
-        showToastRef.current('预览已更新；点「保存并刷新预览」后宾客看到的才是这个范围');
+        showToastRef.current('预览已更新；点「保存」后宾客看到的才是这个范围');
       }
     };
     window.addEventListener('message', onMessage);
@@ -831,7 +831,7 @@ export default function InviteEditor({
     setSlotPhoto(cropping.slot, cropping.photo, cropping.page);
     patchFocal(cropping.slot, focal);
     setCropping(null);
-    showToast('预览已更新；点「保存并刷新预览」后宾客看到的才是这个范围');
+    showToast('预览已更新；点「保存」后宾客看到的才是这个范围');
   }
 
   function fillAllSlots() {
@@ -1422,7 +1422,7 @@ export default function InviteEditor({
       {confirmClear && (
         <ConfirmDialog
           title="清空所有槽位"
-          message="清空后预览会变成占位图；点「保存并刷新预览」才会真正生效。确定清空全部槽位吗？"
+          message="清空后预览会变成占位图；点「保存」才会真正生效。确定清空全部槽位吗？"
           confirmText="清空"
           danger
           onCancel={() => setConfirmClear(false)}

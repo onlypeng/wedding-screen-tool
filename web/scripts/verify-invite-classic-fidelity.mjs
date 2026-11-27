@@ -9,7 +9,8 @@
  *   · 参考 `html, body, h4 { font-family: wawa }` → 本站只作用于 `.inv-wp`；
  *   · 参考 `h2/h3/h4` 用浏览器默认值（1.5em / 1.17em / 1em，margin .83/1/1.33em）；
  *   · 参考 page1 第一张背景「有 data-sec、无 data-animate」⇒ 进屏即不透明；
- *   · 参考 page1/3/4/5 各有**两个** `.text-frame`，带 rotateIn / bounceInUp+Down / lightSpeedIn / zoomInLeft+Right；
+ *   · 参考 page1/3/4 各有**两个** `.text-frame`，带 rotateIn / bounceInUp+Down / lightSpeedIn；
+ *     page5 的两个空相框已按需求删除（背景继承后只剩白边，像空方块）；
  *   · 参考 page6：`#map{height:calc(100% - 188px)}` + `#map-msg{height:188px}`；
  *   · 参考 page1 的 data-time：准备 500 / 各位 4000 / 好友 7300 / 日期 12500（±400ms）。
  *
@@ -182,7 +183,6 @@ try {
     [1, 'rotateIn', 'rotateIn'],
     [3, 'bounceInUp', 'bounceInDown'],
     [4, 'lightSpeedIn', 'lightSpeedIn'],
-    [5, 'zoomInLeft', 'zoomInRight'],
   ]) {
     await open(page);
     const frames = await ev(`(() => {
@@ -198,10 +198,16 @@ try {
       Array.isArray(frames) && frames.length === 2 && names.includes(expectA) && names.includes(expectB),
       JSON.stringify(names),
     );
-    if (page === 5) {
-      check('照片墙上那层框是「背景继承」（不压白纱）', (frames ?? []).every((f) => f.bg === 'rgba(0, 0, 0, 0)'), JSON.stringify((frames ?? []).map((f) => f.bg)));
-    }
   }
+
+  // 第 5 屏：两个空相框已删除，照片墙不应再有 .text-frame（空方块）
+  await open(5);
+  const stackFrames = await ev(`(() => {
+    const sec = document.querySelectorAll('.inv-section')[5];
+    return [...sec.querySelectorAll('.text-frame')].map((el) => getComputedStyle(el).animationName);
+  })()`);
+  check('第 6 屏照片墙没有残留空相框', Array.isArray(stackFrames) && stackFrames.length === 0,
+    JSON.stringify(stackFrames));
 
   /* ---------------- ⑤ 第 6 屏版式 ---------------- */
   console.log('\n============ ⑤ 第 6 屏：整块地图 + 188px 文案板 ============');

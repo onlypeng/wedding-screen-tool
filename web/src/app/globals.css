@@ -134,14 +134,7 @@ body {
   font-size: 23px;
 }
 
-/*
- * 第 5 屏（照片堆叠）的文字框：参考里 `.page5 .text-frame` 被改成「背景继承、z-index 20」——
- * 这一屏底下是十张照片轮着盖上来，白 40% 的框会像蒙了一层纱；背景继承后只剩一圈白边。
- */
-.inv-section--stack .text-frame {
-  background-color: inherit;
-  z-index: 20;
-}
+/* 第 5 屏照片墙的两个空 .text-frame 已删除（背景继承后只剩一圈白边，像空方块）。 */
 
 /* 第 6 屏：整块地图 + 底部 188px 文案板（对齐参考 H5 的 #map / #map-msg） */
 .inv-map {
@@ -396,9 +389,26 @@ body {
   animation-play-state: running;
 }
 
-/* 入场动画门控：inactive 隐藏，active 时才播放，切换时自动重播 */
+/*
+ * 入场门控（对齐上游 fullpage 的 .hide → data-time 逐个显示）：
+ *
+ *   ★ 非 active 屏必须默认隐藏。若默认可见，切页前目标屏元素已是 opacity:1，
+ *     切页瞬间 is-active 一到、animation 用 fill-mode:both 把它们钉回 0% 帧
+ *     （opacity:0）—— 观感就是「上滑/下滑过去的一刹那整屏变白」，再逐个淡入。
+ *
+ *   ★ 但「划出中的旧屏」不能隐藏：.inv-inner 整块 translate3d 平移 0.6s，
+ *     旧屏一变 inactive 就透明的话，过渡那一帧只剩底色 = 划出白屏。
+ *     所以 InvitationPager 会给正在划出的屏加 .is-leaving，下面那条规则
+ *     让它的元素保持可见，随整屏一起滑走（等价上游切页时旧屏内容仍在）。
+ *
+ *   两者合起来：切页前目标屏隐藏（无跳变）→ 切页后按 delay 渐入；
+ *   旧屏保持可见划出 → 两个方向都不白屏。
+ */
 .inv-section .anim {
   opacity: 0;
+}
+.inv-section.is-leaving .anim {
+  opacity: 1;
 }
 
 /* 无入场动画（等价上游「只有 data-sec、没有 data-animate」）：进屏即显示 */
@@ -428,6 +438,17 @@ body {
   animation-fill-mode: both;
   animation-iteration-count: var(--sec-iter, 1);
   animation-direction: var(--sec-dir, normal);
+}
+
+/*
+ * 退场元素的末帧保持：Anim 组件在 active=false 时不再复位 .anim--sec，
+ * 这里让「已经退场掉」的元素即便在划出（.is-leaving）时也保持不可见。
+ * 选择器权重必须高于上面的 `.inv-section.is-leaving .anim`（都是 0,3,0，靠后覆盖），
+ * 否则整屏平移出去的 0.6s 里，失去 animation 的 zoomOut/fadeOut 文字会突然闪回。
+ */
+.inv-section .anim.anim--sec,
+.inv-section.is-leaving .anim.anim--sec {
+  opacity: 0;
 }
 
 /* ============================================================
@@ -689,7 +710,7 @@ body {
 }
 
 /* 参考 animate.css：from{opacity:0;scale3d(2,2,2)} 50%{opacity:1}（缺 to → 隐式静止态）。
-   我方 .anim 基础 opacity 为 0，故显式补 to{opacity:1} 以免动画末帧回到不可见。 */
+   这里显式补 to{opacity:1}：让入场末帧固定在可见态，不依赖基础 opacity 的取值。 */
 @keyframes myzoomIn {
   0% {
     opacity: 0;

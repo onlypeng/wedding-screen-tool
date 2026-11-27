@@ -5,6 +5,8 @@ import { useInviteConfig, useSlotPhoto } from '../InviteConfigContext';
 
 interface SectionProps {
   active: boolean;
+  /** 正在划出视野：保持元素可见随整屏滑走（避免切页过渡白屏） */
+  leaving?: boolean;
 }
 
 /**
@@ -36,14 +38,14 @@ const PHOTOS: Array<{
  * 第 5 屏：照片墙（多图渐入）+ 地址/时间（复刻 H5 page5）。
  * 照片与日期/地点改为配置驱动（P4-04 / P4-03）。
  */
-export default function Section5({ active }: SectionProps) {
+export default function Section5({ active, leaving = false }: SectionProps) {
   const config = useInviteConfig();
   const slotPhoto = useSlotPhoto();
   const dateShort = config.brand.dateShort || '10月3日';
   const place = config.brand.place || '邛崃市孔明街道（卧龙镇）胖哥成园';
 
   return (
-    <section className={`inv-section inv-section--red inv-section--stack${active ? ' is-active' : ''}`}>
+    <section className={`inv-section inv-section--red inv-section--stack${active ? ' is-active' : ''}${leaving ? ' is-leaving' : ''}`}>
       <div className="photo-wrap">
         {PHOTOS.map((photo) => (
           <Anim
@@ -88,9 +90,11 @@ export default function Section5({ active }: SectionProps) {
           </h4>
         </Anim>
 
-        {/* 上游：左右两个框 zoomInLeft / zoomInRight，随后 pulse 呼吸 */}
-        <Anim className="text-frame" name="zoomInLeft" dur="1s" delay="1s" sec="pulseing" sectime={1000} />
-        <Anim className="text-frame" name="zoomInRight" dur="1s" delay="1s" sec="pulseing" sectime={1500} />
+        {/*
+          上游这里有两个空的 .text-frame 装饰框（zoomInLeft / zoomInRight + 呼吸）。
+          它们在本站被改成背景继承后只剩一圈白边，落在照片墙上像两个空方块，
+          已按需求删除 —— 照片墙本身已是整屏画面，不再需要这层空相框。
+        */}
       </div>
 
       <div className="ele-wrap" />

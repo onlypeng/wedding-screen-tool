@@ -6,6 +6,8 @@ import { useInviteConfig, useSlotPhoto } from '../InviteConfigContext';
 
 interface SectionProps {
   active: boolean;
+  /** 正在划出视野：保持元素可见随整屏滑走（避免切页过渡白屏） */
+  leaving?: boolean;
 }
 
 /**
@@ -13,13 +15,13 @@ interface SectionProps {
  * 姓名与背景照片改为配置驱动（P4-03 / P4-04）。
  * 时长逐项对齐参考（docs/10 §4.2-B）；钻戒补二次退场 shake 800（§4.2-C / IN-P2-04）。
  */
-export default function Section2({ active }: SectionProps) {
+export default function Section2({ active, leaving = false }: SectionProps) {
   const config = useInviteConfig();
   const slotPhoto = useSlotPhoto();
   const bride = config.brand.bride || '陈林';
   const groom = config.brand.groom || '魏鹏';
   return (
-    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}`}>
+    <section className={`inv-section inv-section--red${active ? ' is-active' : ''}${leaving ? ' is-leaving' : ''}`}>
       <AnimScope active={active}>
         <div className="photo-wrap">
           <Anim
